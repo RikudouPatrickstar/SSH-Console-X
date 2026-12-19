@@ -677,12 +677,16 @@ h3 {
 .project-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-auto-rows: 1fr;
+  align-items: stretch;
   gap: 20px;
 }
 
 .project-card {
   position: relative;
   overflow: hidden;
+  height: 100%;
+  margin-top: 0;
   padding: 22px 22px 16px;
   display: flex;
   flex-direction: column;
@@ -1072,9 +1076,10 @@ label .hint,
   background: var(--surface-muted);
 }
 
-.card + .card,
-.card + form,
-form + .card {
+/* 仅页面纵向排列的卡片需要堆叠间距，避免影响网格布局中的卡片 */
+.page > .card + .card,
+.page > .card + form,
+.page > form + .card {
   margin-top: 18px;
 }
 
