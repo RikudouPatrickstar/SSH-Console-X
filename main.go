@@ -23,7 +23,7 @@ import (
 // main 启动基于 Web 的 SSH 工具服务。
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP 监听地址，例如 :8080 或 127.0.0.1:8080")
-	dataDir := flag.String("data", "./data", "数据目录，保存 config.yaml、secret.key 与日志目录")
+	dataDir := flag.String("data", "./data", "数据目录，保存 config.yaml 与 secret.key；日志默认保存在同级 logs 目录")
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)
@@ -34,13 +34,9 @@ func main() {
 		log.Fatalf("初始化配置存储失败：%v", err)
 	}
 
-	// 按配置文件中的日志设置启用本地持久化：日志同时输出到控制台与 logs 目录。
+	// 按配置文件中的日志设置启用本地持久化：日志同时输出到控制台与日志目录。
 	logCfg := store.LogConfig()
-	logDir := logCfg.Dir
-	if !filepath.IsAbs(logDir) {
-		logDir = filepath.Join(store.DataDir(), logDir)
-	}
-	logDir = filepath.Clean(logDir)
+	logDir := resolveLogDir(store.DataDir(), logCfg.Dir)
 	logWriter, err := logging.New(logDir, logCfg.RetentionDays)
 	if err != nil {
 		log.Fatalf("初始化日志存储失败：%v", err)
@@ -102,6 +98,20 @@ func main() {
 		_ = logWriter.Close()
 		os.Exit(1)
 	}
+}
+
+// resolveLogDir 解析日志目录：绝对路径直接使用；相对路径基于数据目录的上一级目录解析，
+// 使默认日志目录 logs 与数据目录 data 保持同级。
+func resolveLogDir(dataDir, configured string) string {
+	dir := strings.TrimSpace(configured)
+	if dir == "" {
+		dir = config.DefaultLogDir
+	}
+	if filepath.IsAbs(dir) {
+		return filepath.Clean(dir)
+	}
+	parent := filepath.Dir(filepath.Clean(dataDir))
+	return filepath.Join(parent, dir)
 }
 
 // startupURL 将监听地址转换为可直接访问的地址。

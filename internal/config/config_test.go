@@ -1,15 +1,12 @@
 package config
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	"golang.org/x/crypto/bcrypt"
 	"gopkg.in/yaml.v3"
 )
 
@@ -271,152 +268,27 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	}
 }
 
-func TestLegacySingleProjectMigration(t *testing.T) {
-	store, dir := tempStore(t)
-	hash, err := bcrypt.GenerateFromPassword([]byte("admin1234"), bcryptCost)
+func TestIgnoredLegacyJSONConfig(t *testing.T) {
+	dir := t.TempDir()
+	legacy := `{
+  "version": 2,
+  "users": [
+    {"id": "legacy-user", "username": "admin", "password_hash": "hash", "role": "admin"}
+  ],
+  "projects": []
+}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacy), 0o600); err != nil {
+		t.Fatalf("写入旧版 config.json 失败：%v", err)
+	}
+	store, err := Open(dir)
 	if err != nil {
-		t.Fatalf("生成密码哈希失败：%v", err)
+		t.Fatalf("打开数据目录失败：%v", err)
 	}
-	encryptedPassword, err := encryptSecret(store.key, "legacy-password")
-	if err != nil {
-		t.Fatalf("加密测试密码失败：%v", err)
+	if store.Initialized() {
+		t.Fatal("不应再读取旧版 config.json 配置")
 	}
-	legacy := map[string]any{
-		"version": 1,
-		"project": map[string]any{
-			"id":          "legacy-project",
-			"name":        "旧版项目",
-			"description": "单项目版本",
-			"created_at":  time.Now().UTC().Format(time.RFC3339Nano),
-			"users": []map[string]any{{
-				"id":            "legacy-user",
-				"username":      "admin",
-				"password_hash": string(hash),
-				"role":          "admin",
-				"created_at":    time.Now().UTC().Format(time.RFC3339Nano),
-			}},
-			"servers": []map[string]any{{
-				"id":         "legacy-server",
-				"name":       "旧版服务器",
-				"host":       "192.0.2.1",
-				"port":       22,
-				"username":   "root",
-				"auth_type":  "password",
-				"password":   encryptedPassword,
-				"created_at": time.Now().UTC().Format(time.RFC3339Nano),
-				"updated_at": time.Now().UTC().Format(time.RFC3339Nano),
-			}},
-		},
-	}
-	data, err := json.MarshalIndent(legacy, "", "  ")
-	if err != nil {
-		t.Fatalf("序列化旧版配置失败：%v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), data, 0o600); err != nil {
-		t.Fatalf("写入旧版配置失败：%v", err)
-	}
-
-	migrated, err := Open(dir)
-	if err != nil {
-		t.Fatalf("迁移旧版配置失败：%v", err)
-	}
-	if !migrated.Initialized() {
-		t.Fatal("迁移后应保留用户")
-	}
-	if _, err := migrated.Authenticate("admin", "admin1234"); err != nil {
-		t.Fatalf("迁移后应能使用原账号登录：%v", err)
-	}
-	project, err := migrated.GetProject("legacy-project")
-	if err != nil || project.Name != "旧版项目" {
-		t.Fatalf("迁移后项目信息不正确：%+v，错误：%v", project, err)
-	}
-	server, err := migrated.GetServer("legacy-project", "legacy-server")
-	if err != nil || server.Password != "legacy-password" {
-		t.Fatalf("迁移后服务器密码未正确解密：%+v，错误：%v", server, err)
-	}
-
-	// 写回的配置文件应为 YAML 版本 2 结构，不再包含旧版 project 字段。
-	raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		t.Fatalf("读取迁移后的配置文件失败：%v", err)
-	}
-	var disk map[string]any
-	if err := yaml.Unmarshal(raw, &disk); err != nil {
-		t.Fatalf("解析迁移后的配置文件失败：%v", err)
-	}
-	if disk["version"].(int) != configVersion {
-		t.Fatalf("迁移后版本号应为 %d，实际：%v", configVersion, disk["version"])
-	}
-	if _, exists := disk["project"]; exists {
-		t.Fatal("迁移后不应再写回旧版 project 字段")
-	}
-	if _, exists := disk["projects"]; !exists {
-		t.Fatal("迁移后应包含 projects 字段")
-	}
-	if _, exists := disk["log"]; !exists {
-		t.Fatal("迁移后应补充默认 log 配置段")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "config.json")); !os.IsNotExist(err) {
-		t.Fatalf("迁移完成后应移除旧版 config.json，实际错误：%v", err)
-	}
-}
-
-func TestLegacyJSONConfigMigration(t *testing.T) {
-	store, dir, project := initializedStore(t)
-	created, err := store.CreateServer(project.ID, ServerInput{
-		Name:     "迁移服务器",
-		Host:     "192.0.2.20",
-		Port:     22,
-		Username: "root",
-		AuthType: AuthPassword,
-		Password: "migrated-password",
-	})
-	if err != nil {
-		t.Fatalf("创建服务器失败：%v", err)
-	}
-
-	// 将当前版本 2 配置改写成 JSON 并删除 YAML，模拟升级前的旧版配置。
-	raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		t.Fatalf("读取 YAML 配置失败：%v", err)
-	}
-	var disk diskConfig
-	if err := yaml.Unmarshal(raw, &disk); err != nil {
-		t.Fatalf("解析 YAML 配置失败：%v", err)
-	}
-	jsonData, err := json.MarshalIndent(&disk, "", "  ")
-	if err != nil {
-		t.Fatalf("序列化旧版 JSON 配置失败：%v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), jsonData, 0o600); err != nil {
-		t.Fatalf("写入旧版 JSON 配置失败：%v", err)
-	}
-	if err := os.Remove(filepath.Join(dir, "config.yaml")); err != nil {
-		t.Fatalf("删除 YAML 配置失败：%v", err)
-	}
-
-	migrated, err := Open(dir)
-	if err != nil {
-		t.Fatalf("迁移旧版 JSON 配置失败：%v", err)
-	}
-	if migrated.LogConfig() != defaultLogConfig() {
-		t.Fatalf("迁移后日志配置应为默认值，实际：%+v", migrated.LogConfig())
-	}
-	server, err := migrated.GetServer(project.ID, created.ID)
-	if err != nil {
-		t.Fatalf("迁移后读取服务器失败：%v", err)
-	}
-	if server.Password != "migrated-password" {
-		t.Fatalf("迁移后服务器密码解密不正确：%q", server.Password)
-	}
-	if _, err := migrated.Authenticate("admin", "admin1234"); err != nil {
-		t.Fatalf("迁移后管理员应能登录：%v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "config.yaml")); err != nil {
-		t.Fatalf("迁移后应生成 config.yaml：%v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "config.json")); !os.IsNotExist(err) {
-		t.Fatalf("迁移完成后应移除旧版 config.json，实际错误：%v", err)
+	if _, err := os.Stat(filepath.Join(dir, "config.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("仅存在 config.json 时不应生成 config.yaml，实际错误：%v", err)
 	}
 }
 
