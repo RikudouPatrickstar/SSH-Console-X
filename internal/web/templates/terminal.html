@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body class="terminal-body">
-  <div class="terminal-page" id="terminal-page" data-project-id="{{.Project.ID}}" data-server-id="{{.Server.ID}}">
+  <div class="terminal-page" id="terminal-page" data-project-id="{{.Project.ID}}" data-server-id="{{.Server.ID}}" data-terminal-session="{{.TerminalSession}}" data-csrf="{{.CSRF}}">
     <header class="terminal-bar">
       <div class="terminal-bar-left">
         <a class="terminal-back" href="/projects/{{.Project.ID}}" title="返回服务器列表">← 返回</a>
@@ -23,11 +23,55 @@
           <span class="status-dot" aria-hidden="true"></span>
           <span class="status-text">正在连接…</span>
         </span>
+        <button type="button" id="terminal-files-toggle" class="btn btn-terminal" aria-controls="files-panel" aria-expanded="false" aria-pressed="false">文件</button>
         <button type="button" id="terminal-reconnect" class="btn btn-terminal">重新连接</button>
         <button type="button" id="terminal-disconnect" class="btn btn-terminal">断开</button>
       </div>
     </header>
-    <div id="terminal" class="terminal-container" aria-label="SSH 终端"></div>
+    <div class="terminal-workspace">
+      <div class="terminal-stage" id="terminal-stage">
+        <div id="terminal" class="terminal-container" aria-label="SSH 终端"></div>
+        <div id="terminal-drop-overlay" class="terminal-drop-overlay" hidden aria-hidden="true">
+          <div class="terminal-drop-card">
+            <div class="terminal-drop-icon" aria-hidden="true">⇧</div>
+            <div class="terminal-drop-title">释放文件以上传</div>
+            <div class="terminal-drop-desc">将上传到终端当前目录</div>
+            <div class="terminal-drop-path" id="drop-target-path">正在获取终端当前目录…</div>
+          </div>
+        </div>
+      </div>
+      <aside id="files-panel" class="files-panel" aria-label="远程文件" hidden>
+        <div class="files-panel-head">
+          <div class="files-panel-heading">
+            <span class="files-panel-title">远程文件</span>
+            <span id="files-connection" class="files-connection" data-state="disconnected">未连接</span>
+          </div>
+          <button type="button" id="files-close" class="files-icon-btn" title="关闭文件面板" aria-label="关闭文件面板">×</button>
+        </div>
+        <div class="files-toolbar">
+          <button type="button" id="files-up" class="files-icon-btn" title="上级目录" aria-label="上级目录" disabled>↑</button>
+          <div id="files-path" class="files-path" title="当前目录">—</div>
+          <button type="button" id="files-refresh" class="files-icon-btn" title="刷新目录" aria-label="刷新目录" disabled>⟳</button>
+        </div>
+        <div class="files-mode-row">
+          <span id="files-mode-tag" class="files-mode-tag">跟随终端目录</span>
+          <button type="button" id="files-follow" class="files-link-btn" hidden>回到终端目录</button>
+        </div>
+        <div class="files-actions">
+          <button type="button" id="files-upload-btn" class="btn btn-primary files-upload-btn" disabled>上传文件</button>
+          <span class="files-upload-hint">也可拖拽文件到终端</span>
+          <input type="file" id="files-upload-input" multiple hidden>
+        </div>
+        <div id="files-list" class="files-list" role="list"></div>
+      </aside>
+    </div>
+    <div id="transfer-tray" class="transfer-tray" aria-live="polite" hidden>
+      <div class="transfer-tray-head">
+        <span>文件传输</span>
+        <button type="button" id="transfer-clear" class="files-link-btn">清除已完成</button>
+      </div>
+      <div id="transfer-list" class="transfer-list"></div>
+    </div>
   </div>
   <script src="/static/vendor/xterm.js"></script>
   <script src="/static/vendor/addon-fit.js"></script>

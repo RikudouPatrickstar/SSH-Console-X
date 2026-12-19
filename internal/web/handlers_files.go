@@ -80,6 +80,8 @@ func writeRemoteError(w http.ResponseWriter, err error) {
 		writeJSONError(w, http.StatusForbidden, "没有权限访问该远程路径。", "permission_denied")
 	case errors.Is(err, errTerminalCwdPending):
 		writeJSONError(w, http.StatusConflict, err.Error(), "cwd_pending")
+	case errors.Is(err, errTerminalClosed):
+		writeJSONError(w, http.StatusConflict, err.Error(), "terminal_disconnected")
 	case errors.Is(err, errRemoteNotDirectory):
 		writeJSONError(w, http.StatusBadRequest, err.Error(), "not_directory")
 	case errors.Is(err, errInvalidRemotePath):
@@ -200,7 +202,8 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 	}
 	requestedPath := r.URL.Query().Get("path")
 	cwd, cwdErr := ctx.currentWorkingDir()
-	if cwdErr != nil && strings.TrimSpace(requestedPath) == "" {
+	needsCwd := strings.TrimSpace(requestedPath) == "" || !strings.HasPrefix(requestedPath, "/")
+	if cwdErr != nil && needsCwd {
 		writeRemoteError(w, cwdErr)
 		return
 	}
@@ -281,6 +284,11 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cwd, cwdErr := ctx.currentWorkingDir()
+	needsCwd := !strings.HasPrefix(requestedPath, "/")
+	if cwdErr != nil && needsCwd {
+		writeRemoteError(w, cwdErr)
+		return
+	}
 	if cwdErr != nil {
 		cwd = ""
 	}
@@ -355,7 +363,8 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cwd, cwdErr := ctx.currentWorkingDir()
-	if cwdErr != nil && strings.TrimSpace(requestedDir) == "" {
+	needsCwd := strings.TrimSpace(requestedDir) == "" || !strings.HasPrefix(requestedDir, "/")
+	if cwdErr != nil && needsCwd {
 		writeRemoteError(w, cwdErr)
 		return
 	}

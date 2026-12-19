@@ -431,6 +431,9 @@ func TestTerminalFileCwdAndListing(t *testing.T) {
 	decodeJSONError(t, resp, body, http.StatusBadRequest, "missing_session")
 	resp, body = env.doRequest(http.MethodGet, env.apiURL("cwd", map[string]string{"session": "wrong-token"}), nil, nil)
 	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
+	wrongServerURL := strings.Replace(env.apiURL("cwd", nil), "/servers/"+env.server.ID+"/", "/servers/other-server/", 1)
+	resp, body = env.doRequest(http.MethodGet, wrongServerURL, nil, nil)
+	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
 }
 
 func TestTerminalFileUpload(t *testing.T) {

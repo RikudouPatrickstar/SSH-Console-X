@@ -18,7 +18,10 @@ import (
 const shellBootstrapCommand = `exec /bin/sh -c 'printf "\033]7777;pid=%s\007" "$$"; s="$SHELL"; [ -n "$s" ] || s=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7); [ -n "$s" ] || s=$(awk -F: -v u="$(id -u)" "\$3==u {print \$7}" /etc/passwd 2>/dev/null); [ -n "$s" ] || s=/bin/sh; exec "$s" -l'`
 
 // errTerminalCwdPending 表示终端刚连接，尚未取得 Shell 进程号与当前目录。
-var errTerminalCwdPending = errors.New("正在获取终端当前目录，请稍候重试")
+var (
+	errTerminalCwdPending = errors.New("正在获取终端当前目录，请稍候重试")
+	errTerminalClosed     = errors.New("终端会话已结束，请重新连接后再试")
+)
 
 // terminalRegistry 保存当前已连接的终端会话，供文件接口按页面令牌查找。
 // 令牌由终端页面随机生成，同一页面的 WebSocket 与文件接口共用该令牌。
@@ -98,7 +101,7 @@ func (c *terminalContext) sftpClient() (*sftp.Client, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return nil, errors.New("终端会话已结束，请重新连接后再试")
+		return nil, errTerminalClosed
 	}
 	if c.sftp != nil {
 		return c.sftp, nil
@@ -205,7 +208,7 @@ func (f *terminalOutputFilter) feed(b byte, out *bytes.Buffer) {
 	}
 	f.buf = append(f.buf, b)
 
-	// 已收到 ESC，但第二个字节不是 '[' 或 ']'，说明不是 OSC 序列，直接按原文输出。
+	// 已收到 ESC，若第二个字节不是 ']' 则说明不是本过滤器关心的 OSC 序列，直接按原文输出。
 	// 若第二个字节本身是 ESC，则保留它作为新的转义序列起点。
 	if len(f.buf) == 2 {
 		if b == ']' {
@@ -256,7 +259,7 @@ func parseTerminalPID(payload string) (int, bool) {
 	if !strings.HasPrefix(payload, "pid=") {
 		return 0, false
 	}
-	pid, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(payload, "pid="), "\x1b"))
+	pid, err := strconv.Atoi(strings.TrimPrefix(payload, "pid="))
 	if err != nil || pid <= 0 {
 		return 0, false
 	}
