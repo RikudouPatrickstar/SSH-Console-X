@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"server-manager/internal/auth"
-	"server-manager/internal/config"
+	"ssh-console-x/internal/auth"
+	"ssh-console-x/internal/config"
 )
 
 // handleAccountPasswordPage 展示当前登录用户的修改密码页面。

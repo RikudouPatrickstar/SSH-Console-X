@@ -24,7 +24,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"server-manager/internal/config"
+	"ssh-console-x/internal/config"
 )
 
 // ===== 测试用 SSH 服务器 =====

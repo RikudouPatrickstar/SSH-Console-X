@@ -16,7 +16,7 @@ func TestResolveLogDir(t *testing.T) {
 		{"绝对数据目录的日志目录同级", "/opt/sm/data", "logs", "/opt/sm/logs"},
 		{"数据目录带结尾斜杠", "./data/", "logs", "logs"},
 		{"自定义相对日志目录", "/opt/sm/data", "custom-logs", "/opt/sm/custom-logs"},
-		{"绝对日志目录保持不变", "/opt/sm/data", "/var/log/server-manager", "/var/log/server-manager"},
+		{"绝对日志目录保持不变", "/opt/sm/data", "/var/log/ssh-console-x", "/var/log/ssh-console-x"},
 		{"空配置使用默认日志目录", "/opt/sm/data", "  ", "/opt/sm/logs"},
 	}
 	for _, tc := range cases {

@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"server-manager/internal/auth"
-	"server-manager/internal/config"
+	"ssh-console-x/internal/auth"
+	"ssh-console-x/internal/config"
 )
 
 // handleLoginPage 展示登录页面。

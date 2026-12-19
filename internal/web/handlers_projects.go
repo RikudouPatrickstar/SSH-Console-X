@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"server-manager/internal/auth"
-	"server-manager/internal/config"
+	"ssh-console-x/internal/auth"
+	"ssh-console-x/internal/config"
 )
 
 // handleProjectsPage 展示全部项目列表，同时也是登录后的首页。

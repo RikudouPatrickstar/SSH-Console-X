@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"server-manager/internal/auth"
-	"server-manager/internal/config"
+	"ssh-console-x/internal/auth"
+	"ssh-console-x/internal/config"
 )
 
 //go:embed templates/*.html

@@ -1,6 +1,6 @@
-# SSH 控制台（server-manager）
+# SSH控制台-X（SSH-Console-X）
 
-一个使用 Go 语言编写、通过浏览器使用的 SSH 工具。
+SSH控制台-X（英文名 `SSH-Console-X`）是一个使用 Go 语言编写、通过浏览器使用的 SSH 工具。
 
 系统支持创建多个项目，每个项目独立管理一组 SSH 服务器连接配置。用户使用账号密码登录后，可以进入各个项目新增、编辑、删除服务器配置，并直接在浏览器中打开 SSH 终端。项目、用户、服务器连接配置全部持久化保存在本地 YAML 文件中，运行日志按天保存在本地日志目录。
 
@@ -68,8 +68,8 @@
 go run .
 
 # 或编译后运行
-go build -o server-manager .
-./server-manager -addr :8080 -data ./data
+go build -o SSH-Console-X .
+./SSH-Console-X -addr :8080 -data ./data
 ```
 
 启动后访问 <http://localhost:8080>：
@@ -79,7 +79,7 @@ go build -o server-manager .
 3. 点击项目卡片进入项目，在项目页面点击「新增服务器」，填写 SSH 连接信息并保存。
 4. 点击服务器行的「连接」按钮，即可在新标签页打开浏览器中的 SSH 终端。
 5. 在终端页面点击右上角「文件」打开文件面板，可浏览远程目录与下载文件；点击面板中的「上传文件」或把文件拖拽到终端界面，即可上传到终端当前目录。
-6. 点击左上角「SSH 控制台」图标或名称可随时返回项目列表首页；管理员可以在项目列表页新增、编辑和删除项目。
+6. 点击左上角「SSH控制台-X」图标或名称可随时返回项目列表首页；管理员可以在项目列表页新增、编辑和删除项目。
 7. 点击右上角头像打开账号菜单，可以修改自己的密码或退出登录；管理员还可以进入用户管理添加成员。所有成员都可以进入各项目维护并使用服务器配置。
 
 ### 命令行参数
@@ -246,18 +246,18 @@ go vet ./...
 
 | 操作系统 | 架构 | 归档格式 | 归档示例 |
 | --- | --- | --- | --- |
-| Linux | amd64 | `.tar.gz` | `server-manager_v1.0.0_linux_amd64.tar.gz` |
-| Linux | arm64 | `.tar.gz` | `server-manager_v1.0.0_linux_arm64.tar.gz` |
-| Linux | ppc64le | `.tar.gz` | `server-manager_v1.0.0_linux_ppc64le.tar.gz` |
-| macOS | amd64 | `.tar.gz` | `server-manager_v1.0.0_darwin_amd64.tar.gz` |
-| macOS | arm64 | `.tar.gz` | `server-manager_v1.0.0_darwin_arm64.tar.gz` |
-| Windows | amd64 | `.zip` | `server-manager_v1.0.0_windows_amd64.zip` |
-| Windows | arm64 | `.zip` | `server-manager_v1.0.0_windows_arm64.zip` |
-| FreeBSD | amd64 | `.tar.gz` | `server-manager_v1.0.0_freebsd_amd64.tar.gz` |
+| Linux | amd64 | `.tar.gz` | `SSH-Console-X_v1.0.0_linux_amd64.tar.gz` |
+| Linux | arm64 | `.tar.gz` | `SSH-Console-X_v1.0.0_linux_arm64.tar.gz` |
+| Linux | ppc64le | `.tar.gz` | `SSH-Console-X_v1.0.0_linux_ppc64le.tar.gz` |
+| macOS | amd64 | `.tar.gz` | `SSH-Console-X_v1.0.0_darwin_amd64.tar.gz` |
+| macOS | arm64 | `.tar.gz` | `SSH-Console-X_v1.0.0_darwin_arm64.tar.gz` |
+| Windows | amd64 | `.zip` | `SSH-Console-X_v1.0.0_windows_amd64.zip` |
+| Windows | arm64 | `.zip` | `SSH-Console-X_v1.0.0_windows_arm64.zip` |
+| FreeBSD | amd64 | `.tar.gz` | `SSH-Console-X_v1.0.0_freebsd_amd64.tar.gz` |
 
 - 标签构建时版本号为标签名；分支、拉取请求与手动触发时版本号为 `dev-<7 位提交号>`。
 - 每次构建的归档会作为 Actions Artifact 上传并保留 14 天，可在对应工作流运行页面下载。
-- 归档内包含可执行文件（Windows 为 `server-manager.exe`）与 `README.md`。
+- 归档内包含可执行文件（Windows 为 `SSH-Console-X.exe`）与 `README.md`。
 
 ### 发布新版本
 

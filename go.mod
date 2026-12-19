@@ -1,4 +1,4 @@
-module server-manager
+module ssh-console-x
 
 go 1.26.0
 

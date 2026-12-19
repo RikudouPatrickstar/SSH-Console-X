@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"server-manager/internal/auth"
-	"server-manager/internal/config"
+	"ssh-console-x/internal/auth"
+	"ssh-console-x/internal/config"
 )
 
 // handleUsersPage 展示项目成员列表与新增用户表单。

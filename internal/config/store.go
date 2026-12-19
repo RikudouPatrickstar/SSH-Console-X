@@ -41,7 +41,7 @@ const configVersion = 2
 const configFileName = "config.yaml"
 
 // configFileHeader 是写入 YAML 配置文件时的说明注释。
-const configFileHeader = `# SSH 控制台配置文件
+const configFileHeader = `# SSH控制台-X 配置文件
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级）。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
 `

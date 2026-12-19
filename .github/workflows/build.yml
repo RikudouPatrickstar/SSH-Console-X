@@ -107,8 +107,8 @@ jobs:
           # 关闭 CGO，确保纯 Go 交叉编译产物不依赖目标系统的动态库
           export CGO_ENABLED=0
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w" -o "dist/server-manager${EXT}" .
-          ls -lh "dist/server-manager${EXT}"
+          go build -trimpath -ldflags="-s -w" -o "dist/SSH-Console-X${EXT}" .
+          ls -lh "dist/SSH-Console-X${EXT}"
 
       - name: 打包归档
         shell: bash
@@ -119,10 +119,10 @@ jobs:
           EXT: ${{ matrix.ext }}
         run: |
           set -euo pipefail
-          NAME="server-manager_${VERSION}_${GOOS}_${GOARCH}"
+          NAME="SSH-Console-X_${VERSION}_${GOOS}_${GOARCH}"
           STAGE="dist/${NAME}"
           mkdir -p "${STAGE}"
-          cp "dist/server-manager${EXT}" "${STAGE}/"
+          cp "dist/SSH-Console-X${EXT}" "${STAGE}/"
           cp README.md "${STAGE}/"
           if [[ "${GOOS}" == "windows" ]]; then
             # Windows 使用 zip 压缩包，其余系统使用 tar.gz
@@ -170,7 +170,7 @@ jobs:
             gh release upload "${TAG}" release-assets/* --clobber
           else
             gh release create "${TAG}" release-assets/* \
-              --title "SSH 控制台 ${TAG}" \
+              --title "SSH控制台-X ${TAG}" \
               --generate-notes \
               --verify-tag
           fi

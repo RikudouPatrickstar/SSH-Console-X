@@ -18,8 +18,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"server-manager/internal/auth"
-	"server-manager/internal/config"
+	"ssh-console-x/internal/auth"
+	"ssh-console-x/internal/config"
 )
 
 // ===== 终端文件传输测试辅助 =====

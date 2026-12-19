@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	"server-manager/internal/config"
-	"server-manager/internal/logging"
-	"server-manager/internal/web"
+	"ssh-console-x/internal/config"
+	"ssh-console-x/internal/logging"
+	"ssh-console-x/internal/web"
 )
 
 // main 启动基于 Web 的 SSH 工具服务。
@@ -27,7 +27,7 @@ func main() {
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)
-	log.SetPrefix("[SSH 控制台] ")
+	log.SetPrefix("[SSH控制台-X] ")
 
 	store, err := config.Open(*dataDir)
 	if err != nil {

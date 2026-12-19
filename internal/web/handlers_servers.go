@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"server-manager/internal/auth"
-	"server-manager/internal/config"
+	"ssh-console-x/internal/auth"
+	"ssh-console-x/internal/config"
 )
 
 // loadProject 根据路径参数加载当前项目；不存在时渲染中文 404 页面。

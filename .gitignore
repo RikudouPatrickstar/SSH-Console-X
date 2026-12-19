@@ -5,7 +5,8 @@
 /logs/
 
 # 编译产物
-/server-manager
+/SSH-Console-X
+/ssh-console-x
 /bin/
 
 # 编辑器与系统文件
