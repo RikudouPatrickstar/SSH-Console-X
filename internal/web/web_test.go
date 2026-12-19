@@ -326,6 +326,53 @@ func TestSSHTerminalFingerprintMismatch(t *testing.T) {
 	}
 }
 
+func TestSSHTerminalFailedAuthDoesNotTrustHost(t *testing.T) {
+	store, _, _ := newTestStore(t, false)
+	fake := startFakeSSHServer(t, "正确密码")
+	host, portText, err := net.SplitHostPort(fake.addr)
+	if err != nil {
+		t.Fatalf("解析测试 SSH 地址失败：%v", err)
+	}
+	port, _ := net.LookupPort("tcp", portText)
+	server, err := store.CreateServer(config.ServerInput{
+		Name:     "密码错误的服务器",
+		Host:     host,
+		Port:     port,
+		Username: "root",
+		AuthType: config.AuthPassword,
+		Password: "错误密码",
+	})
+	if err != nil {
+		t.Fatalf("创建测试服务器失败：%v", err)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, _ := webServer.sessions.Create(user.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?server=" + url.QueryEscape(server.ID)
+	header := http.Header{}
+	header.Set("Cookie", sessionCookieName+"="+session.ID)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
+	if err != nil {
+		t.Fatalf("连接终端 WebSocket 失败：%v", err)
+	}
+	defer conn.Close()
+
+	message := readWSUntilText(t, conn, "error", 5*time.Second)
+	if !strings.Contains(message["message"], "SSH 握手失败") {
+		t.Fatalf("认证失败应提示 SSH 握手失败，实际：%s", message["message"])
+	}
+	saved, _ := store.GetServer(server.ID)
+	if saved.HostKeyFingerprint != "" {
+		t.Fatalf("认证失败时不应保存主机密钥指纹，实际：%s", saved.HostKeyFingerprint)
+	}
+}
+
 func TestTerminalWebSocketRequiresAuth(t *testing.T) {
 	store, _, server := newTestStore(t, true)
 	webServer, err := New(store)

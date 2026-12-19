@@ -341,14 +341,13 @@ func (s *Server) dialSSH(server *config.Server) (*ssh.Client, error) {
 		return nil, errors.New("不支持的 SSH 认证方式")
 	}
 
+	// 首次连接采用 TOFU（首次使用即信任）策略：握手与认证全部成功后再持久化指纹，
+	// 避免认证失败时提前信任了不可靠的主机密钥。
+	var firstSeenFingerprint string
 	hostKeyCallback := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		fingerprint := ssh.FingerprintSHA256(key)
 		if server.HostKeyFingerprint == "" {
-			// 首次连接采用 TOFU（首次使用即信任）策略，并持久化指纹。
-			if err := s.store.SetHostKeyFingerprint(server.ID, fingerprint); err != nil {
-				return fmt.Errorf("保存主机密钥指纹失败：%w", err)
-			}
-			log.Printf("首次连接主机 %s，已信任主机密钥指纹：%s", hostname, fingerprint)
+			firstSeenFingerprint = fingerprint
 			return nil
 		}
 		if subtle.ConstantTimeCompare([]byte(server.HostKeyFingerprint), []byte(fingerprint)) != 1 {
@@ -373,6 +372,13 @@ func (s *Server) dialSSH(server *config.Server) (*ssh.Client, error) {
 	if err != nil {
 		_ = rawConn.Close()
 		return nil, fmt.Errorf("SSH 握手失败：%w", err)
+	}
+	if firstSeenFingerprint != "" {
+		if err := s.store.SetHostKeyFingerprint(server.ID, firstSeenFingerprint); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("保存主机密钥指纹失败：%w", err)
+		}
+		log.Printf("首次连接主机 %s，已信任主机密钥指纹：%s", address, firstSeenFingerprint)
 	}
 	return ssh.NewClient(conn, channels, requests), nil
 }
