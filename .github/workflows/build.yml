@@ -153,6 +153,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          # 拉取完整标签与提交历史，确保 gh release 能识别当前仓库与标签
+          fetch-depth: 0
+
       - name: 下载全部构建产物
         uses: actions/download-artifact@v4
         with:
@@ -162,6 +168,7 @@ jobs:
       - name: 创建或更新 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
