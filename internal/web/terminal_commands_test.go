@@ -195,8 +195,7 @@ func TestTerminalCommandLoggedWithServer(t *testing.T) {
 	}
 	readWSOutputUntil(t, conn, "echo:ls -la", 5*time.Second)
 
-	label := fmt.Sprintf("服务器“%s”（%s，项目“%s”）", server.Name, server.Address(), project.Name)
-	want := fmt.Sprintf("用户 admin 在%s执行命令：ls -la", label)
+	want := fmt.Sprintf("用户 admin 在服务器 %s 执行命令：ls -la", server.ID)
 	waitForLog(t, &logs, want)
 }
 
@@ -226,7 +225,6 @@ func TestFileTransferLoggedWithServer(t *testing.T) {
 		t.Fatalf("上传文件不存在：%v", err)
 	}
 
-	label := fmt.Sprintf("服务器“%s”（%s，项目“%s”）", env.server.Name, env.server.Address(), env.project.Name)
-	waitForLog(t, &logs, fmt.Sprintf("用户 admin 向%s上传文件 %s（%d 字节）", label, uploadPath, len(content)))
-	waitForLog(t, &logs, fmt.Sprintf("用户 admin 从%s下载远程文件 %s（%d 字节）", label, uploadPath, len(content)))
+	waitForLog(t, &logs, fmt.Sprintf("用户 admin 向服务器 %s 上传文件 %s（%d 字节）", env.server.ID, uploadPath, len(content)))
+	waitForLog(t, &logs, fmt.Sprintf("用户 admin 从服务器 %s 下载文件 %s（%d 字节）", env.server.ID, uploadPath, len(content)))
 }

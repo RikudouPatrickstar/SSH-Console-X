@@ -111,15 +111,6 @@ func (s *Server) authenticateFileRequest(w http.ResponseWriter, r *http.Request)
 	return sess, user, ctx, true
 }
 
-// fileServerLogLabel 返回文件传输日志中的服务器标识；若服务器配置在终端连接期间被删除，则退回显示服务器编号。
-func (s *Server) fileServerLogLabel(projectID, serverID string) string {
-	server, err := s.store.GetServer(projectID, serverID)
-	if err != nil {
-		return fmt.Sprintf("服务器 %s", serverID)
-	}
-	return s.serverLogLabel(projectID, server)
-}
-
 // validateUploadName 校验上传文件名，禁止路径分隔符与控制字符。
 func validateUploadName(name string) error {
 	if name == "" || strings.TrimSpace(name) == "" {
@@ -337,16 +328,15 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 
-	serverLabel := s.fileServerLogLabel(ctx.projectID, ctx.serverID)
 	written, copyErr := file.WriteTo(w)
 	if copyErr != nil {
-		log.Printf("用户 %s 从%s下载远程文件 %s 失败：%v", user.Username, serverLabel, remotePath, copyErr)
+		log.Printf("用户 %s 从服务器 %s 下载文件 %s 失败：%v", user.Username, ctx.serverID, remotePath, copyErr)
 		return
 	}
 	if written != info.Size() {
-		log.Printf("用户 %s 从%s下载远程文件 %s 时大小发生变化（预期 %d，实际 %d）", user.Username, serverLabel, remotePath, info.Size(), written)
+		log.Printf("用户 %s 从服务器 %s 下载文件 %s 时大小发生变化（预期 %d，实际 %d）", user.Username, ctx.serverID, remotePath, info.Size(), written)
 	}
-	log.Printf("用户 %s 从%s下载远程文件 %s（%d 字节）", user.Username, serverLabel, remotePath, written)
+	log.Printf("用户 %s 从服务器 %s 下载文件 %s（%d 字节）", user.Username, ctx.serverID, remotePath, written)
 }
 
 // handleFileUpload 接收流式上传请求并写入终端当前目录或指定目录。
@@ -414,13 +404,12 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	serverLabel := s.fileServerLogLabel(ctx.projectID, ctx.serverID)
 	written, copyErr := tmpFile.ReadFromWithConcurrency(r.Body, uploadConcurrency)
 	if copyErr != nil || (r.ContentLength >= 0 && written != r.ContentLength) {
 		if copyErr == nil {
 			copyErr = io.ErrUnexpectedEOF
 		}
-		log.Printf("用户 %s 向%s上传文件 %s 失败：%v", user.Username, serverLabel, finalPath, copyErr)
+		log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：%v", user.Username, ctx.serverID, finalPath, copyErr)
 		writeJSONError(w, http.StatusBadRequest, "上传失败，文件传输未完成："+copyErr.Error(), "upload_failed")
 		return
 	}
@@ -433,7 +422,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	committed = true
-	log.Printf("用户 %s 向%s上传文件 %s（%d 字节）", user.Username, serverLabel, finalPath, written)
+	log.Printf("用户 %s 向服务器 %s 上传文件 %s（%d 字节）", user.Username, ctx.serverID, finalPath, written)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
 		"name": name,
