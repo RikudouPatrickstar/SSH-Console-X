@@ -1,6 +1,13 @@
 (function () {
   'use strict';
 
+  // 浏览器后退或前进从往返缓存恢复页面时强制重新加载，确保显示最新界面。
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) {
+      window.location.reload();
+    }
+  });
+
   document.addEventListener('DOMContentLoaded', function () {
     // 账号下拉菜单：点击头像展开，点击页面其他位置或按 Esc 收起
     var userDropdown = document.getElementById('user-dropdown');

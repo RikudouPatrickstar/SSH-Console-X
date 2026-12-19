@@ -1,6 +1,13 @@
 (function () {
   'use strict';
 
+  // 浏览器后退或前进从往返缓存恢复页面时强制重新加载，避免继续使用旧界面与旧脚本。
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) {
+      window.location.reload();
+    }
+  });
+
   var page = document.getElementById('terminal-page');
   if (!page) {
     return;

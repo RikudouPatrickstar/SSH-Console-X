@@ -5,8 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Server.Name}} · SSH 终端</title>
-  <link rel="stylesheet" href="/static/vendor/xterm.css">
-  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="{{asset "/static/vendor/xterm.css"}}">
+  <link rel="stylesheet" href="{{asset "/static/css/app.css"}}">
 </head>
 <body class="terminal-body">
   <div class="terminal-page" id="terminal-page" data-project-id="{{.Project.ID}}" data-server-id="{{.Server.ID}}" data-terminal-session="{{.TerminalSession}}" data-csrf="{{.CSRF}}">
@@ -73,9 +73,9 @@
       <div id="transfer-list" class="transfer-list"></div>
     </div>
   </div>
-  <script src="/static/vendor/xterm.js"></script>
-  <script src="/static/vendor/addon-fit.js"></script>
-  <script src="/static/js/terminal.js"></script>
+  <script src="{{asset "/static/vendor/xterm.js"}}"></script>
+  <script src="{{asset "/static/vendor/addon-fit.js"}}"></script>
+  <script src="{{asset "/static/js/terminal.js"}}"></script>
 </body>
 </html>
 {{end}}

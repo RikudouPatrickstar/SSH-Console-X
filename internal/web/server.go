@@ -3,8 +3,10 @@ package web
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -41,11 +43,12 @@ const (
 
 // Server 提供 Web 管理界面与 WebSocket SSH 终端。
 type Server struct {
-	store     *config.Store
-	sessions  *auth.Manager
-	templates map[string]*template.Template
-	static    http.Handler
-	terminals *terminalRegistry
+	store        *config.Store
+	sessions     *auth.Manager
+	templates    map[string]*template.Template
+	static       http.Handler
+	assetVersion string
+	terminals    *terminalRegistry
 }
 
 // pageData 是所有页面模板共用的数据结构。
@@ -79,26 +82,31 @@ func (d pageData) FormValue(key string) string {
 
 // New 初始化 Web 服务，加载内嵌模板与静态资源。
 func New(store *config.Store) (*Server, error) {
-	templates, err := parseTemplates()
-	if err != nil {
-		return nil, err
-	}
 	staticRoot, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		return nil, fmt.Errorf("加载静态资源失败：%w", err)
 	}
+	assetVersion, err := computeAssetVersion(staticRoot)
+	if err != nil {
+		return nil, fmt.Errorf("计算静态资源版本失败：%w", err)
+	}
+	templates, err := parseTemplates(assetVersion)
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
-		store:     store,
-		sessions:  auth.NewManager(sessionTTL),
-		templates: templates,
-		static:    http.FileServer(http.FS(staticRoot)),
-		terminals: newTerminalRegistry(),
+		store:        store,
+		sessions:     auth.NewManager(sessionTTL),
+		templates:    templates,
+		static:       http.FileServer(http.FS(staticRoot)),
+		assetVersion: assetVersion,
+		terminals:    newTerminalRegistry(),
 	}, nil
 }
 
 // Handler 返回带安全响应头与访问日志的 HTTP 处理器。
 func (s *Server) Handler() http.Handler {
-	return securityHeaders(s.logRequests(s.routes()))
+	return securityHeaders(noStoreDynamic(s.logRequests(s.routes())))
 }
 
 // routes 注册全部路由。
@@ -106,7 +114,7 @@ func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 
 	// 静态资源
-	staticHandler := http.StripPrefix("/static/", cacheStatic(s.static))
+	staticHandler := http.StripPrefix("/static/", cacheStatic(s.static, s.assetVersion))
 	mux.Handle("GET /static/", staticHandler)
 
 	// 未登录页面
@@ -370,8 +378,34 @@ func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int,
 	s.renderPage(w, "error", "auth_layout", data, status)
 }
 
+// computeAssetVersion 根据全部内嵌静态文件内容计算版本摘要，用于静态资源 URL 的缓存破坏参数。
+func computeAssetVersion(root fs.FS) (string, error) {
+	hasher := sha256.New()
+	err := fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		data, err := fs.ReadFile(root, name)
+		if err != nil {
+			return err
+		}
+		_, _ = hasher.Write([]byte(name))
+		_, _ = hasher.Write([]byte{0})
+		_, _ = hasher.Write(data)
+		_, _ = hasher.Write([]byte{0})
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hasher.Sum(nil))[:12], nil
+}
+
 // parseTemplates 解析各页面的模板集合。
-func parseTemplates() (map[string]*template.Template, error) {
+func parseTemplates(assetVersion string) (map[string]*template.Template, error) {
 	pages := map[string][]string{
 		"login":            {"auth_layout.html", "login.html"},
 		"setup":            {"auth_layout.html", "setup.html"},
@@ -397,6 +431,10 @@ func parseTemplates() (map[string]*template.Template, error) {
 				return strings.ToUpper(string(r))
 			}
 			return "?"
+		},
+		// asset 为静态资源 URL 追加内容版本参数，界面更新后浏览器会立即获取新文件。
+		"asset": func(staticPath string) string {
+			return staticPath + "?v=" + assetVersion
 		},
 	}
 	result := make(map[string]*template.Template, len(pages))
@@ -442,10 +480,30 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// cacheStatic 为静态资源添加缓存头。
-func cacheStatic(next http.Handler) http.Handler {
+// noStoreDynamic 禁止浏览器缓存全部动态页面、跳转与接口响应，确保每次进入页面都获取最新界面。
+// 静态资源由 cacheStatic 单独控制缓存策略。
+func noStoreDynamic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if !strings.HasPrefix(r.URL.Path, "/static/") {
+			w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// cacheStatic 为静态资源添加缓存头：
+// 带当前版本参数的资源可长期缓存；未带版本或版本不匹配时禁止缓存，避免旧页面读到缓存内容。
+func cacheStatic(next http.Handler, assetVersion string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("v") == assetVersion {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

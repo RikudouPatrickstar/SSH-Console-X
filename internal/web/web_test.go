@@ -508,6 +508,119 @@ func TestRequestLogIncludesUser(t *testing.T) {
 	}
 }
 
+func TestCacheHeadersAndVersionedAssets(t *testing.T) {
+	store, _, _, _ := newTestStore(t, false)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	// 登录页禁止缓存，并引用带内容版本参数的静态资源
+	resp, err := http.Get(httpServer.URL + "/login")
+	if err != nil {
+		t.Fatalf("访问登录页失败：%v", err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("读取登录页失败：%v", err)
+	}
+	cacheControl := resp.Header.Get("Cache-Control")
+	if !strings.Contains(cacheControl, "no-store") {
+		t.Fatalf("登录页应禁止缓存，实际 Cache-Control：%q", cacheControl)
+	}
+	if resp.Header.Get("Pragma") != "no-cache" || resp.Header.Get("Expires") != "0" {
+		t.Fatalf("登录页缓存响应头不完整：Pragma=%q Expires=%q", resp.Header.Get("Pragma"), resp.Header.Get("Expires"))
+	}
+	versionPattern := regexp.MustCompile(`/static/css/app\.css\?v=([0-9a-f]{12})`)
+	matches := versionPattern.FindSubmatch(body)
+	if len(matches) < 2 {
+		t.Fatalf("登录页静态资源缺少版本参数：%s", string(body))
+	}
+	version := string(matches[1])
+	if version != webServer.assetVersion {
+		t.Fatalf("页面资源版本 %q 应与服务端计算值 %q 一致", version, webServer.assetVersion)
+	}
+	if !bytes.Contains(body, []byte(`/static/js/app.js?v=`+version+`"`)) {
+		t.Fatalf("登录页脚本未使用相同的资源版本：%s", string(body))
+	}
+
+	// 带当前版本参数的静态资源可长期缓存
+	resp, err = http.Get(httpServer.URL + "/static/css/app.css?v=" + version)
+	if err != nil {
+		t.Fatalf("请求版本化静态资源失败：%v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("版本化静态资源状态码应为 200，实际 %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "immutable") || !strings.Contains(got, "max-age=31536000") {
+		t.Fatalf("版本化静态资源缓存头不正确：%q", got)
+	}
+
+	// 未带版本或版本不匹配时必须禁止缓存，避免旧页面继续使用缓存内容
+	for _, resourcePath := range []string{"/static/css/app.css", "/static/css/app.css?v=oldversion"} {
+		resp, err = http.Get(httpServer.URL + resourcePath)
+		if err != nil {
+			t.Fatalf("请求未版本化静态资源失败：%v", err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+			t.Fatalf("未版本化静态资源 %s 应禁止缓存，实际 Cache-Control：%q", resourcePath, got)
+		}
+	}
+
+	// 登录态跳转响应同样禁止缓存
+	noRedirectClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err = noRedirectClient.Get(httpServer.URL + "/projects")
+	if err != nil {
+		t.Fatalf("请求未登录跳转失败：%v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("未登录访问项目页应 303 跳转，实际 %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+		t.Fatalf("跳转响应应禁止缓存，实际 Cache-Control：%q", got)
+	}
+
+	// 已登录页面与终端页面同样禁止缓存，终端页面资源也带版本参数
+	admin, err := store.Authenticate("admin", "admin1234")
+	if err != nil {
+		t.Fatalf("登录测试失败：%v", err)
+	}
+	sess, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	req, err := http.NewRequest(http.MethodGet, httpServer.URL+"/projects", nil)
+	if err != nil {
+		t.Fatalf("创建请求失败：%v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.ID})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("访问项目列表失败：%v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问项目列表状态码应为 200，实际 %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+		t.Fatalf("系统页面应禁止缓存，实际 Cache-Control：%q", got)
+	}
+	if !bytes.Contains(body, []byte(`/static/css/app.css?v=`+version)) {
+		t.Fatalf("系统页面应引用当前版本静态资源：%s", string(body))
+	}
+}
+
 func TestSetupLoginAndServerCRUD(t *testing.T) {
 	store, err := config.Open(t.TempDir())
 	if err != nil {
