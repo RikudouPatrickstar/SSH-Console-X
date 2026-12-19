@@ -497,6 +497,9 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	if got := store.TerminalConfig().MaxTabs; got != DefaultTerminalMaxTabs {
 		t.Fatalf("默认最大终端标签数应为 %d，实际 %d", DefaultTerminalMaxTabs, got)
 	}
+	if got := store.TerminalConfig().MaxUploadSizeMB; got != DefaultTerminalMaxUploadSizeMB {
+		t.Fatalf("默认单文件上传大小限制应为 %d MB，实际 %d MB", DefaultTerminalMaxUploadSizeMB, got)
+	}
 	if err := store.Initialize("终端配置测试项目", "", "admin", "admin1234"); err != nil {
 		t.Fatalf("初始化失败：%v", err)
 	}
@@ -516,9 +519,13 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	if terminalSection["max_tabs"] != DefaultTerminalMaxTabs {
 		t.Fatalf("默认终端最大标签数写入不正确：%+v", terminalSection)
 	}
+	if terminalSection["max_upload_size_mb"] != DefaultTerminalMaxUploadSizeMB {
+		t.Fatalf("默认终端单文件上传大小限制写入不正确：%+v", terminalSection)
+	}
 
-	// 手动修改终端最大标签数后重新打开应生效
+	// 手动修改终端最大标签数与上传大小上限后重新打开应生效
 	terminalSection["max_tabs"] = 15
+	terminalSection["max_upload_size_mb"] = 1024
 	updated, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatalf("序列化测试配置失败：%v", err)
@@ -530,7 +537,7 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新打开配置失败：%v", err)
 	}
-	want := TerminalConfig{MaxTabs: 15}
+	want := TerminalConfig{MaxTabs: 15, MaxUploadSizeMB: 1024}
 	if got := reopened.TerminalConfig(); got != want {
 		t.Fatalf("自定义终端配置未生效，期望 %+v，实际 %+v", want, got)
 	}
@@ -567,7 +574,7 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取补齐后的配置失败：%v", err)
 	}
-	if !strings.Contains(string(raw), "max_tabs: 8") {
+	if !strings.Contains(string(raw), "max_tabs: 8") || !strings.Contains(string(raw), "max_upload_size_mb: 500") {
 		t.Fatalf("补齐后的配置文件应包含默认终端配置：%s", string(raw))
 	}
 
@@ -584,6 +591,19 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "终端最大标签数") {
 			t.Fatalf("最大标签数 %d 应返回校验错误，实际：%v", maxTabs, err)
 		}
+	}
+
+	// 负数的上传大小限制应报错
+	doc["terminal"] = map[string]any{"max_tabs": 8, "max_upload_size_mb": -1}
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化非法上传限制配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入非法上传限制配置失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "上传大小限制") {
+		t.Fatalf("负数上传大小限制应返回校验错误，实际：%v", err)
 	}
 }
 

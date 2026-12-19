@@ -110,9 +110,14 @@ func (s *Server) renderTerminalPage(w http.ResponseWriter, r *http.Request, sess
 	}
 	data.Active = "servers"
 	data.Project = project
-	data.MaxTerminalTabs = s.store.TerminalConfig().MaxTabs
+	termCfg := s.store.TerminalConfig()
+	data.MaxTerminalTabs = termCfg.MaxTabs
 	if data.MaxTerminalTabs <= 0 {
 		data.MaxTerminalTabs = config.DefaultTerminalMaxTabs
+	}
+	data.MaxUploadSizeMB = termCfg.MaxUploadSizeMB
+	if data.MaxUploadSizeMB <= 0 {
+		data.MaxUploadSizeMB = config.DefaultTerminalMaxUploadSizeMB
 	}
 	for _, server := range servers {
 		token, err := auth.RandomToken(24)

@@ -74,6 +74,7 @@ type pageData struct {
 	TerminalSession string
 	TerminalTabs    []terminalTab
 	MaxTerminalTabs int
+	MaxUploadSizeMB int
 }
 
 // FormValue 安全读取表单回填值，键不存在时返回空字符串。

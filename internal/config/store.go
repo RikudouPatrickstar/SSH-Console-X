@@ -43,6 +43,7 @@ const configFileHeader = `# SSH控制台-X 配置文件
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级）。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
 # terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-15），修改后需要重启服务生效。
+# terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MB，默认 500），修改后需要重启服务生效。
 `
 
 // 用于在用户名不存在时执行一次哈希比较，降低时序差异带来的信息泄露。
@@ -169,16 +170,24 @@ func normalizeServerConfig(c *ServerConfig) (bool, error) {
 	return false, nil
 }
 
-// normalizeTerminalConfig 校验终端配置并补齐默认最大标签数；返回是否做了修改。
+// normalizeTerminalConfig 校验终端配置并补齐默认值；返回是否做了修改。
 func normalizeTerminalConfig(c *TerminalConfig) (bool, error) {
 	if c.MaxTabs < 0 || c.MaxTabs > MaxTerminalMaxTabs {
 		return false, fmt.Errorf("终端最大标签数必须在 1 到 %d 之间", MaxTerminalMaxTabs)
 	}
+	if c.MaxUploadSizeMB < 0 {
+		return false, errors.New("终端单文件上传大小限制不能小于 0")
+	}
+	changed := false
 	if c.MaxTabs == 0 {
 		c.MaxTabs = DefaultTerminalMaxTabs
-		return true, nil
+		changed = true
 	}
-	return false, nil
+	if c.MaxUploadSizeMB == 0 {
+		c.MaxUploadSizeMB = DefaultTerminalMaxUploadSizeMB
+		changed = true
+	}
+	return changed, nil
 }
 
 func normalizeLogConfig(c *LogConfig) (bool, error) {

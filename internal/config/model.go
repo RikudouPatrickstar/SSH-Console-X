@@ -71,6 +71,8 @@ const (
 	DefaultTerminalMaxTabs = 8
 	// MaxTerminalMaxTabs 是终端页面同时打开的最大标签数上限。
 	MaxTerminalMaxTabs = 15
+	// DefaultTerminalMaxUploadSizeMB 是终端文件传输默认的单文件上传大小上限（单位：MB）。
+	DefaultTerminalMaxUploadSizeMB = 500
 )
 
 // ServerConfig 是 HTTP 服务配置，可在配置文件中手动修改，重启服务后生效。
@@ -101,11 +103,16 @@ func defaultLogConfig() LogConfig {
 type TerminalConfig struct {
 	// MaxTabs 是终端页面一次最多同时打开的服务器标签数。
 	MaxTabs int `yaml:"max_tabs"`
+	// MaxUploadSizeMB 是终端文件传输允许上传的单个文件最大大小（单位：MB）。
+	MaxUploadSizeMB int `yaml:"max_upload_size_mb"`
 }
 
 // defaultTerminalConfig 返回默认终端配置。
 func defaultTerminalConfig() TerminalConfig {
-	return TerminalConfig{MaxTabs: DefaultTerminalMaxTabs}
+	return TerminalConfig{
+		MaxTabs:         DefaultTerminalMaxTabs,
+		MaxUploadSizeMB: DefaultTerminalMaxUploadSizeMB,
+	}
 }
 
 // Config 是持久化到文件的顶层配置。

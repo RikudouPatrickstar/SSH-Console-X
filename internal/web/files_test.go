@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -725,4 +726,85 @@ func TestTerminalFileDownload(t *testing.T) {
 	noAuthBody, _ := io.ReadAll(noAuthResp.Body)
 	noAuthResp.Body.Close()
 	decodeJSONError(t, noAuthResp, noAuthBody, http.StatusUnauthorized, "unauthorized")
+}
+
+func TestUploadPermissionReaderAbortsOnRevocation(t *testing.T) {
+	allowed := true
+	source := io.NopCloser(bytes.NewReader(bytes.Repeat([]byte("a"), 2*1024*1024)))
+	checked := newUploadPermissionReader(source, func() bool {
+		return allowed
+	})
+
+	buf := make([]byte, 512*1024)
+	if _, err := checked.Read(buf); err != nil {
+		t.Fatalf("首次读取不应失败：%v", err)
+	}
+	// 读取超过 1 MiB 后会触发一次权限复检。
+	if _, err := checked.Read(buf); err != nil {
+		t.Fatalf("累计 1 MiB 读取不应失败：%v", err)
+	}
+	if _, err := checked.Read(buf); err != nil {
+		t.Fatalf("权限仍有效时不应失败：%v", err)
+	}
+
+	// 撤销权限后，再次触发复检应立即返回中止错误。
+	allowed = false
+	if _, err := checked.Read(buf); err != nil {
+		t.Fatalf("尚未达到复检阈值时可继续读取，实际：%v", err)
+	}
+	if _, err := checked.Read(buf); !errors.Is(err, errUploadAccessRevoked) {
+		t.Fatalf("权限撤销后应返回 errUploadAccessRevoked，实际：%v", err)
+	}
+}
+
+func TestTerminalFileUploadRespectsSizeLimit(t *testing.T) {
+	env := newFileTestEnv(t)
+	raw, err := os.ReadFile(env.store.ConfigPath())
+	if err != nil {
+		t.Fatalf("读取测试配置失败：%v", err)
+	}
+	updated := strings.Replace(string(raw), "max_upload_size_mb: 500", "max_upload_size_mb: 1", 1)
+	if updated == string(raw) {
+		updated = "terminal:\n  max_tabs: 8\n  max_upload_size_mb: 1\n" + string(raw)
+	}
+	if err := os.WriteFile(env.store.ConfigPath(), []byte(updated), 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	limitedStore, err := config.Open(env.store.DataDir())
+	if err != nil {
+		t.Fatalf("重新打开测试配置失败：%v", err)
+	}
+	env.webServer.store = limitedStore
+
+	// 已知 Content-Length 超限应直接返回 413。
+	tooLarge := bytes.Repeat([]byte("x"), 1024*1024+1)
+	resp, body := env.upload("too-large.bin", tooLarge, nil, true)
+	decodeJSONError(t, resp, body, http.StatusRequestEntityTooLarge, "file_too_large")
+	if leftovers := listTempFiles(t, env.dir); len(leftovers) != 0 {
+		t.Fatalf("超限上传失败后不应遗留临时文件：%v", leftovers)
+	}
+
+	// 未知长度（chunked）流式超限也应被 MaxBytesReader 拦截并返回 413，且不遗留临时文件。
+	pr, pw := io.Pipe()
+	go func() {
+		_, _ = pw.Write(tooLarge)
+		_ = pw.Close()
+	}()
+	req, err := http.NewRequest(http.MethodPost, env.apiURL("upload", map[string]string{"name": "too-large-stream.bin"}), pr)
+	if err != nil {
+		t.Fatalf("创建流式上传请求失败：%v", err)
+	}
+	req.ContentLength = -1
+	req.Header.Set("X-CSRF-Token", env.session.CSRF)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: env.session.ID})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("发送流式超限上传请求失败：%v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	decodeJSONError(t, resp, body, http.StatusRequestEntityTooLarge, "file_too_large")
+	if leftovers := listTempFiles(t, env.dir); len(leftovers) != 0 {
+		t.Fatalf("流式超限上传失败后不应遗留临时文件：%v", leftovers)
+	}
 }

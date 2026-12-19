@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/pkg/sftp"
 
@@ -25,6 +27,9 @@ import (
 const (
 	// uploadConcurrency 为单个上传文件并发写入 SFTP 的请求数，用于提升高延迟链路下的吞吐量。
 	uploadConcurrency = 16
+	// uploadPermissionCheckBytes 与 uploadPermissionCheckInterval 控制上传期间复检项目访问权限的频率。
+	uploadPermissionCheckBytes    = 1 << 20
+	uploadPermissionCheckInterval = time.Second
 )
 
 var (
@@ -32,7 +37,69 @@ var (
 	errRemoteNotDirectory = errors.New("远程路径不是目录")
 	// errInvalidRemotePath 表示远程路径包含非法字符或格式错误。
 	errInvalidRemotePath = errors.New("远程路径无效")
+	// errUploadAccessRevoked 表示文件上传过程中用户的项目访问权限被撤销。
+	errUploadAccessRevoked = errors.New("项目访问权限已被撤销，上传已中止")
 )
+
+// uploadPermissionReader 在流式读取上传内容时定期复检用户权限，避免大文件传输期间权限撤销后仍继续写入。
+type uploadPermissionReader struct {
+	reader        io.Reader
+	check         func() bool
+	mu            sync.Mutex
+	bytesSince    int64
+	lastCheckedAt time.Time
+	revoked       bool
+}
+
+// newUploadPermissionReader 创建带定期权限复检能力的读取器。
+func newUploadPermissionReader(reader io.Reader, check func() bool) *uploadPermissionReader {
+	return &uploadPermissionReader{
+		reader:        reader,
+		check:         check,
+		lastCheckedAt: time.Now(),
+	}
+}
+
+func (r *uploadPermissionReader) Read(p []byte) (int, error) {
+	if r.check != nil {
+		r.mu.Lock()
+		if r.revoked {
+			r.mu.Unlock()
+			return 0, errUploadAccessRevoked
+		}
+		now := time.Now()
+		shouldCheck := r.bytesSince >= uploadPermissionCheckBytes || now.Sub(r.lastCheckedAt) >= uploadPermissionCheckInterval
+		if shouldCheck {
+			r.bytesSince = 0
+			r.lastCheckedAt = now
+		}
+		r.mu.Unlock()
+
+		if shouldCheck && !r.check() {
+			r.mu.Lock()
+			r.revoked = true
+			r.mu.Unlock()
+			return 0, errUploadAccessRevoked
+		}
+	}
+
+	n, err := r.reader.Read(p)
+	if n > 0 && r.check != nil {
+		r.mu.Lock()
+		r.bytesSince += int64(n)
+		r.mu.Unlock()
+	}
+	return n, err
+}
+
+// maxUploadBytes 返回当前配置的单个文件上传字节上限。
+func (s *Server) maxUploadBytes() (int, int64) {
+	maxMB := s.store.TerminalConfig().MaxUploadSizeMB
+	if maxMB <= 0 {
+		maxMB = config.DefaultTerminalMaxUploadSizeMB
+	}
+	return maxMB, int64(maxMB) * 1024 * 1024
+}
 
 // remoteFileEntry 是文件列表中的单个条目。
 type remoteFileEntry struct {
@@ -361,6 +428,12 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	overwrite := r.URL.Query().Get("overwrite") == "1"
 	requestedDir := r.URL.Query().Get("path")
+	projectID := r.PathValue("id")
+	maxMB, maxBytes := s.maxUploadBytes()
+	if r.ContentLength > maxBytes {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MB）。", maxMB), "file_too_large")
+		return
+	}
 
 	client, err := ctx.sftpClient()
 	if err != nil {
@@ -409,13 +482,34 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	written, copyErr := tmpFile.ReadFromWithConcurrency(r.Body, uploadConcurrency)
+	limitedBody := http.MaxBytesReader(w, r.Body, maxBytes)
+	checkedBody := newUploadPermissionReader(limitedBody, func() bool {
+		return s.store.CanAccessProjectByUserID(user.ID, projectID)
+	})
+
+	written, copyErr := tmpFile.ReadFromWithConcurrency(checkedBody, uploadConcurrency)
 	if copyErr != nil || (r.ContentLength >= 0 && written != r.ContentLength) {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(copyErr, &maxBytesErr) {
+			log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：超过大小限制（%d MB）", user.Username, ctx.serverID, finalPath, maxMB)
+			writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MB）。", maxMB), "file_too_large")
+			return
+		}
+		if errors.Is(copyErr, errUploadAccessRevoked) {
+			log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, finalPath)
+			writeJSONError(w, http.StatusForbidden, "项目访问权限已被撤销，上传已中止。", "forbidden")
+			return
+		}
 		if copyErr == nil {
 			copyErr = io.ErrUnexpectedEOF
 		}
 		log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：%v", user.Username, ctx.serverID, finalPath, copyErr)
 		writeJSONError(w, http.StatusBadRequest, "上传失败，文件传输未完成："+copyErr.Error(), "upload_failed")
+		return
+	}
+	if !s.store.CanAccessProjectByUserID(user.ID, projectID) {
+		log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, finalPath)
+		writeJSONError(w, http.StatusForbidden, "项目访问权限已被撤销，上传已中止。", "forbidden")
 		return
 	}
 	if err := tmpFile.Close(); err != nil {
