@@ -466,10 +466,10 @@ func TestRequestLogIncludesUser(t *testing.T) {
 	httpServer := httptest.NewServer(webServer.Handler())
 	defer httpServer.Close()
 
-	var buf bytes.Buffer
+	var logs syncLogBuffer
 	originalWriter := log.Writer()
 	originalFlags := log.Flags()
-	log.SetOutput(&buf)
+	log.SetOutput(&logs)
 	defer func() {
 		log.SetOutput(originalWriter)
 		log.SetFlags(originalFlags)
@@ -480,9 +480,7 @@ func TestRequestLogIncludesUser(t *testing.T) {
 		t.Fatalf("访问登录页失败：%v", err)
 	}
 	resp.Body.Close()
-	if !strings.Contains(buf.String(), "用户 未登录 请求 GET /login 200") {
-		t.Fatalf("未登录请求日志应标注未登录：%s", buf.String())
-	}
+	waitForLog(t, &logs, "用户 未登录 请求 GET /login 200")
 
 	admin, err := store.Authenticate("admin", "admin1234")
 	if err != nil {
@@ -492,7 +490,7 @@ func TestRequestLogIncludesUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建测试会话失败：%v", err)
 	}
-	buf.Reset()
+	logs.Reset()
 	req, err := http.NewRequest(http.MethodGet, httpServer.URL+"/projects", nil)
 	if err != nil {
 		t.Fatalf("创建请求失败：%v", err)
@@ -503,9 +501,7 @@ func TestRequestLogIncludesUser(t *testing.T) {
 		t.Fatalf("访问项目列表失败：%v", err)
 	}
 	resp.Body.Close()
-	if !strings.Contains(buf.String(), "用户 admin 请求 GET /projects 200") {
-		t.Fatalf("已登录请求日志应标注用户名：%s", buf.String())
-	}
+	waitForLog(t, &logs, "用户 admin 请求 GET /projects 200")
 }
 
 func TestCacheHeadersAndVersionedAssets(t *testing.T) {

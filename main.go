@@ -22,7 +22,7 @@ import (
 
 // main 启动基于 Web 的 SSH 工具服务。
 func main() {
-	addr := flag.String("addr", ":8080", "HTTP 监听地址，例如 :8080 或 127.0.0.1:8080")
+	addr := flag.String("addr", "", "HTTP 监听地址，可选；留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:8080")
 	dataDir := flag.String("data", "./data", "数据目录，保存 config.yaml 与 secret.key；日志默认保存在同级 logs 目录")
 	flag.Parse()
 
@@ -33,6 +33,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化配置存储失败：%v", err)
 	}
+	listenAddr := resolveListenAddr(*addr, store.ServerConfig().Port)
 
 	// 按配置文件中的日志设置启用本地持久化：日志同时输出到控制台与日志目录。
 	logCfg := store.LogConfig()
@@ -49,7 +50,7 @@ func main() {
 	}
 
 	httpServer := &http.Server{
-		Addr:              *addr,
+		Addr:              listenAddr,
 		Handler:           handler.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -58,7 +59,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	url := startupURL(*addr)
+	url := startupURL(listenAddr)
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("配置文件：%s", store.ConfigPath())
@@ -98,6 +99,15 @@ func main() {
 		_ = logWriter.Close()
 		os.Exit(1)
 	}
+}
+
+// resolveListenAddr 解析 HTTP 监听地址：优先使用命令行 -addr 覆盖值，
+// 未指定时使用配置文件中的 server.port 监听全部网卡的对应端口。
+func resolveListenAddr(override string, port int) string {
+	if addr := strings.TrimSpace(override); addr != "" {
+		return addr
+	}
+	return fmt.Sprintf(":%d", port)
 }
 
 // resolveLogDir 解析日志目录：绝对路径直接使用；相对路径基于数据目录的上一级目录解析，

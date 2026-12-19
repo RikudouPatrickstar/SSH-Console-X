@@ -36,6 +36,12 @@ func (b *syncLogBuffer) String() string {
 	return b.buf.String()
 }
 
+func (b *syncLogBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+}
+
 // waitForLog 等待日志包含指定文本。
 func waitForLog(t *testing.T, buf *syncLogBuffer, want string) {
 	t.Helper()

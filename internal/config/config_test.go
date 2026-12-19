@@ -292,6 +292,101 @@ func TestIgnoredLegacyJSONConfig(t *testing.T) {
 	}
 }
 
+func TestServerConfigDefaultsAndPersistence(t *testing.T) {
+	store, dir := tempStore(t)
+	if got := store.ServerConfig(); got != defaultServerConfig() {
+		t.Fatalf("默认服务配置不正确：%+v", got)
+	}
+	if err := store.Initialize("端口测试项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	configPath := filepath.Join(dir, "config.yaml")
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取配置文件失败：%v", err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("解析配置文件失败：%v", err)
+	}
+	serverSection, ok := doc["server"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置文件缺少 server 段：%s", string(raw))
+	}
+	if serverSection["port"] != DefaultServerPort {
+		t.Fatalf("默认服务端口写入不正确：%+v", serverSection)
+	}
+
+	// 手动修改服务端口后重新打开应生效
+	serverSection["port"] = 9090
+	updated, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化测试配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开配置失败：%v", err)
+	}
+	want := ServerConfig{Port: 9090}
+	if got := reopened.ServerConfig(); got != want {
+		t.Fatalf("自定义服务端口未生效，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 之后的其他配置修改不应覆盖手动设置的端口
+	if _, err := reopened.AddProject("另一个项目", ""); err != nil {
+		t.Fatalf("新增项目失败：%v", err)
+	}
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatalf("再次打开配置失败：%v", err)
+	}
+	if got := again.ServerConfig(); got != want {
+		t.Fatalf("保存业务配置后服务端口被覆盖，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 缺少 server 段时应补齐默认端口并写回
+	delete(doc, "server")
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化无服务配置的配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入无服务配置的配置失败：%v", err)
+	}
+	normalized, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开无服务配置的配置失败：%v", err)
+	}
+	if got := normalized.ServerConfig(); got != defaultServerConfig() {
+		t.Fatalf("缺少 server 段时应使用默认配置，实际 %+v", got)
+	}
+	raw, err = os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取补齐后的配置失败：%v", err)
+	}
+	if !strings.Contains(string(raw), "port: 8080") {
+		t.Fatalf("补齐后的配置文件应包含默认端口：%s", string(raw))
+	}
+
+	// 非法端口应报错
+	for _, port := range []int{-1, 65536} {
+		doc["server"] = map[string]any{"port": port}
+		updated, err = yaml.Marshal(doc)
+		if err != nil {
+			t.Fatalf("序列化非法服务配置失败：%v", err)
+		}
+		if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+			t.Fatalf("写入非法服务配置失败：%v", err)
+		}
+		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "服务端口") {
+			t.Fatalf("端口 %d 应返回校验错误，实际：%v", port, err)
+		}
+	}
+}
+
 func TestLogConfigDefaultsAndPersistence(t *testing.T) {
 	store, dir := tempStore(t)
 	if got := store.LogConfig(); got != defaultLogConfig() {

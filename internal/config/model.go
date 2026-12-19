@@ -61,13 +61,26 @@ func (a AuthType) Valid() bool {
 	return a == AuthPassword || a == AuthPrivateKey
 }
 
-// 日志配置的默认值。
+// 服务与日志配置的默认值。
 const (
+	// DefaultServerPort 是服务默认监听端口。
+	DefaultServerPort = 8080
 	// DefaultLogDir 是默认日志目录名，位于数据目录同一级（即其上一级目录中）。
 	DefaultLogDir = "logs"
 	// DefaultLogRetentionDays 是默认的日志保留天数（含当天）。
 	DefaultLogRetentionDays = 90
 )
+
+// ServerConfig 是 HTTP 服务配置，可在配置文件中手动修改，重启服务后生效。
+type ServerConfig struct {
+	// Port 是 HTTP 服务监听端口，取值范围 1 到 65535。
+	Port int `yaml:"port"`
+}
+
+// defaultServerConfig 返回默认服务配置。
+func defaultServerConfig() ServerConfig {
+	return ServerConfig{Port: DefaultServerPort}
+}
 
 // LogConfig 是日志持久化配置，可在配置文件中手动修改，重启服务后生效。
 type LogConfig struct {
@@ -86,6 +99,8 @@ func defaultLogConfig() LogConfig {
 type Config struct {
 	// Version 用于后续配置结构升级；当前版本为 2。
 	Version int `yaml:"version"`
+	// Server 保存 HTTP 服务配置。
+	Server ServerConfig `yaml:"server"`
 	// Log 保存日志持久化配置。
 	Log LogConfig `yaml:"log"`
 	// Users 保存系统的全部登录用户。

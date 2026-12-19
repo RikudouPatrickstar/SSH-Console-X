@@ -32,3 +32,24 @@ func TestResolveLogDir(t *testing.T) {
 		t.Fatalf("日志目录 %q 应与数据目录 %q 同级（上级目录 %q）", got, "./data", parent)
 	}
 }
+
+func TestResolveListenAddr(t *testing.T) {
+	cases := []struct {
+		name     string
+		override string
+		port     int
+		want     string
+	}{
+		{"未指定时使用配置端口", "", 9090, ":9090"},
+		{"空白覆盖值也使用配置端口", "  ", 8080, ":8080"},
+		{"命令行地址覆盖配置端口", "127.0.0.1:9000", 9090, "127.0.0.1:9000"},
+		{"覆盖值去除首尾空白", " :7000 ", 9090, ":7000"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveListenAddr(tc.override, tc.port); got != tc.want {
+				t.Fatalf("resolveListenAddr(%q, %d) = %q，期望 %q", tc.override, tc.port, got, tc.want)
+			}
+		})
+	}
+}

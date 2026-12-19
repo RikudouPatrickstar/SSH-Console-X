@@ -42,6 +42,7 @@ const configFileName = "config.yaml"
 
 // configFileHeader 是写入 YAML 配置文件时的说明注释。
 const configFileHeader = `# SSH控制台-X 配置文件
+# server.port 为 HTTP 服务监听端口（1-65535），修改后需要重启服务生效。
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级）。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
 `
@@ -81,6 +82,7 @@ func Open(dir string) (*Store, error) {
 		key:  key,
 		cfg: &Config{
 			Version:  configVersion,
+			Server:   defaultServerConfig(),
 			Log:      defaultLogConfig(),
 			Users:    []*User{},
 			Projects: []*Project{},
@@ -104,6 +106,7 @@ func Open(dir string) (*Store, error) {
 	}
 	cfg := &Config{
 		Version:  loaded.Version,
+		Server:   loaded.Server,
 		Log:      loaded.Log,
 		Users:    loaded.Users,
 		Projects: loaded.Projects,
@@ -112,6 +115,13 @@ func Open(dir string) (*Store, error) {
 	changed := false
 	if cfg.Version != configVersion {
 		cfg.Version = configVersion
+		changed = true
+	}
+	serverChanged, err := normalizeServerConfig(&cfg.Server)
+	if err != nil {
+		return nil, err
+	}
+	if serverChanged {
 		changed = true
 	}
 	logChanged, err := normalizeLogConfig(&cfg.Log)
@@ -146,7 +156,18 @@ func Open(dir string) (*Store, error) {
 	return store, nil
 }
 
-// normalizeLogConfig 校验日志配置并补齐默认值；返回是否做了修改。
+// normalizeServerConfig 校验服务配置并补齐默认端口；返回是否做了修改。
+func normalizeServerConfig(c *ServerConfig) (bool, error) {
+	if c.Port < 0 || c.Port > 65535 {
+		return false, errors.New("服务端口必须在 1 到 65535 之间")
+	}
+	if c.Port == 0 {
+		c.Port = DefaultServerPort
+		return true, nil
+	}
+	return false, nil
+}
+
 func normalizeLogConfig(c *LogConfig) (bool, error) {
 	if c.RetentionDays < 0 {
 		return false, errors.New("日志保留天数不能小于 0")
@@ -165,6 +186,13 @@ func normalizeLogConfig(c *LogConfig) (bool, error) {
 		changed = true
 	}
 	return changed, nil
+}
+
+// ServerConfig 返回当前服务配置副本。
+func (s *Store) ServerConfig() ServerConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.Server
 }
 
 // LogConfig 返回当前日志配置副本。
@@ -729,7 +757,7 @@ func (s *Store) update(fn func(*Config) error) error {
 		return fmt.Errorf("复制配置失败：%w", err)
 	}
 	if next == nil {
-		next = &Config{Version: configVersion, Log: defaultLogConfig(), Users: []*User{}, Projects: []*Project{}}
+		next = &Config{Version: configVersion, Server: defaultServerConfig(), Log: defaultLogConfig(), Users: []*User{}, Projects: []*Project{}}
 	}
 	if err := fn(next); err != nil {
 		return err
