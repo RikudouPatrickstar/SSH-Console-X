@@ -95,7 +95,7 @@ func New(store *config.Store) (*Server, error) {
 
 // Handler 返回带安全响应头与访问日志的 HTTP 处理器。
 func (s *Server) Handler() http.Handler {
-	return securityHeaders(logRequests(s.routes()))
+	return securityHeaders(s.logRequests(s.routes()))
 }
 
 // routes 注册全部路由。
@@ -482,13 +482,32 @@ func (w *statusWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
-// logRequests 记录访问日志。
-func logRequests(next http.Handler) http.Handler {
+// requestUsername 获取当前请求对应的登录用户名，未登录或会话失效时返回“未登录”。
+// 该方法只读取会话，不清理过期会话，避免在日志记录阶段产生副作用。
+func (s *Server) requestUsername(r *http.Request) string {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" {
+		return "未登录"
+	}
+	sess, ok := s.sessions.Get(cookie.Value)
+	if !ok {
+		return "未登录"
+	}
+	user := s.store.UserByID(sess.UserID)
+	if user == nil {
+		return "未登录"
+	}
+	return user.Username
+}
+
+// logRequests 记录访问日志，并在每条日志中标注发起请求的用户。
+func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/static/") {
 			next.ServeHTTP(w, r)
 			return
 		}
+		username := s.requestUsername(r)
 		start := time.Now()
 		recorder := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(recorder, r)
@@ -496,7 +515,7 @@ func logRequests(next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		log.Printf("%s %s %d %s", r.Method, r.URL.Path, status, time.Since(start).Round(time.Millisecond))
+		log.Printf("用户 %s 请求 %s %s %d %s", username, r.Method, r.URL.Path, status, time.Since(start).Round(time.Millisecond))
 	})
 }
 

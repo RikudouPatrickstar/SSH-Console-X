@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -411,6 +412,57 @@ func formControlTag(t *testing.T, body, marker string) string {
 		t.Fatalf("无法解析标记 %s 所在的标签", marker)
 	}
 	return body[start : index+end+1]
+}
+
+func TestRequestLogIncludesUser(t *testing.T) {
+	store, _, _, _ := newTestStore(t, false)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	var buf bytes.Buffer
+	originalWriter := log.Writer()
+	originalFlags := log.Flags()
+	log.SetOutput(&buf)
+	defer func() {
+		log.SetOutput(originalWriter)
+		log.SetFlags(originalFlags)
+	}()
+
+	resp, err := http.Get(httpServer.URL + "/login")
+	if err != nil {
+		t.Fatalf("访问登录页失败：%v", err)
+	}
+	resp.Body.Close()
+	if !strings.Contains(buf.String(), "用户 未登录 请求 GET /login 200") {
+		t.Fatalf("未登录请求日志应标注未登录：%s", buf.String())
+	}
+
+	admin, err := store.Authenticate("admin", "admin1234")
+	if err != nil {
+		t.Fatalf("登录测试失败：%v", err)
+	}
+	sess, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	buf.Reset()
+	req, err := http.NewRequest(http.MethodGet, httpServer.URL+"/projects", nil)
+	if err != nil {
+		t.Fatalf("创建请求失败：%v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.ID})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("访问项目列表失败：%v", err)
+	}
+	resp.Body.Close()
+	if !strings.Contains(buf.String(), "用户 admin 请求 GET /projects 200") {
+		t.Fatalf("已登录请求日志应标注用户名：%s", buf.String())
+	}
 }
 
 func TestSetupLoginAndServerCRUD(t *testing.T) {
