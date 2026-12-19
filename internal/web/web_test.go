@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
 	"server-manager/internal/config"
@@ -32,6 +34,22 @@ type fakeSSHServer struct {
 	signer   ssh.Signer
 	addr     string
 	wg       sync.WaitGroup
+	mu       sync.RWMutex
+	shellPID int
+}
+
+// setShellPID 设置测试 Shell 上报的进程号，用于模拟终端当前目录追踪。
+func (f *fakeSSHServer) setShellPID(pid int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shellPID = pid
+}
+
+// getShellPID 获取测试 Shell 上报的进程号。
+func (f *fakeSSHServer) getShellPID() int {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.shellPID
 }
 
 // startFakeSSHServer 启动一个仅用于测试的 SSH 服务器，支持密码认证与简单回显 Shell。
@@ -68,7 +86,7 @@ func startFakeSSHServer(t *testing.T, password string) *fakeSSHServer {
 			if acceptErr != nil {
 				return
 			}
-			go handleFakeSSHConn(conn, serverConfig)
+			go handleFakeSSHConn(conn, serverConfig, fake)
 		}
 	}()
 	t.Cleanup(func() {
@@ -79,7 +97,7 @@ func startFakeSSHServer(t *testing.T, password string) *fakeSSHServer {
 }
 
 // handleFakeSSHConn 处理单个测试 SSH 连接。
-func handleFakeSSHConn(netConn net.Conn, serverConfig *ssh.ServerConfig) {
+func handleFakeSSHConn(netConn net.Conn, serverConfig *ssh.ServerConfig, fake *fakeSSHServer) {
 	defer netConn.Close()
 	sshConn, channels, requests, err := ssh.NewServerConn(netConn, serverConfig)
 	if err != nil {
@@ -105,25 +123,30 @@ func handleFakeSSHConn(netConn net.Conn, serverConfig *ssh.ServerConfig) {
 					if req.WantReply {
 						_ = req.Reply(true, nil)
 					}
-				case "shell":
+				case "shell", "exec":
 					if req.WantReply {
 						_ = req.Reply(true, nil)
 					}
-					go func() {
-						_, _ = channel.Write([]byte("欢迎使用测试 SSH 服务器\r\n"))
-						buffer := make([]byte, 4096)
-						for {
-							n, readErr := channel.Read(buffer)
-							if n > 0 {
-								_, _ = channel.Write([]byte("echo:"))
-								_, _ = channel.Write(buffer[:n])
-							}
-							if readErr != nil {
-								_ = channel.Close()
+					go fakeShellLoop(channel, fake)
+				case "subsystem":
+					var payload struct {
+						Name string
+					}
+					if err := ssh.Unmarshal(req.Payload, &payload); err == nil && payload.Name == "sftp" {
+						if req.WantReply {
+							_ = req.Reply(true, nil)
+						}
+						go func(ch ssh.Channel) {
+							defer ch.Close()
+							svr, serverErr := sftp.NewServer(ch)
+							if serverErr != nil {
 								return
 							}
-						}
-					}()
+							_ = svr.Serve()
+						}(channel)
+					} else if req.WantReply {
+						_ = req.Reply(false, nil)
+					}
 				default:
 					if req.WantReply {
 						_ = req.Reply(false, nil)
@@ -131,6 +154,26 @@ func handleFakeSSHConn(netConn net.Conn, serverConfig *ssh.ServerConfig) {
 				}
 			}
 		}()
+	}
+}
+
+// fakeShellLoop 模拟交互式 Shell：输出欢迎信息、进程号报告并回显输入。
+func fakeShellLoop(channel ssh.Channel, fake *fakeSSHServer) {
+	_, _ = channel.Write([]byte("欢迎使用测试 SSH 服务器\r\n"))
+	if pid := fake.getShellPID(); pid > 0 {
+		_, _ = channel.Write([]byte(fmt.Sprintf("\x1b]7777;pid=%d\x07", pid)))
+	}
+	buffer := make([]byte, 4096)
+	for {
+		n, readErr := channel.Read(buffer)
+		if n > 0 {
+			_, _ = channel.Write([]byte("echo:"))
+			_, _ = channel.Write(buffer[:n])
+		}
+		if readErr != nil {
+			_ = channel.Close()
+			return
+		}
 	}
 }
 

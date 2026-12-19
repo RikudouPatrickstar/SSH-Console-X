@@ -57,6 +57,12 @@ func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess
 	data.Active = "servers"
 	data.Project = project
 	data.Server = server
+	token, err := auth.RandomToken(24)
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "页面加载失败", "生成终端会话标识失败，请稍后重试。")
+		return
+	}
+	data.TerminalSession = token
 	s.renderPage(w, "terminal", "layout", data, http.StatusOK)
 }
 
@@ -99,7 +105,8 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(wsMaxMessageBytes)
 
 	log.Printf("用户 %s 打开服务器“%s”（%s）的终端", user.Username, server.Name, server.Address())
-	if err := s.runSSHSession(r.Context(), conn, projectID, server); err != nil {
+	sessionToken := strings.TrimSpace(r.URL.Query().Get("session"))
+	if err := s.runSSHSession(r.Context(), conn, projectID, server, sessionToken, user.ID); err != nil {
 		log.Printf("服务器“%s”的 SSH 会话结束：%v", server.Name, err)
 	}
 }
@@ -141,7 +148,7 @@ func (w *wsWriter) sendClosed(message string) {
 }
 
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
-func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server) error {
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, sessionToken, userID string) error {
 	writer := &wsWriter{conn: conn}
 
 	client, err := s.dialSSH(projectID, server)
@@ -188,30 +195,71 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 		writer.sendError(message)
 		return errors.New(message)
 	}
-	if err := session.Shell(); err != nil {
-		message := "启动远程 Shell 失败：" + err.Error()
-		writer.sendError(message)
-		return errors.New(message)
+
+	// 通过包装命令启动 Shell，以便在不修改用户配置的前提下获取 Shell 进程号。
+	// 若服务器禁止 exec 请求，则退回普通交互式 Shell，文件面板将使用用户主目录。
+	cwdFallback := false
+	if err := session.Start(shellBootstrapCommand); err != nil {
+		if shellErr := session.Shell(); shellErr != nil {
+			message := "启动远程 Shell 失败：" + shellErr.Error()
+			writer.sendError(message)
+			return errors.New(message)
+		}
+		cwdFallback = true
+	}
+
+	var tctx *terminalContext
+	if sessionToken != "" {
+		tctx = &terminalContext{
+			token:       sessionToken,
+			userID:      userID,
+			projectID:   projectID,
+			serverID:    server.ID,
+			client:      client,
+			cwdFallback: cwdFallback,
+		}
+		if err := s.terminals.register(tctx); err != nil {
+			writer.sendError(err.Error())
+			return err
+		}
+		defer func() {
+			s.terminals.unregister(tctx)
+			tctx.shutdown()
+		}()
 	}
 
 	if err := writer.writeJSON(map[string]string{"type": "connected"}); err != nil {
 		return err
 	}
 
-	// 将远程标准输出与标准错误转发到浏览器。
+	// 将远程标准输出与标准错误转发到浏览器，并过滤内部的目录追踪控制序列。
 	var outputWG sync.WaitGroup
 	outputWG.Add(2)
 	copyOutput := func(reader io.Reader) {
 		defer outputWG.Done()
+		filter := &terminalOutputFilter{}
+		if tctx != nil {
+			filter.onPID = func(pid int) {
+				if tctx.setPID(pid) {
+					go s.pushTerminalCwd(tctx, writer)
+				}
+			}
+		}
 		buffer := make([]byte, 32*1024)
 		for {
 			n, readErr := reader.Read(buffer)
 			if n > 0 {
-				if writeErr := writer.writeBinary(buffer[:n]); writeErr != nil {
-					return
+				data := filter.Process(buffer[:n])
+				if len(data) > 0 {
+					if writeErr := writer.writeBinary(data); writeErr != nil {
+						return
+					}
 				}
 			}
 			if readErr != nil {
+				if rest := filter.Flush(); len(rest) > 0 {
+					_ = writer.writeBinary(rest)
+				}
 				return
 			}
 		}
@@ -316,6 +364,14 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			writer.sendClosed("远程会话已正常退出")
 		}
 		return nil
+	}
+}
+
+// pushTerminalCwd 在获取到终端 Shell 进程号后主动推送一次当前目录。
+func (s *Server) pushTerminalCwd(tctx *terminalContext, writer *wsWriter) {
+	path, err := tctx.currentWorkingDir()
+	if err == nil {
+		_ = writer.writeJSON(map[string]string{"type": "cwd", "path": path})
 	}
 }
 

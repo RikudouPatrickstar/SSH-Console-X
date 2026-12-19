@@ -45,26 +45,28 @@ type Server struct {
 	sessions  *auth.Manager
 	templates map[string]*template.Template
 	static    http.Handler
+	terminals *terminalRegistry
 }
 
 // pageData 是所有页面模板共用的数据结构。
 type pageData struct {
-	Title    string
-	Active   string
-	Project  *config.Project
-	Projects []*config.Project
-	User     *config.User
-	CSRF     string
-	Flash    string
-	Error    string
-	Code     int
-	Form     map[string]string
-	Servers  []*config.Server
-	Server   *config.Server
-	Users    []*config.User
-	Target   *config.User
-	IsEdit   bool
-	IsSelf   bool
+	Title           string
+	Active          string
+	Project         *config.Project
+	Projects        []*config.Project
+	User            *config.User
+	CSRF            string
+	Flash           string
+	Error           string
+	Code            int
+	Form            map[string]string
+	Servers         []*config.Server
+	Server          *config.Server
+	Users           []*config.User
+	Target          *config.User
+	IsEdit          bool
+	IsSelf          bool
+	TerminalSession string
 }
 
 // FormValue 安全读取表单回填值，键不存在时返回空字符串。
@@ -90,6 +92,7 @@ func New(store *config.Store) (*Server, error) {
 		sessions:  auth.NewManager(sessionTTL),
 		templates: templates,
 		static:    http.FileServer(http.FS(staticRoot)),
+		terminals: newTerminalRegistry(),
 	}, nil
 }
 
@@ -138,6 +141,12 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/reset-hostkey", s.wrapAuthedPost(s.handleServerResetHostKey))
 	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/terminal", s.wrapAuthed(s.handleTerminalPage))
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
+
+	// 终端文件传输接口（使用当前终端会话的 SSH/SFTP 连接）
+	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/cwd", s.handleFileCwd)
+	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/list", s.handleFileList)
+	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/download", s.handleFileDownload)
+	mux.HandleFunc("POST /api/projects/{id}/servers/{serverID}/files/upload", s.handleFileUpload)
 
 	mux.HandleFunc("GET /users", s.wrapAdmin(s.handleUsersPage))
 	mux.HandleFunc("POST /users", s.wrapAdminPost(s.handleUserCreate))
