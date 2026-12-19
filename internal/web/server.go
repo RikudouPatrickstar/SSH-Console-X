@@ -15,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -46,13 +47,15 @@ const (
 
 // Server 提供 Web 管理界面与 WebSocket SSH 终端。
 type Server struct {
-	store        *config.Store
-	sessions     *auth.Manager
-	stopCleanup  func()
-	templates    map[string]*template.Template
-	static       http.Handler
-	assetVersion string
-	terminals    *terminalRegistry
+	store          *config.Store
+	sessions       *auth.Manager
+	loginLimiter   *auth.LoginLimiter
+	trustedProxies []netip.Prefix
+	stopCleanup    func()
+	templates      map[string]*template.Template
+	static         http.Handler
+	assetVersion   string
+	terminals      *terminalRegistry
 }
 
 // pageData 是所有页面模板共用的数据结构。
@@ -103,11 +106,32 @@ func New(store *config.Store) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	serverCfg := store.ServerConfig()
+	trustedProxies, err := parseTrustedProxies(serverCfg.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("解析可信代理配置失败：%w", err)
+	}
+	authCfg := serverCfg.Auth
+	loginLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{
+		Window:        time.Duration(authCfg.LoginWindowMinutes) * time.Minute,
+		LockDuration:  time.Duration(authCfg.LoginLockMinutes) * time.Minute,
+		MaxAttempts:   authCfg.LoginMaxAttempts,
+		MaxIPAttempts: authCfg.LoginMaxIPAttempts,
+	})
 	sessions := auth.NewManager(sessionTTL)
+	cleanupCtx, cancelCleanup := context.WithCancel(context.Background())
+	stopSessions := sessions.StartCleanup(cleanupCtx, sessionCleanupInterval)
+	stopLimiter := loginLimiter.StartCleanup(cleanupCtx, 5*time.Minute)
 	return &Server{
-		store:        store,
-		sessions:     sessions,
-		stopCleanup:  sessions.StartCleanup(context.Background(), sessionCleanupInterval),
+		store:          store,
+		sessions:       sessions,
+		loginLimiter:   loginLimiter,
+		trustedProxies: trustedProxies,
+		stopCleanup: func() {
+			cancelCleanup()
+			stopSessions()
+			stopLimiter()
+		},
 		templates:    templates,
 		static:       http.FileServer(http.FS(staticRoot)),
 		assetVersion: assetVersion,
@@ -115,7 +139,7 @@ func New(store *config.Store) (*Server, error) {
 	}, nil
 }
 
-// Close 释放 Web 服务持有的后台资源（例如会话定时清理协程）。
+// Close 释放 Web 服务持有的后台资源（例如会话与限流记录定时清理协程）。
 func (s *Server) Close() {
 	if s.stopCleanup != nil {
 		s.stopCleanup()
@@ -479,6 +503,107 @@ func truncate(text string, max int) string {
 		return text
 	}
 	return string(runes[:max]) + "…"
+}
+
+// parseTrustedProxies 将配置中的可信代理 IP 或 CIDR 字符串解析为前缀列表。
+func parseTrustedProxies(entries []string) ([]netip.Prefix, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	prefixes := make([]netip.Prefix, 0, len(entries))
+	for _, raw := range entries {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			continue
+		}
+		if prefix, err := netip.ParsePrefix(entry); err == nil {
+			prefixes = append(prefixes, prefix.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(entry)
+		if err != nil {
+			return nil, fmt.Errorf("无效的 IP 或 CIDR：%s", entry)
+		}
+		addr = addr.Unmap()
+		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return prefixes, nil
+}
+
+// isTrustedProxy 判断给定 IP 是否位于已配置的可信反向代理范围内。
+func (s *Server) isTrustedProxy(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	for _, prefix := range s.trustedProxies {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientIP 解析请求来源 IP：仅当直连地址命中可信代理配置时，才解析转发请求头。
+func (s *Server) clientIP(r *http.Request) string {
+	remoteHost := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		remoteHost = host
+	}
+	remoteAddr, err := netip.ParseAddr(strings.TrimSpace(remoteHost))
+	if err != nil {
+		return strings.TrimSpace(remoteHost)
+	}
+	remoteAddr = remoteAddr.Unmap()
+	if !s.isTrustedProxy(remoteAddr) {
+		return remoteAddr.String()
+	}
+
+	// 从右向左检查 X-Forwarded-For，取第一个不在可信代理列表里的合法地址，防止客户端伪造左侧值。
+	xff := r.Header.Get("X-Forwarded-For")
+	if xff != "" {
+		parts := strings.Split(xff, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			candidate, parseErr := netip.ParseAddr(strings.TrimSpace(parts[i]))
+			if parseErr != nil {
+				continue
+			}
+			candidate = candidate.Unmap()
+			if !s.isTrustedProxy(candidate) {
+				return candidate.String()
+			}
+		}
+	}
+
+	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+		if candidate, parseErr := netip.ParseAddr(realIP); parseErr == nil {
+			return candidate.Unmap().String()
+		}
+	}
+	return remoteAddr.String()
+}
+
+// retryAfterSeconds 将剩余锁定时长转换为向上取整的秒数字符串，用于 Retry-After 响应头。
+func retryAfterSeconds(wait time.Duration) string {
+	seconds := int((wait + time.Second - 1) / time.Second)
+	if seconds < 1 {
+		seconds = 1
+	}
+	return strconv.Itoa(seconds)
+}
+
+// formatRetryDuration 将剩余锁定时长格式化为中文提示文本。
+func formatRetryDuration(wait time.Duration) string {
+	seconds := int((wait + time.Second - 1) / time.Second)
+	if seconds < 1 {
+		seconds = 1
+	}
+	minutes := seconds / 60
+	remain := seconds % 60
+	if minutes > 0 && remain > 0 {
+		return fmt.Sprintf("%d 分 %d 秒", minutes, remain)
+	}
+	if minutes > 0 {
+		return fmt.Sprintf("%d 分钟", minutes)
+	}
+	return fmt.Sprintf("%d 秒", remain)
 }
 
 // isHTTPS 判断当前请求是否来自 HTTPS（兼容反向代理）。

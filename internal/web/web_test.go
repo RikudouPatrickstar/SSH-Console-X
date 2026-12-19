@@ -14,6 +14,8 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -1785,5 +1787,184 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	resp = post("/login", url.Values{"_csrf": {newLoginCSRF}, "username": {"admin"}, "password": {"newpass1"}})
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects" {
 		t.Fatalf("新密码应登录成功并跳转项目列表首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestLoginRateLimitAndTrustedProxies(t *testing.T) {
+	dataDir := t.TempDir()
+	yamlCfg := `server:
+  port: 8080
+  auth:
+    login_window_minutes: 5
+    login_lock_minutes: 10
+    login_max_attempts: 2
+    login_max_ip_attempts: 3
+`
+	if err := os.WriteFile(filepath.Join(dataDir, "config.yaml"), []byte(yamlCfg), 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	store, err := config.Open(dataDir)
+	if err != nil {
+		t.Fatalf("打开测试配置失败：%v", err)
+	}
+	if err := store.Initialize("限流测试项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+
+	// 未配置 trusted_proxies 时，伪造 X-Forwarded-For 不应绕过限流。
+	doLogin := func(remoteAddr, xff, username, password string) *http.Response {
+		t.Helper()
+		csrf := "test-guest-csrf-token-1234567890"
+		form := url.Values{
+			"_csrf":    {csrf},
+			"username": {username},
+			"password": {password},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = remoteAddr
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+		rec := httptest.NewRecorder()
+		webServer.Handler().ServeHTTP(rec, req)
+		return rec.Result()
+	}
+
+	r1 := doLogin("198.51.100.1:1234", "203.0.113.1", "admin", "wrong1")
+	if r1.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("第 1 次失败应返回 401，实际：%d", r1.StatusCode)
+	}
+	r2 := doLogin("198.51.100.1:1234", "203.0.113.2", "admin", "wrong2")
+	if r2.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("未信任代理时伪造 XFF 第 2 次失败应触发 429，实际：%d", r2.StatusCode)
+	}
+	if r2.Header.Get("Retry-After") == "" {
+		t.Fatal("429 响应缺少 Retry-After 头")
+	}
+	r3 := doLogin("198.51.100.1:1234", "203.0.113.3", "admin", "admin1234")
+	if r3.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("锁定期间即使密码正确也应返回 429，实际：%d", r3.StatusCode)
+	}
+
+	// 配置 trusted_proxies 后，从右向左解析 X-Forwarded-For，伪造最左侧地址无法绕过。
+	trustedDataDir := t.TempDir()
+	trustedCfg := `server:
+  port: 8080
+  trusted_proxies:
+    - "127.0.0.1"
+  auth:
+    login_window_minutes: 5
+    login_lock_minutes: 10
+    login_max_attempts: 2
+    login_max_ip_attempts: 3
+`
+	if err := os.WriteFile(filepath.Join(trustedDataDir, "config.yaml"), []byte(trustedCfg), 0o600); err != nil {
+		t.Fatalf("写入可信代理测试配置失败：%v", err)
+	}
+	trustedStore, err := config.Open(trustedDataDir)
+	if err != nil {
+		t.Fatalf("打开可信代理测试配置失败：%v", err)
+	}
+	if err := trustedStore.Initialize("代理限流测试项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化代理测试系统失败：%v", err)
+	}
+	proxyServer, err := New(trustedStore)
+	if err != nil {
+		t.Fatalf("创建代理场景 Web 服务失败：%v", err)
+	}
+	defer proxyServer.Close()
+
+	doProxyLogin := func(xff, username, password string) *http.Response {
+		t.Helper()
+		csrf := "test-guest-csrf-token-1234567890"
+		form := url.Values{"_csrf": {csrf}, "username": {username}, "password": {password}}
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Header.Set("X-Forwarded-For", xff)
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+		rec := httptest.NewRecorder()
+		proxyServer.Handler().ServeHTTP(rec, req)
+		return rec.Result()
+	}
+
+	// 攻击者伪造左侧 IP，但右侧真实 IP 相同，仍应被同一限流键锁定。
+	if resp := doProxyLogin("192.0.2.10, 203.0.113.50", "admin", "wrong1"); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("代理场景第 1 次失败应返回 401，实际：%d", resp.StatusCode)
+	}
+	if resp := doProxyLogin("192.0.2.11, 203.0.113.50", "admin", "wrong2"); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("代理场景伪造左侧 XFF 仍应触发 429，实际：%d", resp.StatusCode)
+	}
+	// 其他真实 IP 不受影响。
+	if resp := doProxyLogin("203.0.113.60", "admin", "admin1234"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("其他真实客户端 IP 应可正常登录，实际：%d", resp.StatusCode)
+	}
+}
+
+func TestAccountPasswordRateLimit(t *testing.T) {
+	dataDir := t.TempDir()
+	yamlCfg := `server:
+  port: 8080
+  auth:
+    login_window_minutes: 5
+    login_lock_minutes: 10
+    login_max_attempts: 2
+    login_max_ip_attempts: 5
+`
+	if err := os.WriteFile(filepath.Join(dataDir, "config.yaml"), []byte(yamlCfg), 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	store, err := config.Open(dataDir)
+	if err != nil {
+		t.Fatalf("打开测试配置失败：%v", err)
+	}
+	if err := store.Initialize("改密限流项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+
+	admin := store.UserByUsername("admin")
+	sess, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建会话失败：%v", err)
+	}
+
+	doUpdate := func(currentPassword string) *http.Response {
+		t.Helper()
+		form := url.Values{
+			"_csrf":            {sess.CSRF},
+			"current_password": {currentPassword},
+			"password":         {"newpass1"},
+			"password_confirm": {"newpass1"},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "198.51.100.9:3456"
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.ID})
+		rec := httptest.NewRecorder()
+		webServer.Handler().ServeHTTP(rec, req)
+		return rec.Result()
+	}
+
+	if resp := doUpdate("wrong1"); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("第 1 次改密输错应返回 422，实际：%d", resp.StatusCode)
+	}
+	resp := doUpdate("wrong2")
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" {
+		t.Fatalf("第 2 次改密输错应触发 429 并返回 Retry-After，实际：%d %q", resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	if resp := doUpdate("admin1234"); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("锁定期间即使输入正确当前密码也应返回 429，实际：%d", resp.StatusCode)
 	}
 }

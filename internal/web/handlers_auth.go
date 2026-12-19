@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -48,7 +49,15 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.PostFormValue("username"))
 	password := r.PostFormValue("password")
 	if username == "" || password == "" {
-		s.renderLoginError(w, r, username, "请输入用户名和密码。")
+		s.renderLoginError(w, r, username, "请输入用户名和密码。", http.StatusUnauthorized)
+		return
+	}
+
+	ip := s.clientIP(r)
+	if ok, wait := s.loginLimiter.Allow(ip, username); !ok {
+		w.Header().Set("Retry-After", retryAfterSeconds(wait))
+		log.Printf("来源 %s 登录用户 %s 被限流，剩余锁定 %s", ip, truncate(username, 32), formatRetryDuration(wait))
+		s.renderLoginError(w, r, username, fmt.Sprintf("登录失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
 		return
 	}
 
@@ -57,9 +66,18 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, config.ErrInvalidCredentials) && !errors.Is(err, config.ErrNotInitialized) {
 			log.Printf("登录校验异常：%v", err)
 		}
-		s.renderLoginError(w, r, username, "用户名或密码错误。")
+		if locked, wait := s.loginLimiter.RecordFailure(ip, username); locked {
+			w.Header().Set("Retry-After", retryAfterSeconds(wait))
+			log.Printf("来源 %s 登录用户 %s 失败次数过多，已触发锁定 %s", ip, truncate(username, 32), formatRetryDuration(wait))
+			s.renderLoginError(w, r, username, fmt.Sprintf("登录失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
+			return
+		}
+		log.Printf("来源 %s 登录用户 %s 失败：用户名或密码错误", ip, truncate(username, 32))
+		s.renderLoginError(w, r, username, "用户名或密码错误。", http.StatusUnauthorized)
 		return
 	}
+
+	s.loginLimiter.RecordSuccess(ip, username)
 
 	// 清理浏览器中可能残留的旧会话。
 	if oldCookie, err := r.Cookie(sessionCookieName); err == nil && oldCookie.Value != "" {
@@ -67,21 +85,21 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.startSession(w, r, user.ID); err != nil {
 		log.Printf("创建登录会话失败：%v", err)
-		s.renderLoginError(w, r, username, "登录失败，请稍后重试。")
+		s.renderLoginError(w, r, username, "登录失败，请稍后重试。", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
 }
 
 // renderLoginError 重新渲染登录页面并显示错误。
-func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, username, message string) {
+func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, username, message string, status int) {
 	data := pageData{
 		Title: "登录",
 		CSRF:  s.guestCSRF(w, r),
 		Error: message,
 		Form:  map[string]string{"username": username},
 	}
-	s.renderPage(w, "login", "auth_layout", data, http.StatusUnauthorized)
+	s.renderPage(w, "login", "auth_layout", data, status)
 }
 
 // handleLogout 退出登录。
