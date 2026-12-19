@@ -27,7 +27,7 @@ func main() {
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)
-	log.SetPrefix("[SSH控制台-X] ")
+	log.SetPrefix("- ")
 
 	store, err := config.Open(*dataDir)
 	if err != nil {
