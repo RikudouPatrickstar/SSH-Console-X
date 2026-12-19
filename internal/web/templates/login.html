@@ -1,0 +1,24 @@
+{{define "content"}}
+<section class="auth-card">
+  <div class="auth-card-head">
+    <h1>登录</h1>
+    <p>{{if .Project}}欢迎回到项目“{{.Project.Name}}”，请输入账号密码。{{else}}请输入账号密码。{{end}}</p>
+  </div>
+  {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
+  <form method="post" action="/login" class="form-stack" autocomplete="on">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="field">
+      <label for="login-username">用户名</label>
+      <input id="login-username" name="username" value="{{.FormValue "username"}}" required autofocus maxlength="32" autocomplete="username" placeholder="请输入用户名">
+    </div>
+    <div class="field">
+      <label for="login-password">密码</label>
+      <div class="password-wrap">
+        <input id="login-password" type="password" name="password" required maxlength="128" autocomplete="current-password" placeholder="请输入密码">
+        <button type="button" class="password-toggle" data-toggle-password>显示</button>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">登录</button>
+  </form>
+</section>
+{{end}}

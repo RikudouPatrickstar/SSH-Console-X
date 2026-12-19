@@ -1,0 +1,37 @@
+{{define "layout"}}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Server.Name}} · SSH 终端</title>
+  <link rel="stylesheet" href="/static/vendor/xterm.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="terminal-body">
+  <div class="terminal-page" id="terminal-page" data-server-id="{{.Server.ID}}">
+    <header class="terminal-bar">
+      <div class="terminal-bar-left">
+        <a class="terminal-back" href="/" title="返回服务器列表">← 返回</a>
+        <div class="terminal-server">
+          <span class="terminal-title">{{.Server.Name}}</span>
+          <span class="terminal-subtitle">{{.Server.Username}}@{{.Server.Host}}:{{.Server.Port}}</span>
+        </div>
+      </div>
+      <div class="terminal-bar-right">
+        <span id="terminal-status" class="status-pill" data-state="connecting">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-text">正在连接…</span>
+        </span>
+        <button type="button" id="terminal-reconnect" class="btn btn-terminal">重新连接</button>
+        <button type="button" id="terminal-disconnect" class="btn btn-terminal">断开</button>
+      </div>
+    </header>
+    <div id="terminal" class="terminal-container" aria-label="SSH 终端"></div>
+  </div>
+  <script src="/static/vendor/xterm.js"></script>
+  <script src="/static/vendor/addon-fit.js"></script>
+  <script src="/static/js/terminal.js"></script>
+</body>
+</html>
+{{end}}

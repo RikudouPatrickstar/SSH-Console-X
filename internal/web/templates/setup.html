@@ -1,0 +1,41 @@
+{{define "content"}}
+<section class="auth-card auth-card-wide">
+  <div class="auth-card-head">
+    <h1>初始化项目</h1>
+    <p>首次使用请创建项目和首位管理员账号，管理员可继续在项目中添加其他成员。</p>
+  </div>
+  {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
+  <form method="post" action="/setup" class="form-stack" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="form-grid">
+      <div class="field field-full">
+        <label for="project-name">项目名称 <em>*</em></label>
+        <input id="project-name" name="project_name" value="{{.FormValue "project_name"}}" required maxlength="64" autofocus placeholder="例如：生产环境运维">
+      </div>
+      <div class="field field-full">
+        <label for="project-desc">项目描述</label>
+        <input id="project-desc" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，简单说明项目的用途">
+      </div>
+    </div>
+    <div class="form-divider"><span>管理员账号</span></div>
+    <div class="form-grid">
+      <div class="field field-full">
+        <label for="setup-username">管理员用户名 <em>*</em></label>
+        <input id="setup-username" name="username" value="{{.FormValue "username"}}" required minlength="3" maxlength="32" autocomplete="username" placeholder="3 到 32 个字符">
+      </div>
+      <div class="field">
+        <label for="setup-password">登录密码 <em>*</em></label>
+        <div class="password-wrap">
+          <input id="setup-password" type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="至少 8 个字符">
+          <button type="button" class="password-toggle" data-toggle-password>显示</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="setup-password-confirm">确认密码 <em>*</em></label>
+        <input id="setup-password-confirm" type="password" name="password_confirm" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="再次输入密码">
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">完成初始化</button>
+  </form>
+</section>
+{{end}}

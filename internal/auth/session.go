@@ -118,6 +118,22 @@ func (m *Manager) cleanupLocked(now time.Time) {
 	}
 }
 
+// RandomToken 生成 URL 安全的随机令牌，供 CSRF 等场景使用。
+func RandomToken(size int) (string, error) {
+	return randomToken(size)
+}
+
+// DestroyByUserExcept 销毁某个用户除指定会话外的全部会话。
+func (m *Manager) DestroyByUserExcept(userID, exceptID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, session := range m.sessions {
+		if session.UserID == userID && id != exceptID {
+			delete(m.sessions, id)
+		}
+	}
+}
+
 // randomToken 生成 URL 安全的随机令牌。
 func randomToken(size int) (string, error) {
 	buf := make([]byte, size)

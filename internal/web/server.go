@@ -1,0 +1,504 @@
+package web
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/subtle"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"server-manager/internal/auth"
+	"server-manager/internal/config"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+//go:embed static
+var staticFiles embed.FS
+
+const (
+	// sessionCookieName 保存登录会话 ID。
+	sessionCookieName = "sm_session"
+	// csrfCookieName 保存未登录页面的 CSRF 令牌。
+	csrfCookieName = "sm_csrf"
+	// sessionTTL 为登录会话有效期。
+	sessionTTL = 12 * time.Hour
+	// maxFormBytes 限制表单请求体大小，防止超大私钥等数据耗尽内存。
+	maxFormBytes = 1 << 20
+	// contentSecurityPolicy 限制页面可加载的资源，降低 XSS 风险。
+	contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+
+// Server 提供 Web 管理界面与 WebSocket SSH 终端。
+type Server struct {
+	store     *config.Store
+	sessions  *auth.Manager
+	templates map[string]*template.Template
+	static    http.Handler
+}
+
+// pageData 是所有页面模板共用的数据结构。
+type pageData struct {
+	Title   string
+	Active  string
+	Project *config.Project
+	User    *config.User
+	CSRF    string
+	Flash   string
+	Error   string
+	Code    int
+	Form    map[string]string
+	Servers []*config.Server
+	Server  *config.Server
+	Users   []*config.User
+	Target  *config.User
+	IsEdit  bool
+	IsSelf  bool
+}
+
+// FormValue 安全读取表单回填值，键不存在时返回空字符串。
+func (d pageData) FormValue(key string) string {
+	if d.Form == nil {
+		return ""
+	}
+	return d.Form[key]
+}
+
+// New 初始化 Web 服务，加载内嵌模板与静态资源。
+func New(store *config.Store) (*Server, error) {
+	templates, err := parseTemplates()
+	if err != nil {
+		return nil, err
+	}
+	staticRoot, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		return nil, fmt.Errorf("加载静态资源失败：%w", err)
+	}
+	return &Server{
+		store:     store,
+		sessions:  auth.NewManager(sessionTTL),
+		templates: templates,
+		static:    http.FileServer(http.FS(staticRoot)),
+	}, nil
+}
+
+// Handler 返回带安全响应头与访问日志的 HTTP 处理器。
+func (s *Server) Handler() http.Handler {
+	return securityHeaders(logRequests(s.routes()))
+}
+
+// routes 注册全部路由。
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+
+	// 静态资源
+	staticHandler := http.StripPrefix("/static/", cacheStatic(s.static))
+	mux.Handle("GET /static/", staticHandler)
+
+	// 未登录页面
+	mux.HandleFunc("GET /setup", s.handleSetupPage)
+	mux.HandleFunc("POST /setup", s.handleSetupPost)
+	mux.HandleFunc("GET /login", s.handleLoginPage)
+	mux.HandleFunc("POST /login", s.handleLoginPost)
+	mux.HandleFunc("POST /logout", s.wrapAuthedPost(s.handleLogout))
+
+	// 登录后的管理页面
+	mux.HandleFunc("GET /{$}", s.wrapAuthed(s.handleDashboard))
+
+	mux.HandleFunc("GET /servers/new", s.wrapAuthed(s.handleServerNew))
+	mux.HandleFunc("POST /servers", s.wrapAuthedPost(s.handleServerCreate))
+	mux.HandleFunc("GET /servers/{id}/edit", s.wrapAuthed(s.handleServerEdit))
+	mux.HandleFunc("POST /servers/{id}", s.wrapAuthedPost(s.handleServerUpdate))
+	mux.HandleFunc("POST /servers/{id}/delete", s.wrapAuthedPost(s.handleServerDelete))
+	mux.HandleFunc("POST /servers/{id}/reset-hostkey", s.wrapAuthedPost(s.handleServerResetHostKey))
+	mux.HandleFunc("GET /servers/{id}/terminal", s.wrapAuthed(s.handleTerminalPage))
+	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
+
+	mux.HandleFunc("GET /users", s.wrapAdmin(s.handleUsersPage))
+	mux.HandleFunc("POST /users", s.wrapAdminPost(s.handleUserCreate))
+	mux.HandleFunc("GET /users/{id}", s.wrapAdmin(s.handleUserPage))
+	mux.HandleFunc("POST /users/{id}/password", s.wrapAdminPost(s.handleUserResetPassword))
+	mux.HandleFunc("POST /users/{id}/role", s.wrapAdminPost(s.handleUserRole))
+	mux.HandleFunc("POST /users/{id}/delete", s.wrapAdminPost(s.handleUserDelete))
+
+	mux.HandleFunc("GET /project", s.wrapAdmin(s.handleProjectPage))
+	mux.HandleFunc("POST /project", s.wrapAdminPost(s.handleProjectUpdate))
+
+	// 未匹配的路径返回中文 404 页面
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.renderError(w, r, http.StatusNotFound, "页面不存在", "您访问的页面不存在或已被移除。")
+	})
+	return mux
+}
+
+// authedHandler 是已登录请求的处理函数签名。
+type authedHandler func(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User)
+
+// wrapAuthed 校验登录状态后执行处理函数。
+func (s *Server) wrapAuthed(h authedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess, user := s.authenticate(r)
+		if sess == nil || user == nil {
+			s.clearSessionCookie(w, r)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		h(w, r, sess, user)
+	}
+}
+
+// wrapAuthedPost 在登录校验后继续校验 CSRF 令牌与请求体大小。
+func (s *Server) wrapAuthedPost(h authedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess, user := s.authenticate(r)
+		if sess == nil || user == nil {
+			s.clearSessionCookie(w, r)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if !s.parsePostForm(w, r) {
+			s.renderError(w, r, http.StatusBadRequest, "请求无效", "表单数据无法解析或内容过大，请返回重试。")
+			return
+		}
+		if !verifyToken(r.PostFormValue("_csrf"), sess.CSRF) {
+			s.renderError(w, r, http.StatusForbidden, "请求已失效", "表单校验失败，请刷新页面后重试。")
+			return
+		}
+		h(w, r, sess, user)
+	}
+}
+
+// wrapAdmin 仅允许管理员访问。
+func (s *Server) wrapAdmin(h authedHandler) http.HandlerFunc {
+	return s.wrapAuthed(func(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+		if !user.IsAdmin() {
+			s.renderError(w, r, http.StatusForbidden, "无权访问", "该功能仅项目管理员可以使用。")
+			return
+		}
+		h(w, r, sess, user)
+	})
+}
+
+// wrapAdminPost 仅允许管理员提交表单。
+func (s *Server) wrapAdminPost(h authedHandler) http.HandlerFunc {
+	return s.wrapAuthedPost(func(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+		if !user.IsAdmin() {
+			s.renderError(w, r, http.StatusForbidden, "无权操作", "该操作仅项目管理员可以执行。")
+			return
+		}
+		h(w, r, sess, user)
+	})
+}
+
+// authenticate 根据 Cookie 查找会话与对应的用户。
+func (s *Server) authenticate(r *http.Request) (*auth.Session, *config.User) {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" {
+		return nil, nil
+	}
+	sess, ok := s.sessions.Get(cookie.Value)
+	if !ok {
+		return nil, nil
+	}
+	user := s.store.UserByID(sess.UserID)
+	if user == nil {
+		s.sessions.Destroy(sess.ID)
+		return nil, nil
+	}
+	return sess, user
+}
+
+// parsePostForm 限制请求体大小并解析表单。
+func (s *Server) parsePostForm(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	if err := r.ParseForm(); err != nil {
+		return false
+	}
+	return true
+}
+
+// verifyToken 使用常量时间比较校验令牌。
+func verifyToken(got, want string) bool {
+	if got == "" || want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+// guestCSRF 获取或签发未登录页面的 CSRF Cookie。
+func (s *Server) guestCSRF(w http.ResponseWriter, r *http.Request) string {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil && len(cookie.Value) >= 24 {
+		return cookie.Value
+	}
+	token, err := auth.RandomToken(32)
+	if err != nil {
+		log.Printf("生成 CSRF 令牌失败：%v", err)
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(sessionTTL.Seconds()),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPS(r),
+	})
+	return token
+}
+
+// verifyGuestCSRF 校验未登录页面的双提交 CSRF 令牌。
+func (s *Server) verifyGuestCSRF(r *http.Request) bool {
+	cookie, err := r.Cookie(csrfCookieName)
+	if err != nil {
+		return false
+	}
+	return verifyToken(r.PostFormValue("_csrf"), cookie.Value)
+}
+
+// setSessionCookie 写入登录会话 Cookie。
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, sessionID string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    sessionID,
+		Path:     "/",
+		MaxAge:   int(sessionTTL.Seconds()),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPS(r),
+	})
+}
+
+// clearSessionCookie 清除登录会话 Cookie。
+func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPS(r),
+	})
+}
+
+// startSession 创建会话并写入 Cookie。
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID string) error {
+	session, err := s.sessions.Create(userID)
+	if err != nil {
+		return err
+	}
+	s.setSessionCookie(w, r, session.ID)
+	return nil
+}
+
+// newPageData 构造页面公共数据。
+func (s *Server) newPageData(r *http.Request, sess *auth.Session, user *config.User) pageData {
+	data := pageData{
+		Project: s.store.Project(),
+		User:    user,
+		Flash:   truncate(strings.TrimSpace(r.URL.Query().Get("msg")), 200),
+	}
+	if sess != nil {
+		data.CSRF = sess.CSRF
+	}
+	return data
+}
+
+// renderPage 渲染指定模板页面。
+func (s *Server) renderPage(w http.ResponseWriter, name, layout string, data pageData, status int) {
+	tmpl, ok := s.templates[name]
+	if !ok {
+		log.Printf("模板不存在：%s", name)
+		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
+		return
+	}
+	if layout == "" {
+		layout = "layout"
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, layout, data); err != nil {
+		log.Printf("渲染模板 %s 失败：%v", name, err)
+		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
+}
+
+// renderError 渲染中文错误页面。
+func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int, title, message string) {
+	sess, user := s.authenticate(r)
+	data := s.newPageData(r, sess, user)
+	data.Title = title
+	data.Code = status
+	data.Error = message
+	if data.CSRF == "" {
+		data.CSRF = s.guestCSRF(w, r)
+	}
+	s.renderPage(w, "error", "auth_layout", data, status)
+}
+
+// parseTemplates 解析各页面的模板集合。
+func parseTemplates() (map[string]*template.Template, error) {
+	pages := map[string][]string{
+		"login":       {"auth_layout.html", "login.html"},
+		"setup":       {"auth_layout.html", "setup.html"},
+		"error":       {"auth_layout.html", "error.html"},
+		"index":       {"layout.html", "index.html"},
+		"server_form": {"layout.html", "server_form.html"},
+		"users":       {"layout.html", "users.html"},
+		"user_detail": {"layout.html", "user_detail.html"},
+		"project":     {"layout.html", "project.html"},
+		"terminal":    {"terminal.html"},
+	}
+	funcs := template.FuncMap{
+		"formatTime": func(t time.Time) string {
+			if t.IsZero() {
+				return "-"
+			}
+			return t.In(time.Local).Format("2006-01-02 15:04")
+		},
+		"initial": func(name string) string {
+			for _, r := range name {
+				return strings.ToUpper(string(r))
+			}
+			return "?"
+		},
+	}
+	result := make(map[string]*template.Template, len(pages))
+	for name, files := range pages {
+		paths := make([]string, len(files))
+		for i, file := range files {
+			paths[i] = "templates/" + file
+		}
+		tmpl, err := template.New(name).Funcs(funcs).ParseFS(templateFiles, paths...)
+		if err != nil {
+			return nil, fmt.Errorf("解析模板 %s 失败：%w", name, err)
+		}
+		result[name] = tmpl
+	}
+	return result, nil
+}
+
+// truncate 按字符数截断文本。
+func truncate(text string, max int) string {
+	runes := []rune(text)
+	if len(runes) <= max {
+		return text
+	}
+	return string(runes[:max]) + "…"
+}
+
+// isHTTPS 判断当前请求是否来自 HTTPS（兼容反向代理）。
+func isHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// securityHeaders 为所有响应添加安全响应头。
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// cacheStatic 为静态资源添加缓存头。
+func cacheStatic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// statusWriter 记录响应状态码，并透传 Hijacker 等接口。
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+// Hijack 支持 WebSocket 升级。
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("底层连接不支持劫持")
+	}
+	return hijacker.Hijack()
+}
+
+// Flush 透传刷新接口。
+func (w *statusWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// Unwrap 让 http.ResponseController 能访问底层 ResponseWriter。
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// logRequests 记录访问日志。
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/static/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		start := time.Now()
+		recorder := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(recorder, r)
+		status := recorder.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		log.Printf("%s %s %d %s", r.Method, r.URL.Path, status, time.Since(start).Round(time.Millisecond))
+	})
+}
+
+// parsePort 解析端口输入，留空时使用默认端口 22。
+func parsePort(value string) (int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 22, nil
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, errors.New("端口号必须是数字")
+	}
+	if port < 1 || port > 65535 {
+		return 0, errors.New("端口号必须在 1 到 65535 之间")
+	}
+	return port, nil
+}

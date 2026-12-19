@@ -1,0 +1,414 @@
+package web
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"golang.org/x/crypto/ssh"
+
+	"server-manager/internal/auth"
+	"server-manager/internal/config"
+)
+
+const (
+	// sshDialTimeout 为 TCP 连接与 SSH 握手的超时时间。
+	sshDialTimeout = 15 * time.Second
+	// wsWriteTimeout 为发送单条 WebSocket 消息的超时时间。
+	wsWriteTimeout = 15 * time.Second
+	// wsMaxMessageBytes 限制浏览器发送的单条消息大小。
+	wsMaxMessageBytes = 2 << 20
+)
+
+// wsClientMessage 是浏览器发往服务端的文本控制消息。
+type wsClientMessage struct {
+	Type string `json:"type"`
+	Data string `json:"data"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
+}
+
+// handleTerminalPage 展示 SSH 终端页面。
+func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	server, err := s.store.GetServer(r.PathValue("id"))
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+		return
+	}
+	data := s.newPageData(r, sess, user)
+	data.Title = server.Name + " · SSH 终端"
+	data.Active = "servers"
+	data.Server = server
+	s.renderPage(w, "terminal", "layout", data, http.StatusOK)
+}
+
+// handleTerminalWS 将 WebSocket 连接桥接到 SSH 会话。
+func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
+	sess, user := s.authenticate(r)
+	if sess == nil || user == nil {
+		http.Error(w, "未登录或会话已过期，请刷新页面重新登录。", http.StatusUnauthorized)
+		return
+	}
+	server, err := s.store.GetServer(r.URL.Query().Get("server"))
+	if err != nil {
+		http.Error(w, "服务器配置不存在或已被删除。", http.StatusNotFound)
+		return
+	}
+
+	upgrader := websocket.Upgrader{
+		HandshakeTimeout: 10 * time.Second,
+		ReadBufferSize:   4096,
+		WriteBufferSize:  4096,
+		CheckOrigin: func(req *http.Request) bool {
+			origin := req.Header.Get("Origin")
+			if origin == "" {
+				return true
+			}
+			parsed, err := url.Parse(origin)
+			if err != nil {
+				return false
+			}
+			return strings.EqualFold(parsed.Host, req.Host)
+		},
+	}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		log.Printf("WebSocket 升级失败：%v", err)
+		return
+	}
+	defer conn.Close()
+	conn.SetReadLimit(wsMaxMessageBytes)
+
+	log.Printf("用户 %s 打开服务器“%s”（%s）的终端", user.Username, server.Name, server.Address())
+	if err := s.runSSHSession(r.Context(), conn, server); err != nil {
+		log.Printf("服务器“%s”的 SSH 会话结束：%v", server.Name, err)
+	}
+}
+
+// wsWriter 串行化 WebSocket 写操作，避免并发写入导致连接异常。
+type wsWriter struct {
+	mu   sync.Mutex
+	conn *websocket.Conn
+}
+
+// writeBinary 将终端输出发送给浏览器。
+func (w *wsWriter) writeBinary(data []byte) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	return w.conn.WriteMessage(websocket.BinaryMessage, data)
+}
+
+// writeJSON 向浏览器发送 JSON 控制消息。
+func (w *wsWriter) writeJSON(value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	return w.conn.WriteMessage(websocket.TextMessage, data)
+}
+
+// sendError 将中文错误信息发送给浏览器。
+func (w *wsWriter) sendError(message string) {
+	_ = w.writeJSON(map[string]string{"type": "error", "message": message})
+}
+
+// sendClosed 告知浏览器远程会话已结束。
+func (w *wsWriter) sendClosed(message string) {
+	_ = w.writeJSON(map[string]string{"type": "closed", "message": message})
+}
+
+// runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, server *config.Server) error {
+	writer := &wsWriter{conn: conn}
+
+	client, err := s.dialSSH(server)
+	if err != nil {
+		writer.sendError(err.Error())
+		return err
+	}
+	defer client.Close()
+
+	session, err := client.NewSession()
+	if err != nil {
+		message := "创建 SSH 会话失败：" + err.Error()
+		writer.sendError(message)
+		return errors.New(message)
+	}
+	defer session.Close()
+
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		message := "获取标准输入管道失败：" + err.Error()
+		writer.sendError(message)
+		return errors.New(message)
+	}
+	stdout, err := session.StdoutPipe()
+	if err != nil {
+		message := "获取标准输出管道失败：" + err.Error()
+		writer.sendError(message)
+		return errors.New(message)
+	}
+	stderr, err := session.StderrPipe()
+	if err != nil {
+		message := "获取标准错误管道失败：" + err.Error()
+		writer.sendError(message)
+		return errors.New(message)
+	}
+
+	modes := ssh.TerminalModes{
+		ssh.ECHO:          1,
+		ssh.TTY_OP_ISPEED: 14400,
+		ssh.TTY_OP_OSPEED: 14400,
+	}
+	if err := session.RequestPty("xterm-256color", 30, 100, modes); err != nil {
+		message := "申请伪终端失败（服务器可能禁用了 PTY）：" + err.Error()
+		writer.sendError(message)
+		return errors.New(message)
+	}
+	if err := session.Shell(); err != nil {
+		message := "启动远程 Shell 失败：" + err.Error()
+		writer.sendError(message)
+		return errors.New(message)
+	}
+
+	if err := writer.writeJSON(map[string]string{"type": "connected"}); err != nil {
+		return err
+	}
+
+	// 将远程标准输出与标准错误转发到浏览器。
+	var outputWG sync.WaitGroup
+	outputWG.Add(2)
+	copyOutput := func(reader io.Reader) {
+		defer outputWG.Done()
+		buffer := make([]byte, 32*1024)
+		for {
+			n, readErr := reader.Read(buffer)
+			if n > 0 {
+				if writeErr := writer.writeBinary(buffer[:n]); writeErr != nil {
+					return
+				}
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}
+	go copyOutput(stdout)
+	go copyOutput(stderr)
+
+	done := make(chan struct{})
+	defer close(done)
+
+	// 定期发送 SSH 保活请求，避免空闲连接被网络设备断开。
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if _, _, keepaliveErr := client.SendRequest("keepalive@openssh.com", true, nil); keepaliveErr != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	// 定期发送 WebSocket 心跳帧，浏览器会自动回复 Pong。
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if pingErr := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(wsWriteTimeout)); pingErr != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	// 读取浏览器发来的键盘输入与窗口尺寸变化。
+	inputDone := make(chan error, 1)
+	go func() {
+		for {
+			messageType, data, readErr := conn.ReadMessage()
+			if readErr != nil {
+				inputDone <- readErr
+				return
+			}
+			switch messageType {
+			case websocket.TextMessage:
+				var message wsClientMessage
+				if jsonErr := json.Unmarshal(data, &message); jsonErr != nil {
+					continue
+				}
+				switch message.Type {
+				case "input":
+					if message.Data != "" {
+						if _, writeErr := io.WriteString(stdin, message.Data); writeErr != nil {
+							inputDone <- writeErr
+							return
+						}
+					}
+				case "resize":
+					if message.Cols > 0 && message.Rows > 0 && message.Cols <= 1000 && message.Rows <= 1000 {
+						if resizeErr := session.WindowChange(message.Rows, message.Cols); resizeErr != nil {
+							inputDone <- resizeErr
+							return
+						}
+					}
+				}
+			case websocket.BinaryMessage:
+				if len(data) > 0 {
+					if _, writeErr := stdin.Write(data); writeErr != nil {
+						inputDone <- writeErr
+						return
+					}
+				}
+			}
+		}
+	}()
+
+	sessionDone := make(chan error, 1)
+	go func() {
+		sessionDone <- session.Wait()
+	}()
+
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-inputDone:
+		// 浏览器关闭了连接或输入管道出错。
+		return nil
+	case waitErr := <-sessionDone:
+		// 远程 Shell 退出，等待剩余输出发送完毕。
+		waitWithTimeout(&outputWG, 2*time.Second)
+		if waitErr != nil {
+			writer.sendClosed("远程会话已结束")
+		} else {
+			writer.sendClosed("远程会话已正常退出")
+		}
+		return nil
+	}
+}
+
+// dialSSH 根据服务器配置建立 SSH 客户端连接。
+func (s *Server) dialSSH(server *config.Server) (*ssh.Client, error) {
+	var authMethods []ssh.AuthMethod
+	switch server.AuthType {
+	case config.AuthPassword:
+		if server.Password == "" {
+			return nil, errors.New("该服务器尚未配置登录密码，请先在编辑页面填写")
+		}
+		password := server.Password
+		authMethods = append(authMethods,
+			ssh.Password(password),
+			ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
+				answers := make([]string, len(questions))
+				for i := range answers {
+					answers[i] = password
+				}
+				return answers, nil
+			}),
+		)
+	case config.AuthPrivateKey:
+		signer, err := parsePrivateKey([]byte(server.PrivateKey), server.Passphrase)
+		if err != nil {
+			return nil, fmt.Errorf("解析私钥失败：%w", err)
+		}
+		authMethods = append(authMethods, ssh.PublicKeys(signer))
+	default:
+		return nil, errors.New("不支持的 SSH 认证方式")
+	}
+
+	hostKeyCallback := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		fingerprint := ssh.FingerprintSHA256(key)
+		if server.HostKeyFingerprint == "" {
+			// 首次连接采用 TOFU（首次使用即信任）策略，并持久化指纹。
+			if err := s.store.SetHostKeyFingerprint(server.ID, fingerprint); err != nil {
+				return fmt.Errorf("保存主机密钥指纹失败：%w", err)
+			}
+			log.Printf("首次连接主机 %s，已信任主机密钥指纹：%s", hostname, fingerprint)
+			return nil
+		}
+		if subtle.ConstantTimeCompare([]byte(server.HostKeyFingerprint), []byte(fingerprint)) != 1 {
+			return fmt.Errorf("主机密钥指纹不匹配（已保存：%s，当前：%s），可能存在中间人攻击；如确认服务器更换了密钥，请在编辑页面重置主机密钥指纹", server.HostKeyFingerprint, fingerprint)
+		}
+		return nil
+	}
+
+	address := net.JoinHostPort(server.Host, strconv.Itoa(server.Port))
+	dialer := net.Dialer{Timeout: sshDialTimeout}
+	rawConn, err := dialer.Dial("tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("无法连接到 %s：%w", address, err)
+	}
+	clientConfig := &ssh.ClientConfig{
+		User:            server.Username,
+		Auth:            authMethods,
+		HostKeyCallback: hostKeyCallback,
+		Timeout:         sshDialTimeout,
+	}
+	conn, channels, requests, err := ssh.NewClientConn(rawConn, address, clientConfig)
+	if err != nil {
+		_ = rawConn.Close()
+		return nil, fmt.Errorf("SSH 握手失败：%w", err)
+	}
+	return ssh.NewClient(conn, channels, requests), nil
+}
+
+// parsePrivateKey 解析私钥，支持带口令的加密私钥。
+func parsePrivateKey(keyData []byte, passphrase string) (ssh.Signer, error) {
+	if strings.TrimSpace(string(keyData)) == "" {
+		return nil, errors.New("私钥内容为空")
+	}
+	signer, err := ssh.ParsePrivateKey(keyData)
+	if err == nil {
+		return signer, nil
+	}
+	var missing *ssh.PassphraseMissingError
+	if errors.As(err, &missing) {
+		if passphrase == "" {
+			return nil, errors.New("私钥已加密，请填写私钥口令")
+		}
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(keyData, []byte(passphrase))
+		if err != nil {
+			return nil, errors.New("私钥口令错误或私钥格式无效")
+		}
+		return signer, nil
+	}
+	return nil, errors.New("私钥格式无效，请确认粘贴了完整的私钥内容")
+}
+
+// waitWithTimeout 最多等待指定时间让 WaitGroup 完成。
+func waitWithTimeout(wg *sync.WaitGroup, timeout time.Duration) {
+	finished := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(timeout):
+	}
+}

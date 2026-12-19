@@ -1,0 +1,75 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>服务器连接</h1>
+    <p class="page-subtitle">
+      {{if .Project.Description}}{{.Project.Description}}{{else}}管理项目“{{.Project.Name}}”下的 SSH 服务器连接配置。{{end}}
+    </p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/servers/new">＋ 新增服务器</a>
+  </div>
+</div>
+
+{{if .Servers}}
+<div class="toolbar">
+  <div class="search-box">
+    <span class="search-icon" aria-hidden="true">⌕</span>
+    <input type="search" id="server-search" placeholder="搜索名称、地址、用户名或备注…" autocomplete="off" aria-label="搜索服务器">
+  </div>
+  <span class="count-label">共 {{len .Servers}} 台服务器</span>
+</div>
+<div class="card table-card">
+  <div class="table-scroll">
+    <table class="data-table" id="server-table">
+      <thead>
+        <tr>
+          <th>服务器</th>
+          <th>连接地址</th>
+          <th>认证方式</th>
+          <th>主机信任</th>
+          <th class="th-actions">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Servers}}
+        <tr class="server-row" data-search="{{.Name}} {{.Host}} {{.Username}} {{.Description}}">
+          <td>
+            <div class="cell-title">{{.Name}}</div>
+            {{if .Description}}<div class="cell-desc">{{.Description}}</div>{{end}}
+          </td>
+          <td><span class="mono">{{.Username}}@{{.Host}}:{{.Port}}</span></td>
+          <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
+          <td>
+            {{if .HostKeyFingerprint}}
+            <span class="badge badge-ok" title="{{.HostKeyFingerprint}}">已信任</span>
+            {{else}}
+            <span class="badge badge-muted">待首次连接</span>
+            {{end}}
+          </td>
+          <td>
+            <div class="row-actions">
+              <a class="btn btn-sm btn-primary" href="/servers/{{.ID}}/terminal" target="_blank" rel="noopener">连接</a>
+              <a class="btn btn-sm btn-secondary" href="/servers/{{.ID}}/edit">编辑</a>
+              <form method="post" action="/servers/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除服务器“{{.Name}}”吗？此操作不可恢复。">
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+                <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <div class="empty-search" id="server-empty-search" hidden>没有找到匹配的服务器。</div>
+</div>
+{{else}}
+<div class="empty-state card">
+  <div class="empty-icon" aria-hidden="true">&gt;_</div>
+  <h2>还没有服务器配置</h2>
+  <p>添加第一台服务器，即可在浏览器中打开 SSH 终端。</p>
+  <a class="btn btn-primary" href="/servers/new">＋ 新增服务器</a>
+</div>
+{{end}}
+{{end}}

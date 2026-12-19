@@ -1,0 +1,74 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>成员管理</h1>
+    <p class="page-subtitle">项目成员使用账号密码登录后，可以维护并使用项目中的服务器配置。</p>
+  </div>
+</div>
+
+<form method="post" action="/users" class="card add-user-card" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <h2>添加成员</h2>
+  <div class="add-user-grid">
+    <div class="field">
+      <label for="new-username">用户名 <em>*</em></label>
+      <input id="new-username" name="username" value="{{.FormValue "username"}}" required minlength="3" maxlength="32" placeholder="3 到 32 个字符">
+    </div>
+    <div class="field">
+      <label for="new-password">初始密码 <em>*</em></label>
+      <div class="password-wrap">
+        <input id="new-password" type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="至少 8 个字符">
+        <button type="button" class="password-toggle" data-toggle-password>显示</button>
+      </div>
+    </div>
+    <div class="field field-role">
+      <label for="new-role">角色</label>
+      <select id="new-role" name="role">
+        <option value="member" {{if eq (.FormValue "role") "member"}}selected{{end}}>成员</option>
+        <option value="admin" {{if eq (.FormValue "role") "admin"}}selected{{end}}>管理员</option>
+      </select>
+    </div>
+    <div class="field field-submit">
+      <button type="submit" class="btn btn-primary">＋ 添加成员</button>
+    </div>
+  </div>
+  <p class="hint">管理员可以管理成员、项目信息与服务器配置；成员可以维护并使用服务器配置。</p>
+</form>
+
+<div class="card table-card">
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>成员</th>
+          <th>角色</th>
+          <th>创建时间</th>
+          <th class="th-actions">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Users}}
+        <tr>
+          <td>
+            <div class="user-cell">
+              <span class="avatar avatar-light" aria-hidden="true">{{initial .Username}}</span>
+              <div>
+                <div class="cell-title">{{.Username}} {{if eq .ID $.User.ID}}<span class="self-tag">当前账号</span>{{end}}</div>
+                <div class="cell-desc">创建于 {{formatTime .CreatedAt}}</div>
+              </div>
+            </div>
+          </td>
+          <td><span class="badge badge-role-{{.Role}}">{{.Role.Label}}</span></td>
+          <td>{{formatTime .CreatedAt}}</td>
+          <td>
+            <div class="row-actions">
+              <a class="btn btn-sm btn-secondary" href="/users/{{.ID}}">管理</a>
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}

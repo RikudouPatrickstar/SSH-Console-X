@@ -1,0 +1,51 @@
+{{define "layout"}}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Title}}{{.Title}} · {{end}}{{if .Project}}{{.Project.Name}}{{else}}SSH 控制台{{end}}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a class="brand" href="/" aria-label="返回服务器列表">
+        <span class="brand-mark">&gt;_</span>
+        <span class="brand-text">SSH 控制台</span>
+      </a>
+      {{if .Project}}<span class="project-chip" title="当前项目">{{.Project.Name}}</span>{{end}}
+      <nav class="main-nav" aria-label="主导航">
+        <a href="/" class="{{if eq .Active "servers"}}active{{end}}">服务器</a>
+        {{if .User.IsAdmin}}
+        <a href="/users" class="{{if eq .Active "users"}}active{{end}}">成员管理</a>
+        <a href="/project" class="{{if eq .Active "project"}}active{{end}}">项目设置</a>
+        {{end}}
+      </nav>
+      <div class="user-menu">
+        {{if .User}}
+        <span class="user-badge">
+          <span class="avatar" aria-hidden="true">{{initial .User.Username}}</span>
+          <span class="user-name">{{.User.Username}}</span>
+          <span class="role-tag">{{.User.Role.Label}}</span>
+        </span>
+        <form method="post" action="/logout" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{.CSRF}}">
+          <button type="submit" class="btn btn-header">退出登录</button>
+        </form>
+        {{end}}
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    {{if .Flash}}<div class="alert alert-success" role="status">{{.Flash}}</div>{{end}}
+    {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
+    {{template "content" .}}
+  </main>
+
+  <footer class="app-footer">SSH 控制台 · 基于 Go 构建的浏览器 SSH 工具</footer>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
+{{end}}

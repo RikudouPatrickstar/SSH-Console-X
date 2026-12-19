@@ -1,0 +1,260 @@
+package web
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"server-manager/internal/auth"
+	"server-manager/internal/config"
+)
+
+// handleDashboard 展示项目下的服务器列表。
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	data := s.newPageData(r, sess, user)
+	data.Title = "服务器连接"
+	data.Active = "servers"
+	data.Servers = s.store.ListServers()
+	s.renderPage(w, "index", "layout", data, http.StatusOK)
+}
+
+// handleServerNew 展示新增服务器表单。
+func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	form := map[string]string{
+		"name":        "",
+		"host":        "",
+		"port":        "22",
+		"username":    "",
+		"auth_type":   string(config.AuthPassword),
+		"description": "",
+	}
+	s.renderServerForm(w, r, sess, user, nil, false, form, "", http.StatusOK)
+}
+
+// handleServerCreate 保存新增的服务器配置。
+func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	form := serverFormFromRequest(r)
+	input, err := serverInputFromRequest(r)
+	if err == nil {
+		_, err = s.store.CreateServer(input)
+	}
+	if err != nil {
+		s.renderServerForm(w, r, sess, user, nil, false, form, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	log.Printf("用户 %s 新增了服务器配置：%s", user.Username, input.Name)
+	http.Redirect(w, r, "/?msg="+url.QueryEscape("服务器配置已创建"), http.StatusSeeOther)
+}
+
+// handleServerEdit 展示编辑服务器表单。
+func (s *Server) handleServerEdit(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	server, err := s.store.GetServer(r.PathValue("id"))
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+		return
+	}
+	s.renderServerForm(w, r, sess, user, server, true, serverFormValues(server), "", http.StatusOK)
+}
+
+// handleServerUpdate 保存服务器配置修改。
+func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	serverID := r.PathValue("id")
+	existing, err := s.store.GetServer(serverID)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+		return
+	}
+	form := serverFormFromRequest(r)
+	input, err := serverInputFromRequest(r)
+	if err == nil {
+		input = mergeServerSecrets(input, existing)
+		var updated *config.Server
+		updated, err = s.store.UpdateServer(serverID, input)
+		if err == nil {
+			// 主机地址或端口变化后，旧的主机密钥指纹不再适用，清除后重新信任。
+			hostChanged := existing.Host != updated.Host || existing.Port != updated.Port
+			if hostChanged && updated.HostKeyFingerprint != "" {
+				if clearErr := s.store.ClearHostKeyFingerprint(serverID); clearErr != nil {
+					log.Printf("清除服务器 %s 的主机密钥指纹失败：%v", serverID, clearErr)
+				}
+			}
+			log.Printf("用户 %s 修改了服务器配置：%s", user.Username, updated.Name)
+			message := "服务器配置已更新"
+			if hostChanged && updated.HostKeyFingerprint != "" {
+				message = "服务器配置已更新；主机地址已变更，已清除旧的主机密钥指纹"
+			}
+			http.Redirect(w, r, "/?msg="+url.QueryEscape(message), http.StatusSeeOther)
+			return
+		}
+	}
+	s.renderServerForm(w, r, sess, user, existing, true, form, err.Error(), http.StatusUnprocessableEntity)
+}
+
+// handleServerDelete 删除服务器配置。
+func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	serverID := r.PathValue("id")
+	if err := s.store.DeleteServer(serverID); err != nil {
+		if errors.Is(err, config.ErrServerNotFound) || errors.Is(err, config.ErrNotInitialized) {
+			s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+			return
+		}
+		log.Printf("删除服务器配置失败：%v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "删除失败", "删除服务器配置时发生错误，请稍后重试。")
+		return
+	}
+	log.Printf("用户 %s 删除了服务器配置：%s", user.Username, serverID)
+	http.Redirect(w, r, "/?msg="+url.QueryEscape("服务器配置已删除"), http.StatusSeeOther)
+}
+
+// handleServerResetHostKey 清除已信任的主机密钥指纹。
+func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	serverID := r.PathValue("id")
+	if _, err := s.store.GetServer(serverID); err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+		return
+	}
+	if err := s.store.ClearHostKeyFingerprint(serverID); err != nil {
+		log.Printf("清除主机密钥指纹失败：%v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "操作失败", "清除主机密钥指纹时发生错误，请稍后重试。")
+		return
+	}
+	log.Printf("用户 %s 清除了服务器 %s 的主机密钥指纹", user.Username, serverID)
+	http.Redirect(w, r, "/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("已清除主机密钥指纹，下次连接时将重新信任新的主机密钥"), http.StatusSeeOther)
+}
+
+// renderServerForm 渲染服务器新增或编辑表单。
+func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, server *config.Server, isEdit bool, form map[string]string, errorMessage string, status int) {
+	data := s.newPageData(r, sess, user)
+	data.Title = "新增服务器"
+	if isEdit {
+		data.Title = "编辑服务器"
+	}
+	data.Active = "servers"
+	data.Server = server
+	data.IsEdit = isEdit
+	data.Form = form
+	data.Error = errorMessage
+	s.renderPage(w, "server_form", "layout", data, status)
+}
+
+// serverFormValues 将服务器配置转换为表单回填值（不包含敏感信息）。
+func serverFormValues(server *config.Server) map[string]string {
+	return map[string]string{
+		"name":        server.Name,
+		"host":        server.Host,
+		"port":        strconv.Itoa(server.Port),
+		"username":    server.Username,
+		"auth_type":   string(server.AuthType),
+		"description": server.Description,
+	}
+}
+
+// serverFormFromRequest 读取表单原始值用于校验失败后的回填。
+func serverFormFromRequest(r *http.Request) map[string]string {
+	authType := strings.TrimSpace(r.PostFormValue("auth_type"))
+	if authType == "" {
+		authType = string(config.AuthPassword)
+	}
+	return map[string]string{
+		"name":        strings.TrimSpace(r.PostFormValue("name")),
+		"host":        strings.TrimSpace(r.PostFormValue("host")),
+		"port":        strings.TrimSpace(r.PostFormValue("port")),
+		"username":    strings.TrimSpace(r.PostFormValue("username")),
+		"auth_type":   authType,
+		"description": strings.TrimSpace(r.PostFormValue("description")),
+	}
+}
+
+// serverInputFromRequest 解析并校验表单中的服务器配置。
+func serverInputFromRequest(r *http.Request) (config.ServerInput, error) {
+	port, err := parsePort(r.PostFormValue("port"))
+	if err != nil {
+		return config.ServerInput{}, err
+	}
+	authType := config.AuthType(strings.TrimSpace(r.PostFormValue("auth_type")))
+	if authType == "" {
+		authType = config.AuthPassword
+	}
+	privateKey := r.PostFormValue("private_key")
+	if strings.TrimSpace(privateKey) == "" {
+		privateKey = ""
+	} else {
+		privateKey = strings.TrimRight(strings.ReplaceAll(privateKey, "\r\n", "\n"), "\n") + "\n"
+	}
+	return config.ServerInput{
+		Name:        strings.TrimSpace(r.PostFormValue("name")),
+		Host:        strings.TrimSpace(r.PostFormValue("host")),
+		Port:        port,
+		Username:    strings.TrimSpace(r.PostFormValue("username")),
+		AuthType:    authType,
+		Password:    r.PostFormValue("password"),
+		PrivateKey:  privateKey,
+		Passphrase:  r.PostFormValue("passphrase"),
+		Description: strings.TrimSpace(r.PostFormValue("description")),
+	}, nil
+}
+
+// mergeServerSecrets 合并编辑时留空的敏感字段，并清理与当前认证方式无关的字段。
+func mergeServerSecrets(input config.ServerInput, existing *config.Server) config.ServerInput {
+	if input.AuthType == config.AuthPassword {
+		if input.Password == "" {
+			input.Password = existing.Password
+		}
+		input.PrivateKey = ""
+		input.Passphrase = ""
+		return input
+	}
+	// 私钥认证：提交了新私钥则使用新私钥，口令也一并按新输入处理；未提交新私钥则保持原值。
+	if strings.TrimSpace(input.PrivateKey) == "" {
+		input.PrivateKey = existing.PrivateKey
+		if input.Passphrase == "" {
+			input.Passphrase = existing.Passphrase
+		}
+	} else if input.Passphrase == "" && existing.AuthType == config.AuthPrivateKey {
+		// 用户只更换私钥但未填写口令：可能是无口令私钥，也可能遗漏了旧口令。
+		// 若旧私钥口令非空，先保留旧口令，SSH 连接时若解析失败会给出明确提示。
+		input.Passphrase = existing.Passphrase
+	}
+	input.Password = ""
+	return input
+}
+
+// handleProjectPage 展示项目设置页面。
+func (s *Server) handleProjectPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project := s.store.Project()
+	if project == nil {
+		s.renderError(w, r, http.StatusNotFound, "项目不存在", "项目尚未初始化。")
+		return
+	}
+	form := map[string]string{
+		"name":        project.Name,
+		"description": project.Description,
+	}
+	s.renderProjectPage(w, r, sess, user, form, "", http.StatusOK)
+}
+
+// handleProjectUpdate 保存项目信息修改。
+func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	description := strings.TrimSpace(r.PostFormValue("description"))
+	form := map[string]string{"name": name, "description": description}
+	if err := s.store.UpdateProject(name, description); err != nil {
+		s.renderProjectPage(w, r, sess, user, form, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	log.Printf("用户 %s 更新了项目信息：%s", user.Username, name)
+	http.Redirect(w, r, "/project?msg="+url.QueryEscape("项目信息已保存"), http.StatusSeeOther)
+}
+
+// renderProjectPage 渲染项目设置页面。
+func (s *Server) renderProjectPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, form map[string]string, errorMessage string, status int) {
+	data := s.newPageData(r, sess, user)
+	data.Title = "项目设置"
+	data.Active = "project"
+	data.Form = form
+	data.Error = errorMessage
+	s.renderPage(w, "project", "layout", data, status)
+}
