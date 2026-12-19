@@ -40,7 +40,13 @@ type wsClientMessage struct {
 	Rows int    `json:"rows"`
 }
 
-// handleTerminalPage 展示 SSH 终端页面。
+// terminalTab 表示多标签终端页面中的一个服务器终端标签。
+type terminalTab struct {
+	Server  *config.Server
+	Session string
+}
+
+// handleTerminalPage 兼容旧的单服务器终端地址，渲染统一的多标签终端页面。
 func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
@@ -51,17 +57,75 @@ func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
 	}
-	data := s.newPageData(r, sess, user)
-	data.Title = server.Name + " · SSH 终端"
-	data.Active = "servers"
-	data.Project = project
-	data.Server = server
-	token, err := auth.RandomToken(24)
-	if err != nil {
-		s.renderError(w, r, http.StatusInternalServerError, "页面加载失败", "生成终端会话标识失败，请稍后重试。")
+	s.renderTerminalPage(w, r, sess, user, project, []*config.Server{server})
+}
+
+// handleTerminalsPage 根据服务器列表勾选结果渲染多标签终端页面。
+func (s *Server) handleTerminalsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
 		return
 	}
-	data.TerminalSession = token
+	maxTabs := s.store.TerminalConfig().MaxTabs
+	if maxTabs <= 0 {
+		maxTabs = config.DefaultTerminalMaxTabs
+	}
+	serverIDs := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, rawID := range r.URL.Query()["servers"] {
+		serverID := strings.TrimSpace(rawID)
+		if serverID == "" || seen[serverID] {
+			continue
+		}
+		seen[serverID] = true
+		serverIDs = append(serverIDs, serverID)
+	}
+	if len(serverIDs) == 0 {
+		s.renderError(w, r, http.StatusBadRequest, "未选择服务器", "请先在服务器列表中勾选要打开的服务器。")
+		return
+	}
+	if len(serverIDs) > maxTabs {
+		s.renderError(w, r, http.StatusBadRequest, "终端数量超出限制", fmt.Sprintf("一次最多同时打开 %d 台服务器终端，请减少选择后重试。", maxTabs))
+		return
+	}
+	servers := make([]*config.Server, 0, len(serverIDs))
+	for _, serverID := range serverIDs {
+		server, err := s.store.GetServer(project.ID, serverID)
+		if err != nil {
+			s.renderError(w, r, http.StatusNotFound, "服务器不存在", "所选服务器配置不存在或已被删除，请返回服务器列表重试。")
+			return
+		}
+		servers = append(servers, server)
+	}
+	s.renderTerminalPage(w, r, sess, user, project, servers)
+}
+
+// renderTerminalPage 为选中的服务器分别生成独立终端会话令牌并渲染多标签终端页面。
+func (s *Server) renderTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, servers []*config.Server) {
+	data := s.newPageData(r, sess, user)
+	if len(servers) == 1 {
+		data.Title = servers[0].Name + " · SSH 终端"
+	} else {
+		data.Title = fmt.Sprintf("%d 个终端 · %s", len(servers), project.Name)
+	}
+	data.Active = "servers"
+	data.Project = project
+	data.MaxTerminalTabs = s.store.TerminalConfig().MaxTabs
+	if data.MaxTerminalTabs <= 0 {
+		data.MaxTerminalTabs = config.DefaultTerminalMaxTabs
+	}
+	for _, server := range servers {
+		token, err := auth.RandomToken(24)
+		if err != nil {
+			s.renderError(w, r, http.StatusInternalServerError, "页面加载失败", "生成终端会话标识失败，请稍后重试。")
+			return
+		}
+		data.TerminalTabs = append(data.TerminalTabs, terminalTab{Server: server, Session: token})
+	}
+	if len(data.TerminalTabs) > 0 {
+		data.Server = data.TerminalTabs[0].Server
+		data.TerminalSession = data.TerminalTabs[0].Session
+	}
 	s.renderPage(w, "terminal", "layout", data, http.StatusOK)
 }
 

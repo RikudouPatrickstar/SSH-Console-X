@@ -72,6 +72,8 @@ type pageData struct {
 	IsEdit          bool
 	IsSelf          bool
 	TerminalSession string
+	TerminalTabs    []terminalTab
+	MaxTerminalTabs int
 }
 
 // FormValue 安全读取表单回填值，键不存在时返回空字符串。
@@ -150,6 +152,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/delete", s.wrapAuthedPost(s.handleServerDelete))
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/reset-hostkey", s.wrapAuthedPost(s.handleServerResetHostKey))
 	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/terminal", s.wrapAuthed(s.handleTerminalPage))
+	mux.HandleFunc("GET /projects/{id}/terminals", s.wrapAuthed(s.handleTerminalsPage))
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
 
 	// 终端文件传输接口（使用当前终端会话的 SSH/SFTP 连接）

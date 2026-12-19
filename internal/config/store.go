@@ -42,6 +42,7 @@ const configFileHeader = `# SSH控制台-X 配置文件
 # server.port 为 HTTP 服务监听端口（1-65535），修改后需要重启服务生效。
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级）。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
+# terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-15），修改后需要重启服务生效。
 `
 
 // 用于在用户名不存在时执行一次哈希比较，降低时序差异带来的信息泄露。
@@ -80,6 +81,7 @@ func Open(dir string) (*Store, error) {
 		cfg: &Config{
 			Server:   defaultServerConfig(),
 			Log:      defaultLogConfig(),
+			Terminal: defaultTerminalConfig(),
 			Users:    []*User{},
 			Projects: []*Project{},
 		},
@@ -103,6 +105,7 @@ func Open(dir string) (*Store, error) {
 	cfg := &Config{
 		Server:   loaded.Server,
 		Log:      loaded.Log,
+		Terminal: loaded.Terminal,
 		Users:    loaded.Users,
 		Projects: loaded.Projects,
 	}
@@ -120,6 +123,13 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	if logChanged {
+		changed = true
+	}
+	terminalChanged, err := normalizeTerminalConfig(&cfg.Terminal)
+	if err != nil {
+		return nil, err
+	}
+	if terminalChanged {
 		changed = true
 	}
 	if cfg.Users == nil {
@@ -159,6 +169,18 @@ func normalizeServerConfig(c *ServerConfig) (bool, error) {
 	return false, nil
 }
 
+// normalizeTerminalConfig 校验终端配置并补齐默认最大标签数；返回是否做了修改。
+func normalizeTerminalConfig(c *TerminalConfig) (bool, error) {
+	if c.MaxTabs < 0 || c.MaxTabs > MaxTerminalMaxTabs {
+		return false, fmt.Errorf("终端最大标签数必须在 1 到 %d 之间", MaxTerminalMaxTabs)
+	}
+	if c.MaxTabs == 0 {
+		c.MaxTabs = DefaultTerminalMaxTabs
+		return true, nil
+	}
+	return false, nil
+}
+
 func normalizeLogConfig(c *LogConfig) (bool, error) {
 	if c.RetentionDays < 0 {
 		return false, errors.New("日志保留天数不能小于 0")
@@ -191,6 +213,13 @@ func (s *Store) LogConfig() LogConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cfg.Log
+}
+
+// TerminalConfig 返回当前终端配置副本。
+func (s *Store) TerminalConfig() TerminalConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.Terminal
 }
 
 // ConfigPath 返回配置文件路径，便于日志输出。
@@ -839,7 +868,7 @@ func (s *Store) update(fn func(*Config) error) error {
 		return fmt.Errorf("复制配置失败：%w", err)
 	}
 	if next == nil {
-		next = &Config{Server: defaultServerConfig(), Log: defaultLogConfig(), Users: []*User{}, Projects: []*Project{}}
+		next = &Config{Server: defaultServerConfig(), Log: defaultLogConfig(), Terminal: defaultTerminalConfig(), Users: []*User{}, Projects: []*Project{}}
 	}
 	if err := fn(next); err != nil {
 		return err

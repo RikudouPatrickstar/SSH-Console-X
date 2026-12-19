@@ -442,6 +442,139 @@ func TestTerminalWebSocketRequiresAuth(t *testing.T) {
 	}
 }
 
+func TestTerminalMultiTabPage(t *testing.T) {
+	store, _, project, _ := newTestStore(t, false)
+	servers := make([]*config.Server, 0, 9)
+	for i := 1; i <= 9; i++ {
+		server, err := store.CreateServer(project.ID, config.ServerInput{
+			Name:     fmt.Sprintf("节点 %d", i),
+			Host:     fmt.Sprintf("192.0.2.%d", i),
+			Port:     22,
+			Username: "root",
+			AuthType: config.AuthPassword,
+			Password: "password",
+		})
+		if err != nil {
+			t.Fatalf("创建第 %d 台服务器失败：%v", i, err)
+		}
+		servers = append(servers, server)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	get := func(requestPath string) (*http.Response, string) {
+		t.Helper()
+		req, reqErr := http.NewRequest(http.MethodGet, httpServer.URL+requestPath, nil)
+		if reqErr != nil {
+			t.Fatalf("创建请求失败：%v", reqErr)
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.ID})
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			t.Fatalf("请求 %s 失败：%v", requestPath, reqErr)
+		}
+		defer resp.Body.Close()
+		data, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			t.Fatalf("读取响应失败：%v", readErr)
+		}
+		return resp, string(data)
+	}
+	tokenPattern := regexp.MustCompile(`data-terminal-session="([^"]+)"`)
+
+	// 项目服务器列表提供批量选择与“批量打开”入口。
+	resp, body := get("/projects/" + project.ID)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问项目页失败：%d", resp.StatusCode)
+	}
+	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `name="servers"`, `data-max-tabs="8"`, "批量打开"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("项目页缺少批量打开相关元素 %q", want)
+		}
+	}
+
+	// 多台服务器与重复参数应去重，并为每个标签生成独立终端会话令牌。
+	query := url.Values{"servers": {servers[0].ID, servers[1].ID, servers[2].ID, servers[0].ID}}
+	resp, body = get("/projects/" + project.ID + "/terminals?" + query.Encode())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问多标签终端页失败：%d %s", resp.StatusCode, body)
+	}
+	for _, want := range []string{servers[0].Name, servers[1].Name, servers[2].Name, "xterm.js", `id="terminal-sync-toggle"`, `id="terminal-tabs"`, "同步输入"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("多标签终端页缺少 %q", want)
+		}
+	}
+	tokenMatches := tokenPattern.FindAllStringSubmatch(body, -1)
+	if len(tokenMatches) != 3 {
+		t.Fatalf("去重后应生成 3 个终端令牌，实际 %d 个", len(tokenMatches))
+	}
+	seenTokens := map[string]bool{}
+	for _, match := range tokenMatches {
+		if match[1] == "" || seenTokens[match[1]] {
+			t.Fatalf("每个标签应生成独立非空令牌：%v", tokenMatches)
+		}
+		seenTokens[match[1]] = true
+	}
+
+	// 旧的单服务器终端地址应继续可用，并渲染同一个多标签页面。
+	resp, body = get("/projects/" + project.ID + "/servers/" + servers[0].ID + "/terminal")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "xterm.js") {
+		t.Fatalf("旧单服务器终端地址应可用：%d", resp.StatusCode)
+	}
+	if matches := tokenPattern.FindAllStringSubmatch(body, -1); len(matches) != 1 {
+		t.Fatalf("旧单服务器终端地址应生成 1 个终端令牌，实际 %d 个", len(matches))
+	}
+
+	// 未选择服务器时返回中文错误提示。
+	resp, body = get("/projects/" + project.ID + "/terminals")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "未选择服务器") {
+		t.Fatalf("未选择服务器应返回 400 中文提示：%d %s", resp.StatusCode, body)
+	}
+
+	// 超过默认最大 8 台时应被服务端拒绝。
+	tooMany := make(url.Values)
+	for _, server := range servers {
+		tooMany.Add("servers", server.ID)
+	}
+	resp, body = get("/projects/" + project.ID + "/terminals?" + tooMany.Encode())
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "终端数量超出限制") || !strings.Contains(body, "最多同时打开 8 台") {
+		t.Fatalf("超过最大标签数应返回 400 中文提示：%d %s", resp.StatusCode, body)
+	}
+
+	// 不存在或不属于当前项目的服务器应返回 404。
+	resp, body = get("/projects/" + project.ID + "/terminals?servers=not-exists")
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "服务器不存在") {
+		t.Fatalf("不存在的服务器应返回 404 中文提示：%d %s", resp.StatusCode, body)
+	}
+	otherProject, err := store.AddProject("另一个项目", "")
+	if err != nil {
+		t.Fatalf("创建另一个项目失败：%v", err)
+	}
+	otherServer, err := store.CreateServer(otherProject.ID, config.ServerInput{
+		Name: "其他项目节点", Host: "192.0.2.20", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password",
+	})
+	if err != nil {
+		t.Fatalf("创建其他项目服务器失败：%v", err)
+	}
+	resp, body = get("/projects/" + project.ID + "/terminals?servers=" + url.QueryEscape(otherServer.ID))
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "服务器不存在") {
+		t.Fatalf("其他项目的服务器不应能在当前项目打开：%d %s", resp.StatusCode, body)
+	}
+}
+
 // formControlTag 从 HTML 中提取包含指定标记的单个标签文本。
 func formControlTag(t *testing.T, body, marker string) string {
 	t.Helper()
@@ -726,6 +859,7 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		{"/projects/" + projectA.ID + "/servers/new", "新增服务器"},
 		{"/projects/" + projectA.ID + "/servers/" + serverA.ID + "/edit", "编辑服务器"},
 		{"/projects/" + projectA.ID + "/servers/" + serverA.ID + "/terminal", "xterm.js"},
+		{"/projects/" + projectA.ID + "/terminals?servers=" + url.QueryEscape(serverA.ID), "xterm.js"},
 	} {
 		resp, body = do(memberSess.ID, http.MethodGet, check.path, nil)
 		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), check.want) {
@@ -743,6 +877,7 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		{http.MethodGet, "/projects/" + projectB.ID + "/servers/new", nil},
 		{http.MethodGet, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/edit", nil},
 		{http.MethodGet, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/terminal", nil},
+		{http.MethodGet, "/projects/" + projectB.ID + "/terminals?servers=" + url.QueryEscape(serverB.ID), nil},
 		{http.MethodGet, "/projects/" + projectB.ID + "/edit", nil},
 		{http.MethodPost, "/projects/" + projectB.ID + "/servers", url.Values{
 			"_csrf": {memberSess.CSRF}, "name": {"越权新增"}, "host": {"127.0.0.1"}, "port": {"22"},

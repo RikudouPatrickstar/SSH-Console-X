@@ -489,6 +489,104 @@ func TestLogConfigDefaultsAndPersistence(t *testing.T) {
 	}
 }
 
+func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
+	store, dir := tempStore(t)
+	if got := store.TerminalConfig(); got != defaultTerminalConfig() {
+		t.Fatalf("默认终端配置不正确：%+v", got)
+	}
+	if got := store.TerminalConfig().MaxTabs; got != DefaultTerminalMaxTabs {
+		t.Fatalf("默认最大终端标签数应为 %d，实际 %d", DefaultTerminalMaxTabs, got)
+	}
+	if err := store.Initialize("终端配置测试项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	configPath := filepath.Join(dir, "config.yaml")
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取配置文件失败：%v", err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("解析配置文件失败：%v", err)
+	}
+	terminalSection, ok := doc["terminal"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置文件缺少 terminal 段：%s", string(raw))
+	}
+	if terminalSection["max_tabs"] != DefaultTerminalMaxTabs {
+		t.Fatalf("默认终端最大标签数写入不正确：%+v", terminalSection)
+	}
+
+	// 手动修改终端最大标签数后重新打开应生效
+	terminalSection["max_tabs"] = 15
+	updated, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化测试配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开配置失败：%v", err)
+	}
+	want := TerminalConfig{MaxTabs: 15}
+	if got := reopened.TerminalConfig(); got != want {
+		t.Fatalf("自定义终端配置未生效，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 之后的其他配置修改不应覆盖手动设置的终端配置
+	if _, err := reopened.AddProject("另一个项目", ""); err != nil {
+		t.Fatalf("新增项目失败：%v", err)
+	}
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatalf("再次打开配置失败：%v", err)
+	}
+	if got := again.TerminalConfig(); got != want {
+		t.Fatalf("保存业务配置后终端配置被覆盖，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 缺少 terminal 段的旧 YAML 配置应自动补齐默认值并写回
+	delete(doc, "terminal")
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化无终端配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入无终端配置失败：%v", err)
+	}
+	normalized, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开无终端配置失败：%v", err)
+	}
+	if got := normalized.TerminalConfig(); got != defaultTerminalConfig() {
+		t.Fatalf("缺少 terminal 段时应使用默认配置，实际 %+v", got)
+	}
+	raw, err = os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取补齐后的配置失败：%v", err)
+	}
+	if !strings.Contains(string(raw), "max_tabs: 8") {
+		t.Fatalf("补齐后的配置文件应包含默认终端配置：%s", string(raw))
+	}
+
+	// 超出范围的终端最大标签数应报错
+	for _, maxTabs := range []int{-1, MaxTerminalMaxTabs + 1} {
+		doc["terminal"] = map[string]any{"max_tabs": maxTabs}
+		updated, err = yaml.Marshal(doc)
+		if err != nil {
+			t.Fatalf("序列化非法终端配置失败：%v", err)
+		}
+		if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+			t.Fatalf("写入非法终端配置失败：%v", err)
+		}
+		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "终端最大标签数") {
+			t.Fatalf("最大标签数 %d 应返回校验错误，实际：%v", maxTabs, err)
+		}
+	}
+}
+
 func TestServerCRUDAndProjectIsolation(t *testing.T) {
 	store, _, project := initializedStore(t)
 	otherProject, err := store.AddProject("另一个项目", "")

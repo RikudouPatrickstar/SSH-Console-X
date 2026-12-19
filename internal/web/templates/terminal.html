@@ -4,18 +4,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Server.Name}} · SSH 终端</title>
+  <title>{{.Title}}</title>
   <link rel="stylesheet" href="{{asset "/static/vendor/xterm.css"}}">
   <link rel="stylesheet" href="{{asset "/static/css/app.css"}}">
 </head>
 <body class="terminal-body">
-  <div class="terminal-page" id="terminal-page" data-project-id="{{.Project.ID}}" data-server-id="{{.Server.ID}}" data-terminal-session="{{.TerminalSession}}" data-csrf="{{.CSRF}}">
+  <div class="terminal-page" id="terminal-page" data-project-id="{{.Project.ID}}" data-max-tabs="{{.MaxTerminalTabs}}" data-csrf="{{.CSRF}}">
     <header class="terminal-bar">
       <div class="terminal-bar-left">
         <a class="terminal-back" href="/projects/{{.Project.ID}}" title="返回服务器列表">← 返回</a>
         <div class="terminal-server">
-          <span class="terminal-title">{{.Server.Name}}</span>
-          <span class="terminal-subtitle">{{.Server.Username}}@{{.Server.Host}}:{{.Server.Port}}</span>
+          <span class="terminal-title" id="terminal-active-title">{{.Project.Name}}</span>
+          <span class="terminal-subtitle" id="terminal-active-subtitle">{{len .TerminalTabs}} 个终端</span>
         </div>
       </div>
       <div class="terminal-bar-right">
@@ -23,19 +23,22 @@
           <span class="status-dot" aria-hidden="true"></span>
           <span class="status-text">正在连接…</span>
         </span>
+        <button type="button" id="terminal-sync-toggle" class="btn btn-terminal" aria-pressed="false" title="将当前终端的输入同时发送到参与同步的终端">同步输入</button>
         <button type="button" id="terminal-files-toggle" class="btn btn-terminal" aria-controls="files-panel" aria-expanded="false" aria-pressed="false">文件</button>
-        <button type="button" id="terminal-reconnect" class="btn btn-terminal">重新连接</button>
-        <button type="button" id="terminal-disconnect" class="btn btn-terminal">断开</button>
+        <button type="button" id="terminal-reconnect-all" class="btn btn-terminal">全部重连</button>
+        <button type="button" id="terminal-disconnect-all" class="btn btn-terminal">全部断开</button>
       </div>
     </header>
+    <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
+    <div class="terminal-sync-banner" id="terminal-sync-banner" role="status" hidden></div>
     <div class="terminal-workspace">
       <div class="terminal-stage" id="terminal-stage">
-        <div id="terminal" class="terminal-container" aria-label="SSH 终端"></div>
+        <div id="terminal-panes" class="terminal-panes"></div>
         <div id="terminal-drop-overlay" class="terminal-drop-overlay" hidden aria-hidden="true">
           <div class="terminal-drop-card">
             <div class="terminal-drop-icon" aria-hidden="true">⇧</div>
             <div class="terminal-drop-title">释放文件以上传</div>
-            <div class="terminal-drop-desc">将上传到终端当前目录</div>
+            <div class="terminal-drop-desc">将上传到当前标签终端的当前目录</div>
             <div class="terminal-drop-path" id="drop-target-path">正在获取终端当前目录…</div>
           </div>
         </div>
@@ -71,6 +74,9 @@
         <button type="button" id="transfer-clear" class="files-link-btn">清除已完成</button>
       </div>
       <div id="transfer-list" class="transfer-list"></div>
+    </div>
+    <div id="terminal-tab-data" hidden>
+      {{range .TerminalTabs}}<span data-server-id="{{.Server.ID}}" data-server-name="{{.Server.Name}}" data-server-address="{{.Server.Username}}@{{.Server.Host}}:{{.Server.Port}}" data-terminal-session="{{.Session}}"></span>{{end}}
     </div>
   </div>
   <script src="{{asset "/static/vendor/xterm.js"}}"></script>

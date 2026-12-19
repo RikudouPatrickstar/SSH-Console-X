@@ -8,10 +8,12 @@
     </p>
   </div>
   <div class="page-actions">
+    <button type="submit" form="batch-open-form" id="batch-open-button" class="btn btn-secondary" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量打开</button>
     {{if .User.IsAdmin}}<a class="btn btn-secondary" href="/projects/{{.Project.ID}}/edit">项目设置</a>{{end}}
     <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
   </div>
 </div>
+<form id="batch-open-form" method="get" action="/projects/{{.Project.ID}}/terminals" target="_blank" hidden></form>
 
 {{if .Servers}}
 <div class="toolbar">
@@ -26,6 +28,7 @@
     <table class="data-table" id="server-table">
       <thead>
         <tr>
+          <th class="th-select"><input type="checkbox" id="server-select-all" aria-label="全选当前搜索结果"></th>
           <th>服务器</th>
           <th>连接地址</th>
           <th>认证方式</th>
@@ -36,7 +39,7 @@
       {{range .ServerGroups}}
       <tbody class="server-group" data-group="{{.Name}}">
         <tr class="server-group-row">
-          <td colspan="5">
+          <td colspan="6">
             <div class="server-group-head">
               <span class="server-group-name">{{.Name}}</span>
               <span class="server-group-count">{{len .Servers}} 台服务器</span>
@@ -45,6 +48,7 @@
         </tr>
         {{range .Servers}}
         <tr class="server-row" data-search="{{.Name}} {{if .Group}}{{.Group}}{{else}}未分组{{end}} {{.Host}} {{.Username}} {{.Description}}">
+          <td class="cell-select"><input type="checkbox" class="server-select" form="batch-open-form" name="servers" value="{{.ID}}" aria-label="选择服务器 {{.Name}}"></td>
           <td>
             <div class="cell-title">{{.Name}}</div>
             {{if .Description}}<div class="cell-desc">{{.Description}}</div>{{end}}

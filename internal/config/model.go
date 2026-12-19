@@ -69,6 +69,10 @@ const (
 	DefaultLogDir = "logs"
 	// DefaultLogRetentionDays 是默认的日志保留天数（含当天）。
 	DefaultLogRetentionDays = 90
+	// DefaultTerminalMaxTabs 是终端页面默认同时打开的最大标签数。
+	DefaultTerminalMaxTabs = 8
+	// MaxTerminalMaxTabs 是终端页面同时打开的最大标签数上限。
+	MaxTerminalMaxTabs = 15
 )
 
 // ServerConfig 是 HTTP 服务配置，可在配置文件中手动修改，重启服务后生效。
@@ -95,12 +99,25 @@ func defaultLogConfig() LogConfig {
 	return LogConfig{Dir: DefaultLogDir, RetentionDays: DefaultLogRetentionDays}
 }
 
+// TerminalConfig 是终端页面配置，可在配置文件中手动修改，重启服务后生效。
+type TerminalConfig struct {
+	// MaxTabs 是终端页面一次最多同时打开的服务器标签数。
+	MaxTabs int `yaml:"max_tabs"`
+}
+
+// defaultTerminalConfig 返回默认终端配置。
+func defaultTerminalConfig() TerminalConfig {
+	return TerminalConfig{MaxTabs: DefaultTerminalMaxTabs}
+}
+
 // Config 是持久化到文件的顶层配置。
 type Config struct {
 	// Server 保存 HTTP 服务配置。
 	Server ServerConfig `yaml:"server"`
 	// Log 保存日志持久化配置。
 	Log LogConfig `yaml:"log"`
+	// Terminal 保存终端页面配置。
+	Terminal TerminalConfig `yaml:"terminal"`
 	// Users 保存系统的全部登录用户。
 	Users []*User `yaml:"users"`
 	// Projects 保存系统中的全部项目，每个项目下管理各自的服务器连接配置。
