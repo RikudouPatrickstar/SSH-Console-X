@@ -129,6 +129,8 @@ go build -o server-manager .
 │           ├── js/app.js           # 表单交互、搜索与确认提示
 │           ├── js/terminal.js      # 终端连接与交互逻辑
 │           └── vendor/             # xterm.js 与 addon-fit（MIT）
+├── .github/
+│   └── workflows/build.yml         # GitHub Actions：测试、多平台编译打包与标签发布
 ├── .gitignore
 └── README.md
 ```
@@ -143,6 +145,50 @@ go test ./...
 gofmt -l .
 go vet ./...
 ```
+
+## GitHub Actions 自动构建与发布
+
+工作流文件位于 `.github/workflows/build.yml`，包含三个阶段：
+
+1. **运行测试**：执行 `go vet ./...` 与 `go test ./...`。
+2. **编译打包**：根据矩阵交叉编译各操作系统与架构的静态可执行文件（`CGO_ENABLED=0`），并附带 `README.md` 打包归档。
+3. **发布版本**：当推送 `v*` 标签时，自动创建或更新 GitHub Release 并上传全部归档文件。
+
+### 触发条件
+
+- 推送到 `main` 或 `master` 分支；
+- 提交拉取请求（只运行测试与编译，不发布）；
+- 推送 `v*` 格式的标签（编译打包并发布 GitHub Release）；
+- 在 GitHub Actions 页面手动触发（`workflow_dispatch`）。
+
+### 构建矩阵
+
+| 操作系统 | 架构 | 归档格式 | 归档示例 |
+| --- | --- | --- | --- |
+| Linux | amd64 | `.tar.gz` | `server-manager_v1.0.0_linux_amd64.tar.gz` |
+| Linux | arm64 | `.tar.gz` | `server-manager_v1.0.0_linux_arm64.tar.gz` |
+| Linux | arm (v7) | `.tar.gz` | `server-manager_v1.0.0_linux_armv7.tar.gz` |
+| Linux | 386 | `.tar.gz` | `server-manager_v1.0.0_linux_386.tar.gz` |
+| Linux | ppc64le | `.tar.gz` | `server-manager_v1.0.0_linux_ppc64le.tar.gz` |
+| macOS | amd64 | `.tar.gz` | `server-manager_v1.0.0_darwin_amd64.tar.gz` |
+| macOS | arm64 | `.tar.gz` | `server-manager_v1.0.0_darwin_arm64.tar.gz` |
+| Windows | amd64 | `.zip` | `server-manager_v1.0.0_windows_amd64.zip` |
+| Windows | arm64 | `.zip` | `server-manager_v1.0.0_windows_arm64.zip` |
+| FreeBSD | amd64 | `.tar.gz` | `server-manager_v1.0.0_freebsd_amd64.tar.gz` |
+
+- 标签构建时版本号为标签名；分支、拉取请求与手动触发时版本号为 `dev-<7 位提交号>`。
+- 每次构建的归档会作为 Actions Artifact 上传并保留 14 天，可在对应工作流运行页面下载。
+- 归档内包含可执行文件（Windows 为 `server-manager.exe`）与 `README.md`。
+
+### 发布新版本
+
+```bash
+# 打标签并推送，即可触发自动编译打包与 GitHub Release 发布
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+如果仓库或组织限制了 `GITHUB_TOKEN` 的默认权限，需要在仓库 `Settings → Actions → General → Workflow permissions` 中允许工作流拥有写入权限（Workflow 中发布任务已声明 `contents: write`）。
 
 ## 设计说明与当前范围
 

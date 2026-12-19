@@ -1,0 +1,192 @@
+name: 多平台编译打包
+
+# 触发条件：
+# - 推送到主分支或创建 v* 标签时运行（标签会额外发布 GitHub Release）
+# - 提交拉取请求时运行测试与编译，但不发布
+# - 也可以在 Actions 页面手动触发
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+# 默认仅授予读取权限，发布任务单独申请写入权限
+permissions:
+  contents: read
+
+# 同一分支或标签的新一轮运行会取消旧任务；标签发布不取消，避免中断发布
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    name: 运行测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 静态检查
+        run: go vet ./...
+
+      - name: 运行单元与集成测试
+        run: go test ./...
+
+  build:
+    name: 编译打包 ${{ matrix.goos }} / ${{ matrix.goarch }} ${{ matrix.goarm }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: linux
+            goarch: arm
+            goarm: "7"
+          - goos: linux
+            goarch: "386"
+          - goos: linux
+            goarch: ppc64le
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+            ext: ".exe"
+          - goos: windows
+            goarch: arm64
+            ext: ".exe"
+          - goos: freebsd
+            goarch: amd64
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 计算版本号
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="dev-${GITHUB_SHA::7}"
+          fi
+          # 将可能存在的斜杠替换为短横线，避免归档文件名非法
+          VERSION="${VERSION//\//-}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "版本号：${VERSION}"
+
+      - name: 交叉编译
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          set -euo pipefail
+          # 关闭 CGO，确保纯 Go 交叉编译产物不依赖目标系统的动态库
+          export CGO_ENABLED=0
+          if [[ -n "${GOARM:-}" ]]; then
+            export GOARM
+          else
+            unset GOARM
+          fi
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o "dist/server-manager${EXT}" .
+          ls -lh "dist/server-manager${EXT}"
+
+      - name: 打包归档
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          set -euo pipefail
+          SUFFIX="${GOOS}_${GOARCH}"
+          if [[ -n "${GOARM:-}" ]]; then
+            SUFFIX="${SUFFIX}v${GOARM}"
+          fi
+          NAME="server-manager_${VERSION}_${SUFFIX}"
+          STAGE="dist/${NAME}"
+          mkdir -p "${STAGE}"
+          cp "dist/server-manager${EXT}" "${STAGE}/"
+          cp README.md "${STAGE}/"
+          if [[ "${GOOS}" == "windows" ]]; then
+            # Windows 使用 zip 压缩包，其余系统使用 tar.gz
+            (cd "${STAGE}" && zip -qr "../${NAME}.zip" .)
+          else
+            tar -czf "dist/${NAME}.tar.gz" -C dist "${NAME}"
+          fi
+          rm -rf "${STAGE}"
+          ls -lh dist/*.tar.gz dist/*.zip 2>/dev/null || true
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goarm || '' }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 发布 GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: 下载全部构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: 创建或更新 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            # 标签已存在 Release 时覆盖上传产物，支持重新打标签或重跑任务
+            gh release upload "${TAG}" release-assets/* --clobber
+          else
+            gh release create "${TAG}" release-assets/* \
+              --title "SSH 控制台 ${TAG}" \
+              --generate-notes \
+              --verify-tag
+          fi
