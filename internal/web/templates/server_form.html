@@ -27,7 +27,11 @@
         <label for="server-port">端口 <em>*</em></label>
         <input id="server-port" name="port" type="number" min="1" max="65535" value="{{.FormValue "port"}}" required placeholder="22">
       </div>
-      <div class="field field-full">
+      <div class="field">
+        <label for="server-group">分组</label>
+        <input id="server-group" name="group" value="{{.FormValue "group"}}" maxlength="64" placeholder="可选，例如：生产环境">
+      </div>
+      <div class="field">
         <label for="server-description">备注</label>
         <input id="server-description" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，简单说明这台服务器的用途">
       </div>

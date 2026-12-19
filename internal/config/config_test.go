@@ -191,6 +191,7 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	store, dir, project := initializedStore(t)
 	created, err := store.CreateServer(project.ID, ServerInput{
 		Name:        "Web 服务器",
+		Group:       " 生产环境 ",
 		Host:        "192.0.2.10",
 		Port:        2222,
 		Username:    "root",
@@ -227,6 +228,9 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	if !strings.Contains(text, secretPrefix) {
 		t.Fatal("配置文件中应包含加密标记")
 	}
+	if !strings.Contains(text, "group: 生产环境") {
+		t.Fatalf("配置文件中应保存服务器的分组信息：%s", text)
+	}
 	var doc map[string]any
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("配置文件应为合法 YAML：%v", err)
@@ -256,7 +260,7 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取服务器失败：%v", err)
 	}
-	if server.Password != "super-secret-password" || server.Port != 2222 {
+	if server.Password != "super-secret-password" || server.Port != 2222 || server.Group != "生产环境" {
 		t.Fatalf("服务器配置还原不正确：%+v", server)
 	}
 	restoredKeyServer, err := reopened.GetServer(project.ID, keyServer.ID)
@@ -494,6 +498,7 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 
 	created, err := store.CreateServer(project.ID, ServerInput{
 		Name:     "节点一",
+		Group:    " 数据库 ",
 		Host:     "192.0.2.1",
 		Port:     22,
 		Username: "root",
@@ -503,7 +508,7 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建失败：%v", err)
 	}
-	if created.Port != 22 || created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
+	if created.Port != 22 || created.Group != "数据库" || created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
 		t.Fatalf("创建结果不正确：%+v", created)
 	}
 	if _, err := store.GetServer(otherProject.ID, created.ID); err != ErrServerNotFound {
@@ -522,6 +527,7 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 
 	updated, err := store.UpdateServer(project.ID, created.ID, ServerInput{
 		Name:        "节点一（已修改）",
+		Group:       " 核心服务 ",
 		Host:        "192.0.2.2",
 		Port:        2200,
 		Username:    "ops",
@@ -532,7 +538,7 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("修改失败：%v", err)
 	}
-	if updated.Name != "节点一（已修改）" || updated.Host != "192.0.2.2" || updated.Password != "" || updated.PrivateKey != "PRIVATE-KEY" {
+	if updated.Name != "节点一（已修改）" || updated.Group != "核心服务" || updated.Host != "192.0.2.2" || updated.Password != "" || updated.PrivateKey != "PRIVATE-KEY" {
 		t.Fatalf("修改结果不正确：%+v", updated)
 	}
 
@@ -597,6 +603,7 @@ func TestServerValidation(t *testing.T) {
 		{"非法认证方式", func(in *ServerInput) { in.AuthType = "unknown" }},
 		{"缺少密码", func(in *ServerInput) { in.Password = "" }},
 		{"缺少私钥", func(in *ServerInput) { in.AuthType = AuthPrivateKey; in.Password = "" }},
+		{"分组过长", func(in *ServerInput) { in.Group = strings.Repeat("组", 65) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -606,6 +613,17 @@ func TestServerValidation(t *testing.T) {
 				t.Fatal("期望校验失败，但创建成功")
 			}
 		})
+	}
+	if _, err := store.CreateServer(project.ID, ServerInput{
+		Name:     "分组过长节点",
+		Group:    strings.Repeat("组", 65),
+		Host:     "192.0.2.1",
+		Port:     22,
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "password",
+	}); err == nil || !strings.Contains(err.Error(), "分组名称不能超过 64 个字符") {
+		t.Fatalf("分组过长应提示中文校验错误，实际：%v", err)
 	}
 }
 

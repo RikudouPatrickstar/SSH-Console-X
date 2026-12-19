@@ -17,7 +17,7 @@
 <div class="toolbar">
   <div class="search-box">
     <span class="search-icon" aria-hidden="true">⌕</span>
-    <input type="search" id="server-search" placeholder="搜索名称、地址、用户名或备注…" autocomplete="off" aria-label="搜索服务器">
+    <input type="search" id="server-search" placeholder="搜索名称、分组、地址、用户名或备注…" autocomplete="off" aria-label="搜索服务器">
   </div>
   <span class="count-label">共 {{len .Servers}} 台服务器</span>
 </div>
@@ -33,9 +33,18 @@
           <th class="th-actions">操作</th>
         </tr>
       </thead>
-      <tbody>
+      {{range .ServerGroups}}
+      <tbody class="server-group" data-group="{{.Name}}">
+        <tr class="server-group-row">
+          <td colspan="5">
+            <div class="server-group-head">
+              <span class="server-group-name">{{.Name}}</span>
+              <span class="server-group-count">{{len .Servers}} 台服务器</span>
+            </div>
+          </td>
+        </tr>
         {{range .Servers}}
-        <tr class="server-row" data-search="{{.Name}} {{.Host}} {{.Username}} {{.Description}}">
+        <tr class="server-row" data-search="{{.Name}} {{if .Group}}{{.Group}}{{else}}未分组{{end}} {{.Host}} {{.Username}} {{.Description}}">
           <td>
             <div class="cell-title">{{.Name}}</div>
             {{if .Description}}<div class="cell-desc">{{.Description}}</div>{{end}}
@@ -62,6 +71,7 @@
         </tr>
         {{end}}
       </tbody>
+      {{end}}
     </table>
   </div>
   <div class="empty-search" id="server-empty-search" hidden>没有找到匹配的服务器。</div>

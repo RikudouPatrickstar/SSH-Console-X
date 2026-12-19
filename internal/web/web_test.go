@@ -895,6 +895,216 @@ func TestProjectAccessControlWeb(t *testing.T) {
 	}
 }
 
+func TestGroupServersUngroupedLast(t *testing.T) {
+	groups := groupServers([]*config.Server{
+		{Name: "未分组节点", Group: ""},
+		{Name: "显式未分组", Group: " 未分组 "},
+		{Name: "B 节点", Group: "B"},
+		{Name: "A 节点", Group: "a"},
+	})
+	if len(groups) != 3 {
+		t.Fatalf("应归类为 3 个分组，实际：%+v", groups)
+	}
+	var names []string
+	for _, group := range groups {
+		names = append(names, group.Name)
+	}
+	if got := strings.Join(names, "|"); got != "a|B|未分组" {
+		t.Fatalf("分组排序不正确，实际：%s", got)
+	}
+	if len(groups[0].Servers) != 1 || groups[0].Servers[0].Name != "A 节点" {
+		t.Fatalf("分组 a 内的服务器不正确：%+v", groups[0].Servers)
+	}
+	if len(groups[1].Servers) != 1 || groups[1].Servers[0].Name != "B 节点" {
+		t.Fatalf("分组 B 内的服务器不正确：%+v", groups[1].Servers)
+	}
+	if len(groups[2].Servers) != 2 || groups[2].Servers[0].Name != "未分组节点" || groups[2].Servers[1].Name != "显式未分组" {
+		t.Fatalf("未分组应合并空分组与显式“未分组”并保持顺序：%+v", groups[2].Servers)
+	}
+}
+
+func TestServerGroupingDisplayAndForm(t *testing.T) {
+	store, _, project, _ := newTestStore(t, false)
+	for _, input := range []config.ServerInput{
+		{Name: "Gamma Web", Group: "生产环境", Host: "192.0.2.11", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
+		{Name: "Core DB", Group: "数据库", Host: "192.0.2.12", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
+		{Name: "Alpha Web", Group: "生产环境", Host: "192.0.2.13", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
+		{Name: "Standalone", Group: "", Host: "192.0.2.14", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
+	} {
+		if _, err := store.CreateServer(project.ID, input); err != nil {
+			t.Fatalf("创建测试服务器 %s 失败：%v", input.Name, err)
+		}
+	}
+
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	do := func(method, requestPath string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, reqErr := http.NewRequest(method, httpServer.URL+requestPath, body)
+		if reqErr != nil {
+			t.Fatalf("创建请求 %s %s 失败：%v", method, requestPath, reqErr)
+		}
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.ID})
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			t.Fatalf("发送请求 %s %s 失败：%v", method, requestPath, reqErr)
+		}
+		defer resp.Body.Close()
+		data, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			t.Fatalf("读取响应 %s %s 失败：%v", method, requestPath, readErr)
+		}
+		return resp, string(data)
+	}
+
+	// 项目服务器列表按分组归类展示：分组按名称排序，未分组始终在最后。
+	resp, body := do(http.MethodGet, "/projects/"+project.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问项目服务器列表失败：状态 %d", resp.StatusCode)
+	}
+	csrf := extractCSRF(t, []byte(body))
+	groupPattern := regexp.MustCompile(`(?s)<tbody class="server-group" data-group="([^"]+)">(.*?)</tbody>`)
+	matches := groupPattern.FindAllStringSubmatch(body, -1)
+	var groupNames []string
+	groupBodies := make(map[string]string, len(matches))
+	for _, match := range matches {
+		groupNames = append(groupNames, match[1])
+		groupBodies[match[1]] = match[2]
+	}
+	if got := strings.Join(groupNames, "|"); got != "数据库|生产环境|未分组" {
+		t.Fatalf("服务器分组展示顺序不正确，实际：%s，页面内容：%s", got, body)
+	}
+	production := groupBodies["生产环境"]
+	if !strings.Contains(production, "Alpha Web") || !strings.Contains(production, "Gamma Web") || !strings.Contains(production, "2 台服务器") {
+		t.Fatalf("生产环境分组内容不正确：%s", production)
+	}
+	if strings.Contains(production, "Core DB") || strings.Contains(production, "Standalone") {
+		t.Fatalf("生产环境分组不应包含其他分组的服务器：%s", production)
+	}
+	if !strings.Contains(production, `data-search="Alpha Web 生产环境`) {
+		t.Fatalf("服务器搜索数据应包含分组名称：%s", production)
+	}
+	database := groupBodies["数据库"]
+	if !strings.Contains(database, "Core DB") || !strings.Contains(database, "1 台服务器") || strings.Contains(database, "Alpha Web") {
+		t.Fatalf("数据库分组内容不正确：%s", database)
+	}
+	ungrouped := groupBodies["未分组"]
+	if !strings.Contains(ungrouped, "Standalone") || !strings.Contains(ungrouped, "未分组") {
+		t.Fatalf("未分组内容不正确：%s", ungrouped)
+	}
+
+	// 新增服务器表单支持填写分组，保存时去除首尾空白并在编辑页面回填。
+	resp, body = do(http.MethodGet, "/projects/"+project.ID+"/servers/new", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="group"`) {
+		t.Fatalf("新增服务器页面应包含分组输入框：状态 %d", resp.StatusCode)
+	}
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers", url.Values{
+		"_csrf":       {csrf},
+		"name":        {"容器节点"},
+		"group":       {" 容器平台 "},
+		"host":        {"192.0.2.50"},
+		"port":        {"22"},
+		"username":    {"root"},
+		"auth_type":   {"password"},
+		"password":    {"secret-password"},
+		"description": {"容器服务"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("新增带分组的服务器应成功：状态 %d，响应：%s", resp.StatusCode, body)
+	}
+	var container *config.Server
+	servers, err := store.ListServers(project.ID)
+	if err != nil {
+		t.Fatalf("读取服务器列表失败：%v", err)
+	}
+	for _, server := range servers {
+		if server.Name == "容器节点" {
+			container = server
+		}
+	}
+	if container == nil || container.Group != "容器平台" {
+		t.Fatalf("新增服务器的分组未正确保存：%+v", container)
+	}
+	resp, body = do(http.MethodGet, "/projects/"+project.ID+"/servers/"+container.ID+"/edit", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="server-group" name="group" value="容器平台"`) {
+		t.Fatalf("编辑页面应回填服务器分组：状态 %d", resp.StatusCode)
+	}
+
+	// 修改分组后，服务器移动到新的分组，原分组不再显示。
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+container.ID, url.Values{
+		"_csrf":       {csrf},
+		"name":        {"容器节点"},
+		"group":       {" 数据库 "},
+		"host":        {"192.0.2.50"},
+		"port":        {"22"},
+		"username":    {"root"},
+		"auth_type":   {"password"},
+		"password":    {""},
+		"description": {"容器服务"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("修改服务器分组应成功：状态 %d，响应：%s", resp.StatusCode, body)
+	}
+	updated, err := store.GetServer(project.ID, container.ID)
+	if err != nil || updated.Group != "数据库" || updated.Password != "secret-password" {
+		t.Fatalf("服务器分组修改结果不正确：%+v，错误：%v", updated, err)
+	}
+	_, body = do(http.MethodGet, "/projects/"+project.ID, nil)
+	if strings.Contains(body, `data-group="容器平台"`) {
+		t.Fatalf("原分组为空后不应继续显示：%s", body)
+	}
+	matches = groupPattern.FindAllStringSubmatch(body, -1)
+	groupBodies = make(map[string]string, len(matches))
+	for _, match := range matches {
+		groupBodies[match[1]] = match[2]
+	}
+	if databaseBody := groupBodies["数据库"]; !strings.Contains(databaseBody, "Core DB") || !strings.Contains(databaseBody, "容器节点") || !strings.Contains(databaseBody, "2 台服务器") {
+		t.Fatalf("移动后的服务器应归入数据库分组：%s", databaseBody)
+	}
+
+	// 超长分组名称应返回中文校验错误并保留表单输入。
+	longGroup := strings.Repeat("组", 65)
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers", url.Values{
+		"_csrf":     {csrf},
+		"name":      {"超长分组节点"},
+		"group":     {longGroup},
+		"host":      {"192.0.2.51"},
+		"port":      {"22"},
+		"username":  {"root"},
+		"auth_type": {"password"},
+		"password":  {"secret-password"},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "分组名称不能超过 64 个字符") || !strings.Contains(body, `value="`+longGroup+`"`) {
+		t.Fatalf("超长分组应返回 422 校验错误并回填输入：状态 %d，响应：%s", resp.StatusCode, body)
+	}
+	servers, err = store.ListServers(project.ID)
+	if err != nil || len(servers) != 5 {
+		t.Fatalf("校验失败的创建不应写入配置：数量 %d，错误：%v", len(servers), err)
+	}
+}
+
 func TestSetupLoginAndServerCRUD(t *testing.T) {
 	store, err := config.Open(t.TempDir())
 	if err != nil {

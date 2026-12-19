@@ -65,6 +65,7 @@ type pageData struct {
 	Form            map[string]string
 	AllowedUsers    map[string]bool
 	Servers         []*config.Server
+	ServerGroups    []serverGroup
 	Server          *config.Server
 	Users           []*config.User
 	Target          *config.User

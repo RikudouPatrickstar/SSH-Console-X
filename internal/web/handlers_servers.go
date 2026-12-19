@@ -5,12 +5,57 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
 	"ssh-console-x/internal/auth"
 	"ssh-console-x/internal/config"
 )
+
+// ungroupedServerGroupName 是未填写分组时服务器列表中展示的默认分组名称。
+const ungroupedServerGroupName = "未分组"
+
+// serverGroup 是服务器列表页面按分组归类后的展示数据。
+type serverGroup struct {
+	Name    string
+	Servers []*config.Server
+}
+
+// groupServers 将服务器按分组归类，分组按名称排序，未分组始终排在最后。
+// 传入的服务器列表本身已按服务器名称排序，归类后保持组内顺序不变。
+func groupServers(servers []*config.Server) []serverGroup {
+	byName := make(map[string][]*config.Server)
+	names := make([]string, 0)
+	for _, server := range servers {
+		name := strings.TrimSpace(server.Group)
+		if name == "" {
+			name = ungroupedServerGroupName
+		}
+		if _, exists := byName[name]; !exists {
+			names = append(names, name)
+		}
+		byName[name] = append(byName[name], server)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if names[i] == ungroupedServerGroupName {
+			return false
+		}
+		if names[j] == ungroupedServerGroupName {
+			return true
+		}
+		left, right := strings.ToLower(names[i]), strings.ToLower(names[j])
+		if left == right {
+			return names[i] < names[j]
+		}
+		return left < right
+	})
+	groups := make([]serverGroup, 0, len(names))
+	for _, name := range names {
+		groups = append(groups, serverGroup{Name: name, Servers: byName[name]})
+	}
+	return groups
+}
 
 // loadProject 根据路径参数加载当前项目并校验访问权限。
 // 项目不存在时渲染中文 404 页面；当前用户无权限时渲染中文 403 页面。
@@ -43,6 +88,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *a
 	data.Active = "servers"
 	data.Project = project
 	data.Servers = servers
+	data.ServerGroups = groupServers(servers)
 	s.renderPage(w, "index", "layout", data, http.StatusOK)
 }
 
@@ -54,6 +100,7 @@ func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *a
 	}
 	form := map[string]string{
 		"name":        "",
+		"group":       "",
 		"host":        "",
 		"port":        "22",
 		"username":    "",
@@ -194,6 +241,7 @@ func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *
 func serverFormValues(server *config.Server) map[string]string {
 	return map[string]string{
 		"name":        server.Name,
+		"group":       server.Group,
 		"host":        server.Host,
 		"port":        strconv.Itoa(server.Port),
 		"username":    server.Username,
@@ -210,6 +258,7 @@ func serverFormFromRequest(r *http.Request) map[string]string {
 	}
 	return map[string]string{
 		"name":        strings.TrimSpace(r.PostFormValue("name")),
+		"group":       strings.TrimSpace(r.PostFormValue("group")),
 		"host":        strings.TrimSpace(r.PostFormValue("host")),
 		"port":        strings.TrimSpace(r.PostFormValue("port")),
 		"username":    strings.TrimSpace(r.PostFormValue("username")),
@@ -236,6 +285,7 @@ func serverInputFromRequest(r *http.Request) (config.ServerInput, error) {
 	}
 	return config.ServerInput{
 		Name:        strings.TrimSpace(r.PostFormValue("name")),
+		Group:       strings.TrimSpace(r.PostFormValue("group")),
 		Host:        strings.TrimSpace(r.PostFormValue("host")),
 		Port:        port,
 		Username:    strings.TrimSpace(r.PostFormValue("username")),

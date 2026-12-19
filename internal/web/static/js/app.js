@@ -92,7 +92,7 @@
     }
 
     // 服务器列表与项目列表前端即时搜索
-    var bindCardSearch = function (inputId, itemSelector, emptyId, countId, unitLabel) {
+    var bindCardSearch = function (inputId, itemSelector, emptyId, countId, unitLabel, afterFilter) {
       var searchInput = document.getElementById(inputId);
       if (!searchInput) {
         return;
@@ -113,6 +113,9 @@
             visible += 1;
           }
         });
+        if (afterFilter) {
+          afterFilter(visible);
+        }
         if (emptySearch) {
           emptySearch.hidden = visible !== 0;
         }
@@ -124,7 +127,16 @@
       };
       searchInput.addEventListener('input', applyFilter);
     };
-    bindCardSearch('server-search', '#server-table tbody tr.server-row', 'server-empty-search', null, '台服务器');
+    bindCardSearch('server-search', '#server-table tbody tr.server-row', 'server-empty-search', null, '台服务器', function () {
+      // 分组内的服务器全部被搜索过滤时隐藏该分组标题。
+      document.querySelectorAll('#server-table tbody.server-group').forEach(function (group) {
+        var header = group.querySelector('tr.server-group-row');
+        if (!header) {
+          return;
+        }
+        header.hidden = !group.querySelector('tr.server-row:not([hidden])');
+      });
+    });
     bindCardSearch('project-search', '#project-grid .project-card', 'project-empty-search', 'project-count', '个项目');
   });
 })();

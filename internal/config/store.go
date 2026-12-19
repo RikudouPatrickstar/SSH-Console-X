@@ -667,6 +667,7 @@ func (s *Store) CreateServer(projectID string, input ServerInput) (*Server, erro
 		created = &Server{
 			ID:          newID(),
 			Name:        normalized.Name,
+			Group:       normalized.Group,
 			Host:        normalized.Host,
 			Port:        normalized.Port,
 			Username:    normalized.Username,
@@ -706,6 +707,7 @@ func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, 
 				continue
 			}
 			server.Name = normalized.Name
+			server.Group = normalized.Group
 			server.Host = normalized.Host
 			server.Port = normalized.Port
 			server.Username = normalized.Username
@@ -939,6 +941,7 @@ func (s *Store) decryptSecrets(c *Config) error {
 // normalizeServerInput 校验并整理服务器配置输入。
 func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	input.Name = strings.TrimSpace(input.Name)
+	input.Group = strings.TrimSpace(input.Group)
 	input.Host = strings.TrimSpace(input.Host)
 	input.Username = strings.TrimSpace(input.Username)
 	input.Description = strings.TrimSpace(input.Description)
@@ -948,6 +951,9 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	}
 	if len([]rune(input.Name)) > 64 {
 		return input, errors.New("服务器名称不能超过 64 个字符")
+	}
+	if len([]rune(input.Group)) > 64 {
+		return input, errors.New("分组名称不能超过 64 个字符")
 	}
 	if input.Host == "" {
 		return input, errors.New("主机地址不能为空")

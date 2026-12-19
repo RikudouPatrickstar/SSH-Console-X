@@ -136,6 +136,7 @@ func (u *User) IsAdmin() bool {
 type Server struct {
 	ID                 string    `yaml:"id"`
 	Name               string    `yaml:"name"`
+	Group              string    `yaml:"group,omitempty"`
 	Host               string    `yaml:"host"`
 	Port               int       `yaml:"port"`
 	Username           string    `yaml:"username"`
@@ -157,6 +158,7 @@ func (s *Server) Address() string {
 // ServerInput 是创建或修改服务器配置时提交的数据。
 type ServerInput struct {
 	Name        string
+	Group       string
 	Host        string
 	Port        int
 	Username    string
