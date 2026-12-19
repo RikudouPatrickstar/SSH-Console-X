@@ -953,3 +953,117 @@ func TestConcurrentUpdates(t *testing.T) {
 		t.Fatalf("并发创建后服务器数量应为 8，实际：%d", got)
 	}
 }
+
+func TestUpdateServerClearsFingerprintAtomically(t *testing.T) {
+	store, _, project := initializedStore(t)
+	created, err := store.CreateServer(project.ID, ServerInput{
+		Name:     "业务节点",
+		Host:     "192.0.2.10",
+		Port:     22,
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	const fingerprint = "SHA256:testfingerprint"
+	if err := store.SetHostKeyFingerprint(project.ID, created.ID, fingerprint); err != nil {
+		t.Fatalf("记录指纹失败：%v", err)
+	}
+
+	// 仅修改名称与备注时应保留原有主机密钥指纹。
+	updated, err := store.UpdateServer(project.ID, created.ID, ServerInput{
+		Name:        "业务节点（重命名）",
+		Host:        "192.0.2.10",
+		Port:        22,
+		Username:    "root",
+		AuthType:    AuthPassword,
+		Password:    "secret",
+		Description: "仅修改备注",
+	})
+	if err != nil {
+		t.Fatalf("更新服务器失败：%v", err)
+	}
+	if updated.HostKeyFingerprint != fingerprint {
+		t.Fatalf("主机与端口未变化时应保留指纹，实际：%q", updated.HostKeyFingerprint)
+	}
+
+	// 修改端口时应在同一事务内自动清除指纹并持久化。
+	updated, err = store.UpdateServer(project.ID, created.ID, ServerInput{
+		Name:     "业务节点（改端口）",
+		Host:     "192.0.2.10",
+		Port:     2222,
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("更新端口失败：%v", err)
+	}
+	if updated.HostKeyFingerprint != "" {
+		t.Fatalf("端口变更后应自动清除指纹，实际：%q", updated.HostKeyFingerprint)
+	}
+	reloaded, err := store.GetServer(project.ID, created.ID)
+	if err != nil {
+		t.Fatalf("重新读取服务器失败：%v", err)
+	}
+	if reloaded.HostKeyFingerprint != "" {
+		t.Fatalf("重新读取后指纹应为空，实际：%q", reloaded.HostKeyFingerprint)
+	}
+
+	// 重新记录指纹后仅修改主机地址也应自动清除指纹。
+	if err := store.SetHostKeyFingerprint(project.ID, created.ID, fingerprint); err != nil {
+		t.Fatalf("重新记录指纹失败：%v", err)
+	}
+	updated, err = store.UpdateServer(project.ID, created.ID, ServerInput{
+		Name:     "业务节点（改地址）",
+		Host:     "192.0.2.11",
+		Port:     2222,
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("更新主机地址失败：%v", err)
+	}
+	if updated.HostKeyFingerprint != "" {
+		t.Fatalf("主机地址变更后应自动清除指纹，实际：%q", updated.HostKeyFingerprint)
+	}
+}
+
+func TestCloneConfigIsolation(t *testing.T) {
+	original := &Config{
+		Server:   ServerConfig{Port: 9090},
+		Log:      LogConfig{Dir: "logs", RetentionDays: 30},
+		Terminal: TerminalConfig{MaxTabs: 6},
+		Users: []*User{
+			{ID: "u1", Username: "admin", PasswordHash: "hash", Role: RoleAdmin},
+		},
+		Projects: []*Project{
+			{
+				ID:           "p1",
+				Name:         "默认项目",
+				AllowedUsers: []string{"m1"},
+				Servers: []*Server{
+					{ID: "s1", Name: "节点1", Host: "127.0.0.1", Port: 22},
+				},
+			},
+		},
+	}
+
+	copied := clone(original)
+	copied.Users[0].Username = "changed"
+	copied.Projects[0].AllowedUsers[0] = "m2"
+	copied.Projects[0].Servers[0].Name = "节点已修改"
+
+	if original.Users[0].Username != "admin" {
+		t.Fatalf("修改拷贝的用户不应影响原对象，实际：%q", original.Users[0].Username)
+	}
+	if original.Projects[0].AllowedUsers[0] != "m1" {
+		t.Fatalf("修改拷贝的项目授权不应影响原对象，实际：%q", original.Projects[0].AllowedUsers[0])
+	}
+	if original.Projects[0].Servers[0].Name != "节点1" {
+		t.Fatalf("修改拷贝的服务器不应影响原对象，实际：%q", original.Projects[0].Servers[0].Name)
+	}
+}

@@ -166,16 +166,11 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess
 		var updated *config.Server
 		updated, err = s.store.UpdateServer(project.ID, serverID, input)
 		if err == nil {
-			// 主机地址或端口变化后，旧的主机密钥指纹不再适用，清除后重新信任。
-			hostChanged := existing.Host != updated.Host || existing.Port != updated.Port
-			if hostChanged && updated.HostKeyFingerprint != "" {
-				if clearErr := s.store.ClearHostKeyFingerprint(project.ID, serverID); clearErr != nil {
-					log.Printf("清除服务器 %s 的主机密钥指纹失败：%v", serverID, clearErr)
-				}
-			}
+			// 主机地址或端口变化时，UpdateServer 已在同一事务中自动清除旧的主机密钥指纹。
+			fingerprintCleared := (existing.Host != updated.Host || existing.Port != updated.Port) && existing.HostKeyFingerprint != ""
 			log.Printf("用户 %s 修改了项目“%s”中的服务器配置：%s", user.Username, project.Name, updated.Name)
 			message := "服务器配置已更新"
-			if hostChanged && updated.HostKeyFingerprint != "" {
+			if fingerprintCleared {
 				message = "服务器配置已更新；主机地址已变更，已清除旧的主机密钥指纹"
 			}
 			http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)

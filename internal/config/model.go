@@ -3,8 +3,6 @@ package config
 import (
 	"fmt"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Role 表示项目内用户的角色。
@@ -187,17 +185,76 @@ type ServerInput struct {
 }
 
 // clone 深拷贝配置，避免在读写锁外暴露内部指针。
-func clone(c *Config) (*Config, error) {
+// 使用手动结构体拷贝替代 YAML 序列化，降低高频读写的 CPU 与内存开销。
+func clone(c *Config) *Config {
 	if c == nil {
-		return nil, nil
+		return nil
 	}
-	data, err := yaml.Marshal(c)
-	if err != nil {
-		return nil, err
+	return &Config{
+		Server:   c.Server,
+		Log:      c.Log,
+		Terminal: c.Terminal,
+		Users:    cloneUsers(c.Users),
+		Projects: cloneProjects(c.Projects),
 	}
-	var copied Config
-	if err := yaml.Unmarshal(data, &copied); err != nil {
-		return nil, err
+}
+
+// cloneUser 深拷贝单个用户配置。
+func cloneUser(u *User) *User {
+	if u == nil {
+		return nil
 	}
-	return &copied, nil
+	copied := *u
+	return &copied
+}
+
+// cloneUsers 深拷贝用户列表。
+func cloneUsers(users []*User) []*User {
+	if users == nil {
+		return nil
+	}
+	copied := make([]*User, len(users))
+	for i, user := range users {
+		copied[i] = cloneUser(user)
+	}
+	return copied
+}
+
+// cloneServer 深拷贝单个服务器配置。
+func cloneServer(s *Server) *Server {
+	if s == nil {
+		return nil
+	}
+	copied := *s
+	return &copied
+}
+
+// cloneProject 深拷贝单个项目配置（包含授权成员列表与服务器列表）。
+func cloneProject(project *Project) *Project {
+	if project == nil {
+		return nil
+	}
+	copied := *project
+	if project.AllowedUsers != nil {
+		copied.AllowedUsers = append([]string(nil), project.AllowedUsers...)
+	}
+	if project.Servers != nil {
+		copied.Servers = make([]*Server, len(project.Servers))
+		for i, server := range project.Servers {
+			copied.Servers[i] = cloneServer(server)
+		}
+	}
+	return &copied
+}
+
+// cloneProjects 深拷贝项目列表。
+func cloneProjects(projects []*Project) []*Project {
+	if projects == nil {
+		return nil
+	}
+	copied := make([]*Project, len(projects))
+	for i, project := range projects {
+		copied[i] = cloneProject(project)
+	}
+	return copied
 }

@@ -302,10 +302,7 @@ func (s *Store) CanAccessProjectByUserID(userID, projectID string) bool {
 
 // listProjectsLocked 复制并排序项目列表，调用方需要持有读锁。
 func listProjectsLocked(projects []*Project) []*Project {
-	copied, err := cloneProjects(projects)
-	if err != nil {
-		return nil
-	}
+	copied := cloneProjects(projects)
 	sort.Slice(copied, func(i, j int) bool {
 		return copied[i].CreatedAt.Before(copied[j].CreatedAt)
 	})
@@ -318,7 +315,7 @@ func (s *Store) GetProject(id string) (*Project, error) {
 	defer s.mu.RUnlock()
 	for _, project := range s.cfg.Projects {
 		if project.ID == id {
-			return cloneProject(project)
+			return cloneProject(project), nil
 		}
 	}
 	return nil, ErrProjectNotFound
@@ -506,10 +503,13 @@ func (s *Store) Authenticate(username, password string) (*User, error) {
 
 // UserByID 按 ID 查找用户。
 func (s *Store) UserByID(id string) *User {
-	for _, user := range s.usersSnapshot() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, user := range s.cfg.Users {
 		if user.ID == id {
-			user.PasswordHash = ""
-			return user
+			copied := *user
+			copied.PasswordHash = ""
+			return &copied
 		}
 	}
 	return nil
@@ -517,10 +517,13 @@ func (s *Store) UserByID(id string) *User {
 
 // UserByUsername 按用户名查找用户。
 func (s *Store) UserByUsername(username string) *User {
-	for _, user := range s.usersSnapshot() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, user := range s.cfg.Users {
 		if user.Username == username {
-			user.PasswordHash = ""
-			return user
+			copied := *user
+			copied.PasswordHash = ""
+			return &copied
 		}
 	}
 	return nil
@@ -720,6 +723,7 @@ func (s *Store) CreateServer(projectID string, input ServerInput) (*Server, erro
 
 // UpdateServer 修改指定项目下的服务器配置。
 // 调用方需要自行处理“留空表示保持原密钥”的逻辑。
+// 当主机地址或端口发生变化时，会在同一次配置写入中自动清除已保存的主机密钥指纹。
 func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, error) {
 	normalized, err := normalizeServerInput(input)
 	if err != nil {
@@ -735,6 +739,7 @@ func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, 
 			if server.ID != id {
 				continue
 			}
+			hostChanged := server.Host != normalized.Host || server.Port != normalized.Port
 			server.Name = normalized.Name
 			server.Group = normalized.Group
 			server.Host = normalized.Host
@@ -745,6 +750,9 @@ func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, 
 			server.PrivateKey = normalized.PrivateKey
 			server.Passphrase = normalized.Passphrase
 			server.Description = normalized.Description
+			if hostChanged {
+				server.HostKeyFingerprint = ""
+			}
 			server.UpdatedAt = time.Now().UTC()
 			updated = server
 			break
@@ -807,19 +815,11 @@ func (s *Store) ClearHostKeyFingerprint(projectID, serverID string) error {
 
 // ===== 内部实现 =====
 
-// usersSnapshot 返回包含密码哈希的用户列表副本，仅供内部鉴权与查询使用。
+// usersSnapshot 返回包含密码哈希的用户列表副本，仅供内部鉴权使用。
 func (s *Store) usersSnapshot() []*User {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	data, err := yaml.Marshal(s.cfg.Users)
-	if err != nil {
-		return nil
-	}
-	var users []*User
-	if err := yaml.Unmarshal(data, &users); err != nil {
-		return nil
-	}
-	return users
+	return cloneUsers(s.cfg.Users)
 }
 
 // findProject 在指定配置中按 ID 查找项目。
@@ -832,41 +832,12 @@ func findProject(c *Config, projectID string) *Project {
 	return nil
 }
 
-// cloneProject 深拷贝单个项目配置。
-func cloneProject(project *Project) (*Project, error) {
-	data, err := yaml.Marshal(project)
-	if err != nil {
-		return nil, err
-	}
-	var copied Project
-	if err := yaml.Unmarshal(data, &copied); err != nil {
-		return nil, err
-	}
-	return &copied, nil
-}
-
-// cloneProjects 深拷贝项目列表。
-func cloneProjects(projects []*Project) ([]*Project, error) {
-	data, err := yaml.Marshal(projects)
-	if err != nil {
-		return nil, err
-	}
-	var copied []*Project
-	if err := yaml.Unmarshal(data, &copied); err != nil {
-		return nil, err
-	}
-	return copied, nil
-}
-
 // update 在配置副本上执行修改，写入磁盘成功后才替换内存状态。
 func (s *Store) update(fn func(*Config) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	next, err := clone(s.cfg)
-	if err != nil {
-		return fmt.Errorf("复制配置失败：%w", err)
-	}
+	next := clone(s.cfg)
 	if next == nil {
 		next = &Config{Server: defaultServerConfig(), Log: defaultLogConfig(), Terminal: defaultTerminalConfig(), Users: []*User{}, Projects: []*Project{}}
 	}
@@ -882,10 +853,7 @@ func (s *Store) update(fn func(*Config) error) error {
 
 // save 将配置加密后以 YAML 格式原子写入磁盘。
 func (s *Store) save(c *Config) error {
-	disk, err := clone(c)
-	if err != nil {
-		return fmt.Errorf("复制配置失败：%w", err)
-	}
+	disk := clone(c)
 	if err := s.encryptSecrets(disk); err != nil {
 		return err
 	}
