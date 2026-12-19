@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"unicode"
 
 	"golang.org/x/crypto/bcrypt"
+	"gopkg.in/yaml.v3"
 )
 
 // 常见业务错误，便于 Web 层转换为中文提示。
@@ -36,26 +38,39 @@ const bcryptCost = bcrypt.DefaultCost
 // 当前配置文件结构版本。版本 2 起支持多项目，用户改为全局保存。
 const configVersion = 2
 
+// 配置文件名。配置文件使用 YAML 格式，旧版 JSON 配置会在启动时自动迁移。
+const (
+	configFileName       = "config.yaml"
+	legacyConfigFileName = "config.json"
+)
+
+// configFileHeader 是写入 YAML 配置文件时的说明注释。
+const configFileHeader = `# SSH 控制台配置文件
+# log.dir 为日志目录（相对路径基于数据目录），log.retention_days 为按天生成的日志文件最多保留天数（含当天）。
+# 修改日志配置后需要重启服务生效。
+`
+
 // 用于在用户名不存在时执行一次哈希比较，降低时序差异带来的信息泄露。
 var dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("用于对齐登录耗时的占位密码"), bcryptCost)
 
 // diskConfig 是读取配置文件时使用的中间结构，兼容旧版单项目配置。
 type diskConfig struct {
-	Version  int        `json:"version"`
-	Users    []*User    `json:"users"`
-	Projects []*Project `json:"projects"`
+	Version  int        `json:"version" yaml:"version"`
+	Log      LogConfig  `json:"log" yaml:"log"`
+	Users    []*User    `json:"users" yaml:"users"`
+	Projects []*Project `json:"projects" yaml:"projects"`
 	// Project 仅用于兼容读取版本 1 的单项目配置，迁移后不再写回文件。
-	Project *legacyProject `json:"project,omitempty"`
+	Project *legacyProject `json:"project,omitempty" yaml:"project,omitempty"`
 }
 
 // legacyProject 是版本 1 配置中的单项目结构。
 type legacyProject struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
-	Users       []*User   `json:"users"`
-	Servers     []*Server `json:"servers"`
+	ID          string    `json:"id" yaml:"id"`
+	Name        string    `json:"name" yaml:"name"`
+	Description string    `json:"description" yaml:"description"`
+	CreatedAt   time.Time `json:"created_at" yaml:"created_at"`
+	Users       []*User   `json:"users" yaml:"users"`
+	Servers     []*Server `json:"servers" yaml:"servers"`
 }
 
 // Store 负责配置文件与加密密钥的读写。
@@ -69,7 +84,8 @@ type Store struct {
 }
 
 // Open 打开或初始化数据目录。
-// 目录结构：config.json 保存业务配置，secret.key 保存 AES 加密密钥。
+// 目录结构：config.yaml 保存业务配置与日志配置，secret.key 保存 AES 加密密钥，logs/ 保存日志。
+// 若仅存在旧版 config.json，会自动迁移为 config.yaml 并删除旧文件。
 func Open(dir string) (*Store, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("数据目录不能为空")
@@ -83,39 +99,58 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 
+	yamlPath := filepath.Join(dir, configFileName)
+	jsonPath := filepath.Join(dir, legacyConfigFileName)
 	store := &Store{
 		dir:  dir,
-		path: filepath.Join(dir, "config.json"),
+		path: yamlPath,
 		key:  key,
 		cfg: &Config{
 			Version:  configVersion,
+			Log:      defaultLogConfig(),
 			Users:    []*User{},
 			Projects: []*Project{},
 		},
 	}
 
-	data, err := os.ReadFile(store.path)
+	var disk diskConfig
+	fromJSON := false
+	data, err := os.ReadFile(yamlPath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("读取配置文件失败：%w", err)
+		}
+		// YAML 配置不存在时尝试读取旧版 JSON 配置进行迁移。
+		jsonData, jsonErr := os.ReadFile(jsonPath)
+		if jsonErr != nil {
+			if errors.Is(jsonErr, os.ErrNotExist) {
+				return store, nil
+			}
+			return nil, fmt.Errorf("读取配置文件失败：%w", jsonErr)
+		}
+		if len(jsonData) == 0 {
 			return store, nil
 		}
-		return nil, fmt.Errorf("读取配置文件失败：%w", err)
-	}
-	if len(data) == 0 {
-		return store, nil
-	}
-
-	var disk diskConfig
-	if err := json.Unmarshal(data, &disk); err != nil {
-		return nil, fmt.Errorf("解析配置文件失败：%w", err)
+		if err := json.Unmarshal(jsonData, &disk); err != nil {
+			return nil, fmt.Errorf("解析旧版配置文件失败：%w", err)
+		}
+		fromJSON = true
+	} else {
+		if len(data) == 0 {
+			return store, nil
+		}
+		if err := yaml.Unmarshal(data, &disk); err != nil {
+			return nil, fmt.Errorf("解析配置文件失败：%w", err)
+		}
 	}
 
 	cfg := &Config{
 		Version:  disk.Version,
+		Log:      disk.Log,
 		Users:    disk.Users,
 		Projects: disk.Projects,
 	}
-	migrated := false
+	migrated := fromJSON
 	// 将旧版单项目配置迁移为多项目结构：项目内的用户提升为全局用户。
 	if disk.Project != nil && len(cfg.Projects) == 0 {
 		now := disk.Project.CreatedAt
@@ -154,6 +189,13 @@ func Open(dir string) (*Store, error) {
 		cfg.Version = configVersion
 		migrated = true
 	}
+	logChanged, err := normalizeLogConfig(&cfg.Log)
+	if err != nil {
+		return nil, err
+	}
+	if logChanged {
+		migrated = true
+	}
 	if cfg.Users == nil {
 		cfg.Users = []*User{}
 	}
@@ -171,13 +213,45 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 
-	// 旧版配置迁移成功后立即按新结构写回文件。
+	// 旧版 JSON/单项目配置迁移、补齐日志或版本升级成功后立即按新结构写回 YAML。
 	if migrated {
 		if err := store.save(cfg); err != nil {
 			return nil, fmt.Errorf("保存迁移后的配置失败：%w", err)
 		}
+		if fromJSON {
+			// 迁移完成后移除旧版 JSON 配置，避免继续保留过期副本；删除失败不影响已写入的 YAML。
+			_ = os.Remove(jsonPath)
+		}
 	}
 	return store, nil
+}
+
+// normalizeLogConfig 校验日志配置并补齐默认值；返回是否做了修改。
+func normalizeLogConfig(c *LogConfig) (bool, error) {
+	if c.RetentionDays < 0 {
+		return false, errors.New("日志保留天数不能小于 0")
+	}
+	changed := false
+	dir := strings.TrimSpace(c.Dir)
+	if dir == "" {
+		dir = DefaultLogDir
+	}
+	if dir != c.Dir {
+		c.Dir = dir
+		changed = true
+	}
+	if c.RetentionDays == 0 {
+		c.RetentionDays = DefaultLogRetentionDays
+		changed = true
+	}
+	return changed, nil
+}
+
+// LogConfig 返回当前日志配置副本。
+func (s *Store) LogConfig() LogConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.Log
 }
 
 // ConfigPath 返回配置文件路径，便于日志输出。
@@ -747,7 +821,7 @@ func (s *Store) update(fn func(*Config) error) error {
 	return nil
 }
 
-// save 将配置加密后原子写入磁盘。
+// save 将配置加密后以 YAML 格式原子写入磁盘。
 func (s *Store) save(c *Config) error {
 	disk, err := clone(c)
 	if err != nil {
@@ -756,11 +830,17 @@ func (s *Store) save(c *Config) error {
 	if err := s.encryptSecrets(disk); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(disk, "", "  ")
-	if err != nil {
+	var buf bytes.Buffer
+	buf.WriteString(configFileHeader)
+	encoder := yaml.NewEncoder(&buf)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(disk); err != nil {
 		return fmt.Errorf("序列化配置失败：%w", err)
 	}
-	data = append(data, '\n')
+	if err := encoder.Close(); err != nil {
+		return fmt.Errorf("序列化配置失败：%w", err)
+	}
+	data := buf.Bytes()
 
 	tmp, err := os.CreateTemp(s.dir, ".config-*.tmp")
 	if err != nil {

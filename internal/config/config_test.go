@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"gopkg.in/yaml.v3"
 )
 
 // 创建临时数据目录。
@@ -216,7 +217,7 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 		t.Fatalf("创建密钥服务器失败：%v", err)
 	}
 
-	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
 	if err != nil {
 		t.Fatalf("读取配置文件失败：%v", err)
 	}
@@ -229,8 +230,15 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	if !strings.Contains(text, secretPrefix) {
 		t.Fatal("配置文件中应包含加密标记")
 	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("配置文件应为合法 YAML：%v", err)
+	}
+	if _, ok := doc["log"]; !ok {
+		t.Fatalf("配置文件应包含 log 配置段：%s", text)
+	}
 
-	info, err := os.Stat(filepath.Join(dir, "config.json"))
+	info, err := os.Stat(filepath.Join(dir, "config.yaml"))
 	if err != nil {
 		t.Fatalf("获取配置文件信息失败：%v", err)
 	}
@@ -327,16 +335,16 @@ func TestLegacySingleProjectMigration(t *testing.T) {
 		t.Fatalf("迁移后服务器密码未正确解密：%+v，错误：%v", server, err)
 	}
 
-	// 写回的配置文件应为版本 2 结构，不再包含旧版 project 字段。
-	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	// 写回的配置文件应为 YAML 版本 2 结构，不再包含旧版 project 字段。
+	raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
 	if err != nil {
 		t.Fatalf("读取迁移后的配置文件失败：%v", err)
 	}
 	var disk map[string]any
-	if err := json.Unmarshal(raw, &disk); err != nil {
+	if err := yaml.Unmarshal(raw, &disk); err != nil {
 		t.Fatalf("解析迁移后的配置文件失败：%v", err)
 	}
-	if disk["version"].(float64) != configVersion {
+	if disk["version"].(int) != configVersion {
 		t.Fatalf("迁移后版本号应为 %d，实际：%v", configVersion, disk["version"])
 	}
 	if _, exists := disk["project"]; exists {
@@ -344,6 +352,167 @@ func TestLegacySingleProjectMigration(t *testing.T) {
 	}
 	if _, exists := disk["projects"]; !exists {
 		t.Fatal("迁移后应包含 projects 字段")
+	}
+	if _, exists := disk["log"]; !exists {
+		t.Fatal("迁移后应补充默认 log 配置段")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.json")); !os.IsNotExist(err) {
+		t.Fatalf("迁移完成后应移除旧版 config.json，实际错误：%v", err)
+	}
+}
+
+func TestLegacyJSONConfigMigration(t *testing.T) {
+	store, dir, project := initializedStore(t)
+	created, err := store.CreateServer(project.ID, ServerInput{
+		Name:     "迁移服务器",
+		Host:     "192.0.2.20",
+		Port:     22,
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "migrated-password",
+	})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+
+	// 将当前版本 2 配置改写成 JSON 并删除 YAML，模拟升级前的旧版配置。
+	raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("读取 YAML 配置失败：%v", err)
+	}
+	var disk diskConfig
+	if err := yaml.Unmarshal(raw, &disk); err != nil {
+		t.Fatalf("解析 YAML 配置失败：%v", err)
+	}
+	jsonData, err := json.MarshalIndent(&disk, "", "  ")
+	if err != nil {
+		t.Fatalf("序列化旧版 JSON 配置失败：%v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), jsonData, 0o600); err != nil {
+		t.Fatalf("写入旧版 JSON 配置失败：%v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "config.yaml")); err != nil {
+		t.Fatalf("删除 YAML 配置失败：%v", err)
+	}
+
+	migrated, err := Open(dir)
+	if err != nil {
+		t.Fatalf("迁移旧版 JSON 配置失败：%v", err)
+	}
+	if migrated.LogConfig() != defaultLogConfig() {
+		t.Fatalf("迁移后日志配置应为默认值，实际：%+v", migrated.LogConfig())
+	}
+	server, err := migrated.GetServer(project.ID, created.ID)
+	if err != nil {
+		t.Fatalf("迁移后读取服务器失败：%v", err)
+	}
+	if server.Password != "migrated-password" {
+		t.Fatalf("迁移后服务器密码解密不正确：%q", server.Password)
+	}
+	if _, err := migrated.Authenticate("admin", "admin1234"); err != nil {
+		t.Fatalf("迁移后管理员应能登录：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.yaml")); err != nil {
+		t.Fatalf("迁移后应生成 config.yaml：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.json")); !os.IsNotExist(err) {
+		t.Fatalf("迁移完成后应移除旧版 config.json，实际错误：%v", err)
+	}
+}
+
+func TestLogConfigDefaultsAndPersistence(t *testing.T) {
+	store, dir := tempStore(t)
+	if got := store.LogConfig(); got != defaultLogConfig() {
+		t.Fatalf("默认日志配置不正确：%+v", got)
+	}
+	if err := store.Initialize("日志测试项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	configPath := filepath.Join(dir, "config.yaml")
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取配置文件失败：%v", err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("解析配置文件失败：%v", err)
+	}
+	logSection, ok := doc["log"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置文件缺少 log 段：%s", string(raw))
+	}
+	if logSection["dir"] != DefaultLogDir || logSection["retention_days"] != DefaultLogRetentionDays {
+		t.Fatalf("默认日志配置写入不正确：%+v", logSection)
+	}
+
+	// 手动修改日志配置后重新打开应生效
+	logSection["dir"] = "custom-logs"
+	logSection["retention_days"] = 30
+	updated, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化测试配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开配置失败：%v", err)
+	}
+	want := LogConfig{Dir: "custom-logs", RetentionDays: 30}
+	if got := reopened.LogConfig(); got != want {
+		t.Fatalf("自定义日志配置未生效，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 之后的其他配置修改不应覆盖手动设置的日志配置
+	if _, err := reopened.AddProject("另一个项目", ""); err != nil {
+		t.Fatalf("新增项目失败：%v", err)
+	}
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatalf("再次打开配置失败：%v", err)
+	}
+	if got := again.LogConfig(); got != want {
+		t.Fatalf("保存业务配置后日志配置被覆盖，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 缺少 log 段的旧 YAML 配置应自动补齐默认值并写回
+	delete(doc, "log")
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化无日志段的配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入无日志段的配置失败：%v", err)
+	}
+	normalized, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开无日志段的配置失败：%v", err)
+	}
+	if got := normalized.LogConfig(); got != defaultLogConfig() {
+		t.Fatalf("缺少 log 段时应使用默认配置，实际 %+v", got)
+	}
+	raw, err = os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取补齐后的配置失败：%v", err)
+	}
+	if !strings.Contains(string(raw), "retention_days: 90") {
+		t.Fatalf("补齐后的配置文件应包含默认日志配置：%s", string(raw))
+	}
+
+	// 负数保留天数应报错
+	logSection["retention_days"] = -1
+	logSection["dir"] = "logs"
+	doc["log"] = logSection
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化非法日志配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入非法日志配置失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "日志保留天数") {
+		t.Fatalf("负数日志保留天数应返回校验错误，实际：%v", err)
 	}
 }
 
