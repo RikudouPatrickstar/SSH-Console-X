@@ -659,6 +659,158 @@ func TestUserManagementAndLastAdmin(t *testing.T) {
 	}
 }
 
+func TestProjectAccessControl(t *testing.T) {
+	store, dir, first := initializedStore(t)
+	admin, err := store.Authenticate("admin", "admin1234")
+	if err != nil {
+		t.Fatalf("管理员登录失败：%v", err)
+	}
+	member1, err := store.AddUser("member1", "member1234", RoleMember)
+	if err != nil {
+		t.Fatalf("添加成员 1 失败：%v", err)
+	}
+	member2, err := store.AddUser("member2", "member1234", RoleMember)
+	if err != nil {
+		t.Fatalf("添加成员 2 失败：%v", err)
+	}
+	admin2, err := store.AddUser("admin2", "admin1234", RoleAdmin)
+	if err != nil {
+		t.Fatalf("添加管理员 2 失败：%v", err)
+	}
+
+	// 初始化生成的第一个项目默认不授权普通成员。
+	if len(first.AllowedUsers) != 0 {
+		t.Fatalf("初始项目不应包含允许访问用户：%+v", first.AllowedUsers)
+	}
+	if store.CanAccessProject(admin, first.ID) != true {
+		t.Fatal("管理员应始终可以访问项目")
+	}
+	if store.CanAccessProject(member1, first.ID) {
+		t.Fatal("未授权成员不应访问初始项目")
+	}
+
+	second, err := store.AddProjectWithAccess("第二项目", "带访问授权", []string{member1.ID, " " + member1.ID + " ", ""})
+	if err != nil {
+		t.Fatalf("新增带授权项目失败：%v", err)
+	}
+	if got := second.AllowedUsers; len(got) != 1 || got[0] != member1.ID {
+		t.Fatalf("授权用户应去重并去除空白，实际：%+v", got)
+	}
+	// 不存在或非普通成员的用户 ID 不能写入授权列表。
+	if _, err := store.AddProjectWithAccess("无效授权项目", "", []string{"不存在的用户"}); err == nil || !strings.Contains(err.Error(), "普通成员") {
+		t.Fatalf("不存在的授权用户应校验失败，实际：%v", err)
+	}
+	if _, err := store.AddProjectWithAccess("管理员授权项目", "", []string{admin2.ID}); err == nil || !strings.Contains(err.Error(), "普通成员") {
+		t.Fatalf("管理员不应被加入允许用户列表，实际：%v", err)
+	}
+	if got := len(store.ListProjects()); got != 2 {
+		t.Fatalf("校验失败的创建不应写入项目，实际项目数：%d", got)
+	}
+
+	if err := store.UpdateProjectWithAccess(first.ID, first.Name, first.Description, []string{member1.ID, member2.ID, member1.ID}); err != nil {
+		t.Fatalf("更新项目授权失败：%v", err)
+	}
+	updatedFirst, err := store.GetProject(first.ID)
+	if err != nil {
+		t.Fatalf("读取更新后的项目失败：%v", err)
+	}
+	if got := updatedFirst.AllowedUsers; len(got) != 2 || got[0] != member1.ID || got[1] != member2.ID {
+		t.Fatalf("项目授权更新结果不正确：%+v", got)
+	}
+
+	// 管理员始终访问全部项目；普通成员仅访问授权列表包含自己的项目。
+	for _, user := range []*User{admin, admin2} {
+		if !store.CanAccessProject(user, first.ID) || !store.CanAccessProject(user, second.ID) {
+			t.Fatalf("管理员 %s 应能访问全部项目", user.Username)
+		}
+		if got := store.ListProjectsForUser(user); len(got) != 2 {
+			t.Fatalf("管理员 %s 应看到全部 2 个项目，实际 %d 个", user.Username, len(got))
+		}
+	}
+	if !store.CanAccessProject(member1, first.ID) || !store.CanAccessProject(member1, second.ID) {
+		t.Fatal("成员 1 应能访问被授权的两个项目")
+	}
+	if !store.CanAccessProject(member2, first.ID) || store.CanAccessProject(member2, second.ID) {
+		t.Fatal("成员 2 应只能访问第一个项目")
+	}
+	if got := store.ListProjectsForUser(member1); len(got) != 2 {
+		t.Fatalf("成员 1 应看到 2 个项目，实际 %d 个", len(got))
+	}
+	if got := store.ListProjectsForUser(member2); len(got) != 1 || got[0].ID != first.ID {
+		t.Fatalf("成员 2 应只看到第一个项目，实际：%+v", got)
+	}
+	member3, err := store.AddUser("member3", "member1234", RoleMember)
+	if err != nil {
+		t.Fatalf("添加成员 3 失败：%v", err)
+	}
+	if store.CanAccessProject(member3, first.ID) || len(store.ListProjectsForUser(member3)) != 0 {
+		t.Fatal("未授权的新成员不应看到或访问任何项目")
+	}
+	if store.CanAccessProject(member1, "不存在的项目") {
+		t.Fatal("不存在的项目不应判定为可访问")
+	}
+	if store.CanAccessProject(nil, first.ID) {
+		t.Fatal("空用户不应判定为可访问")
+	}
+
+	// 授权信息应随项目持久化到 YAML。
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开配置失败：%v", err)
+	}
+	reopenedFirst, _ := reopened.GetProject(first.ID)
+	reopenedSecond, _ := reopened.GetProject(second.ID)
+	if len(reopenedFirst.AllowedUsers) != 2 || len(reopenedSecond.AllowedUsers) != 1 || reopenedSecond.AllowedUsers[0] != member1.ID {
+		t.Fatalf("项目授权未正确持久化：first=%+v second=%+v", reopenedFirst.AllowedUsers, reopenedSecond.AllowedUsers)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("读取配置文件失败：%v", err)
+	}
+	if !strings.Contains(string(raw), "allowed_users:") {
+		t.Fatalf("配置文件应包含 allowed_users 字段：%s", string(raw))
+	}
+
+	// 更新名称与描述但未传授权时，兼容方法应保留原授权。
+	if err := store.UpdateProject(second.ID, "第二项目（新）", "新描述"); err != nil {
+		t.Fatalf("兼容更新项目失败：%v", err)
+	}
+	kept, _ := store.GetProject(second.ID)
+	if len(kept.AllowedUsers) != 1 || kept.AllowedUsers[0] != member1.ID {
+		t.Fatalf("UpdateProject 应保留原访问授权，实际：%+v", kept.AllowedUsers)
+	}
+
+	// 成员升级为管理员后应清理其在项目中的授权，降级后不会意外恢复旧权限。
+	if err := store.SetUserRole(member1.ID, RoleAdmin); err != nil {
+		t.Fatalf("升级成员 1 为管理员失败：%v", err)
+	}
+	afterPromote, _ := store.GetProject(second.ID)
+	if len(afterPromote.AllowedUsers) != 0 {
+		t.Fatalf("升级为管理员后应清理项目授权记录，实际：%+v", afterPromote.AllowedUsers)
+	}
+	if err := store.SetUserRole(member1.ID, RoleMember); err != nil {
+		t.Fatalf("降级成员 1 为成员失败：%v", err)
+	}
+	if store.CanAccessProject(member1, second.ID) {
+		t.Fatal("降级后的成员不应意外恢复升级前的项目授权")
+	}
+
+	// 删除用户时应同步清理各项目中的授权记录。
+	if err := store.UpdateProjectWithAccess(second.ID, kept.Name, kept.Description, []string{member1.ID, member2.ID}); err != nil {
+		t.Fatalf("重新授权失败：%v", err)
+	}
+	if err := store.DeleteUser(member1.ID); err != nil {
+		t.Fatalf("删除成员 1 失败：%v", err)
+	}
+	afterDelete, _ := store.GetProject(second.ID)
+	if len(afterDelete.AllowedUsers) != 1 || afterDelete.AllowedUsers[0] != member2.ID {
+		t.Fatalf("删除用户后应清理其项目授权，实际：%+v", afterDelete.AllowedUsers)
+	}
+	if got := store.ListProjectsForUser(member1); len(got) != 0 {
+		t.Fatalf("已删除用户不应再看到任何项目，实际：%+v", got)
+	}
+}
+
 func TestConcurrentUpdates(t *testing.T) {
 	store, _, project := initializedStore(t)
 	var wg sync.WaitGroup

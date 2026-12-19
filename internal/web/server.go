@@ -63,6 +63,7 @@ type pageData struct {
 	Error           string
 	Code            int
 	Form            map[string]string
+	AllowedUsers    map[string]bool
 	Servers         []*config.Server
 	Server          *config.Server
 	Users           []*config.User

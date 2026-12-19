@@ -617,6 +617,284 @@ func TestCacheHeadersAndVersionedAssets(t *testing.T) {
 	}
 }
 
+func TestProjectAccessControlWeb(t *testing.T) {
+	store, _, projectA, serverA := newTestStore(t, true)
+	projectB, err := store.AddProject("未授权项目", "普通成员不应看到该项目")
+	if err != nil {
+		t.Fatalf("创建项目 B 失败：%v", err)
+	}
+	serverB, err := store.CreateServer(projectB.ID, config.ServerInput{
+		Name:     "B 节点",
+		Host:     "127.0.0.1",
+		Port:     22,
+		Username: "root",
+		AuthType: config.AuthPassword,
+		Password: "password-b",
+	})
+	if err != nil {
+		t.Fatalf("创建项目 B 的服务器失败：%v", err)
+	}
+	member, err := store.AddUser("member", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("添加成员失败：%v", err)
+	}
+	otherMember, err := store.AddUser("other", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("添加另一名成员失败：%v", err)
+	}
+	if err := store.UpdateProjectWithAccess(projectA.ID, projectA.Name, projectA.Description, []string{member.ID}); err != nil {
+		t.Fatalf("为成员授予项目 A 访问权限失败：%v", err)
+	}
+
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	adminSess, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	memberSess, err := webServer.sessions.Create(member.ID)
+	if err != nil {
+		t.Fatalf("创建成员会话失败：%v", err)
+	}
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	do := func(sessionID, method, requestPath string, form url.Values) (*http.Response, []byte) {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, reqErr := http.NewRequest(method, httpServer.URL+requestPath, body)
+		if reqErr != nil {
+			t.Fatalf("创建请求 %s %s 失败：%v", method, requestPath, reqErr)
+		}
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		if sessionID != "" {
+			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionID})
+		}
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			t.Fatalf("发送请求 %s %s 失败：%v", method, requestPath, reqErr)
+		}
+		defer resp.Body.Close()
+		data, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			t.Fatalf("读取响应 %s %s 失败：%v", method, requestPath, readErr)
+		}
+		return resp, data
+	}
+
+	// 项目列表按权限过滤：管理员看到全部项目，普通成员只看到被授权的项目。
+	resp, body := do(adminSess.ID, http.MethodGet, "/projects", nil)
+	if resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte(projectA.Name)) || !bytes.Contains(body, []byte(projectB.Name)) {
+		t.Fatalf("管理员项目列表应展示全部项目：状态 %d", resp.StatusCode)
+	}
+	resp, body = do(memberSess.ID, http.MethodGet, "/projects", nil)
+	if resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte(projectA.Name)) || bytes.Contains(body, []byte(projectB.Name)) {
+		t.Fatalf("普通成员项目列表应只展示已授权项目：状态 %d，内容：%s", resp.StatusCode, string(body))
+	}
+
+	// 管理员可在项目表单中看到普通成员选项并配置授权。
+	resp, body = do(adminSess.ID, http.MethodGet, "/projects/"+projectA.ID+"/edit", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("管理员访问项目编辑页失败：%d", resp.StatusCode)
+	}
+	if !strings.Contains(string(body), `name="allowed_users" value="`+member.ID+`" checked`) {
+		t.Fatalf("项目编辑页应回填已授权成员：%s", string(body))
+	}
+	if !strings.Contains(string(body), `name="allowed_users" value="`+otherMember.ID+`"`) {
+		t.Fatalf("项目编辑页应展示未授权的普通成员：%s", string(body))
+	}
+
+	// 普通成员可以访问已授权项目及其服务器配置页面。
+	for _, check := range []struct {
+		path string
+		want string
+	}{
+		{"/projects/" + projectA.ID, serverA.Name},
+		{"/projects/" + projectA.ID + "/servers/new", "新增服务器"},
+		{"/projects/" + projectA.ID + "/servers/" + serverA.ID + "/edit", "编辑服务器"},
+		{"/projects/" + projectA.ID + "/servers/" + serverA.ID + "/terminal", "xterm.js"},
+	} {
+		resp, body = do(memberSess.ID, http.MethodGet, check.path, nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), check.want) {
+			t.Fatalf("普通成员访问已授权页面 %s 应成功：状态 %d", check.path, resp.StatusCode)
+		}
+	}
+
+	// 普通成员访问未授权项目的页面与服务器操作均应被拒绝。
+	for _, check := range []struct {
+		method string
+		path   string
+		form   url.Values
+	}{
+		{http.MethodGet, "/projects/" + projectB.ID, nil},
+		{http.MethodGet, "/projects/" + projectB.ID + "/servers/new", nil},
+		{http.MethodGet, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/edit", nil},
+		{http.MethodGet, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/terminal", nil},
+		{http.MethodGet, "/projects/" + projectB.ID + "/edit", nil},
+		{http.MethodPost, "/projects/" + projectB.ID + "/servers", url.Values{
+			"_csrf": {memberSess.CSRF}, "name": {"越权新增"}, "host": {"127.0.0.1"}, "port": {"22"},
+			"username": {"root"}, "auth_type": {"password"}, "password": {"password"},
+		}},
+		{http.MethodPost, "/projects/" + projectB.ID + "/servers/" + serverB.ID, url.Values{
+			"_csrf": {memberSess.CSRF}, "name": {"越权修改"}, "host": {"127.0.0.1"}, "port": {"22"},
+			"username": {"root"}, "auth_type": {"password"},
+		}},
+		{http.MethodPost, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/delete", url.Values{"_csrf": {memberSess.CSRF}}},
+		{http.MethodPost, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/reset-hostkey", url.Values{"_csrf": {memberSess.CSRF}}},
+	} {
+		resp, body = do(memberSess.ID, check.method, check.path, check.form)
+		if resp.StatusCode != http.StatusForbidden || !bytes.Contains(body, []byte("无权")) {
+			t.Fatalf("普通成员越权请求 %s %s 应返回 403 中文提示，实际：%d %s", check.method, check.path, resp.StatusCode, string(body))
+		}
+	}
+	serversB, err := store.ListServers(projectB.ID)
+	if err != nil || len(serversB) != 1 || serversB[0].ID != serverB.ID || serversB[0].Name != serverB.Name {
+		t.Fatalf("越权操作不应修改未授权项目的服务器：%+v，错误：%v", serversB, err)
+	}
+
+	// 未授权项目的终端 WebSocket 应直接拒绝。
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
+		"/ws/terminal?project=" + url.QueryEscape(projectB.ID) +
+		"&server=" + url.QueryEscape(serverB.ID)
+	header := http.Header{}
+	header.Set("Cookie", sessionCookieName+"="+memberSess.ID)
+	deniedConn, deniedResp, deniedErr := websocket.DefaultDialer.Dial(wsURL, header)
+	if deniedErr == nil {
+		_ = deniedConn.Close()
+		t.Fatal("普通成员不应能连接未授权项目的终端")
+	}
+	if deniedResp == nil || deniedResp.StatusCode != http.StatusForbidden {
+		code := 0
+		if deniedResp != nil {
+			code = deniedResp.StatusCode
+		}
+		t.Fatalf("未授权终端连接应返回 403，实际：%d，错误：%v", code, deniedErr)
+	}
+
+	// 已授权成员可以连接终端；撤销授权后，已有终端与文件接口都应立即失效。
+	_, pageBody := do(memberSess.ID, http.MethodGet, "/projects/"+projectA.ID+"/servers/"+serverA.ID+"/terminal", nil)
+	tokenMatch := regexp.MustCompile(`data-terminal-session="([^"]+)"`).FindSubmatch(pageBody)
+	if len(tokenMatch) < 2 {
+		t.Fatalf("终端页面缺少会话令牌：%s", string(pageBody))
+	}
+	terminalToken := string(tokenMatch[1])
+	wsURL = "ws" + strings.TrimPrefix(httpServer.URL, "http") +
+		"/ws/terminal?project=" + url.QueryEscape(projectA.ID) +
+		"&server=" + url.QueryEscape(serverA.ID) +
+		"&session=" + url.QueryEscape(terminalToken)
+	wsConn, wsResp, wsErr := websocket.DefaultDialer.Dial(wsURL, header)
+	if wsErr != nil {
+		status := 0
+		if wsResp != nil {
+			status = wsResp.StatusCode
+		}
+		t.Fatalf("已授权成员连接终端失败（HTTP %d）：%v", status, wsErr)
+	}
+	defer wsConn.Close()
+	readWSUntilText(t, wsConn, "connected", 5*time.Second)
+
+	// 管理员通过项目编辑页面取消该成员授权。
+	resp, body = do(adminSess.ID, http.MethodPost, "/projects/"+projectA.ID, url.Values{
+		"_csrf":       {adminSess.CSRF},
+		"name":        {projectA.Name},
+		"description": {projectA.Description},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("管理员取消项目授权失败：%d %s", resp.StatusCode, string(body))
+	}
+
+	// 撤销后项目列表隐藏该项目，页面拒绝访问。
+	resp, body = do(memberSess.ID, http.MethodGet, "/projects", nil)
+	if resp.StatusCode != http.StatusOK || bytes.Contains(body, []byte(projectA.Name)) || bytes.Contains(body, []byte(projectB.Name)) {
+		t.Fatalf("撤销授权后项目列表不应再展示该项目：状态 %d，内容：%s", resp.StatusCode, string(body))
+	}
+	resp, body = do(memberSess.ID, http.MethodGet, "/projects/"+projectA.ID, nil)
+	if resp.StatusCode != http.StatusForbidden || !bytes.Contains(body, []byte("无权访问项目")) {
+		t.Fatalf("撤销授权后访问项目应返回 403：%d", resp.StatusCode)
+	}
+
+	// 已有终端的文件接口立即被拒绝。
+	fileURL := "/api/projects/" + projectA.ID + "/servers/" + serverA.ID + "/files/cwd?session=" + url.QueryEscape(terminalToken)
+	resp, body = do(memberSess.ID, http.MethodGet, fileURL, nil)
+	if resp.StatusCode != http.StatusForbidden || !bytes.Contains(body, []byte(`"forbidden"`)) || !bytes.Contains(body, []byte("没有权限访问该项目")) {
+		t.Fatalf("撤销授权后文件接口应返回 403：%d %s", resp.StatusCode, string(body))
+	}
+
+	// 已有终端继续发送输入会被拒绝并断开。
+	if err := wsConn.WriteJSON(map[string]any{"type": "input", "data": "echo after-revoke\r"}); err != nil {
+		t.Fatalf("向已有终端发送输入失败：%v", err)
+	}
+	_ = wsConn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	revokedNotice := false
+	for {
+		messageType, data, readErr := wsConn.ReadMessage()
+		if readErr != nil {
+			break
+		}
+		if messageType == websocket.TextMessage && strings.Contains(string(data), "项目访问权限已被撤销") {
+			revokedNotice = true
+			break
+		}
+	}
+	if !revokedNotice {
+		t.Fatal("撤销授权后已有终端应收到权限撤销提示并断开")
+	}
+
+	// 管理员仍可访问所有项目（包括刚取消授权的项目）。
+	resp, body = do(adminSess.ID, http.MethodGet, "/projects/"+projectA.ID, nil)
+	if resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte(serverA.Name)) {
+		t.Fatalf("管理员应始终可以访问项目：%d", resp.StatusCode)
+	}
+
+	// 管理员可以通过项目创建表单一次授权多名普通成员。
+	resp, body = do(adminSess.ID, http.MethodPost, "/projects", url.Values{
+		"_csrf":         {adminSess.CSRF},
+		"name":          {"管理员授权项目"},
+		"description":   {"通过表单授权"},
+		"allowed_users": {member.ID, otherMember.ID, member.ID},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("管理员创建带授权项目失败：%d %s", resp.StatusCode, string(body))
+	}
+	var createdProject *config.Project
+	for _, project := range store.ListProjects() {
+		if project.Name == "管理员授权项目" {
+			createdProject = project
+			break
+		}
+	}
+	if createdProject == nil {
+		t.Fatal("创建的项目未持久化")
+	}
+	if got := createdProject.AllowedUsers; len(got) != 2 || got[0] != member.ID || got[1] != otherMember.ID {
+		t.Fatalf("通过表单配置的项目授权不正确：%+v", got)
+	}
+
+	// 提交无效成员 ID 时应返回中文校验错误。
+	resp, body = do(adminSess.ID, http.MethodPost, "/projects", url.Values{
+		"_csrf":         {adminSess.CSRF},
+		"name":          {"无效授权项目"},
+		"description":   {""},
+		"allowed_users": {"not-a-user"},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !bytes.Contains(body, []byte("允许访问的用户不存在或不是普通成员")) {
+		t.Fatalf("无效授权用户应返回 422 中文提示：%d %s", resp.StatusCode, string(body))
+	}
+}
+
 func TestSetupLoginAndServerCRUD(t *testing.T) {
 	store, err := config.Open(t.TempDir())
 	if err != nil {
@@ -927,7 +1205,26 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("访问用户管理页失败：状态 %d", resp.StatusCode)
 	}
 
-	// 普通成员可以浏览项目并维护服务器，但不能管理项目或成员
+	// 管理员在项目编辑页面为该成员授予项目访问权限。
+	resp, body = get("/projects/" + projectID + "/edit")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="allowed_users" value="`+member.ID+`"`) {
+		t.Fatalf("项目编辑页面应显示成员访问授权选项：状态 %d", resp.StatusCode)
+	}
+	resp = post("/projects/"+projectID, url.Values{
+		"_csrf":         {csrf},
+		"name":          {"生产项目（新）"},
+		"description":   {"更新描述"},
+		"allowed_users": {member.ID},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("保存项目访问授权应成功，实际：%d", resp.StatusCode)
+	}
+	resp, body = get("/projects/" + projectID + "/edit")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="allowed_users" value="`+member.ID+`" checked`) {
+		t.Fatalf("已授权成员应在项目编辑页面回填勾选：状态 %d", resp.StatusCode)
+	}
+
+	// 普通成员可以浏览被授权的项目并维护服务器，但不能管理项目或成员
 	memberJar, _ := cookiejar.New(nil)
 	memberClient := &http.Client{
 		Jar: memberJar,

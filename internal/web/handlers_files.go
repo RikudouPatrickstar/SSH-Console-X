@@ -98,6 +98,11 @@ func (s *Server) authenticateFileRequest(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusUnauthorized, "未登录或会话已过期，请刷新页面重新登录。", "unauthorized")
 		return nil, nil, nil, false
 	}
+	// 每次文件接口请求都实时校验项目访问权限，管理员撤销授权后已有终端也无法继续操作文件。
+	if !s.store.CanAccessProject(user, r.PathValue("id")) {
+		writeJSONError(w, http.StatusForbidden, "您没有权限访问该项目，请联系管理员授权。", "forbidden")
+		return nil, nil, nil, false
+	}
 	token := strings.TrimSpace(r.URL.Query().Get("session"))
 	if token == "" {
 		writeJSONError(w, http.StatusBadRequest, "缺少终端会话标识，请刷新终端页面后重试。", "missing_session")

@@ -109,11 +109,13 @@ type Config struct {
 
 // Project 表示一个项目，项目下包含若干服务器连接配置。
 type Project struct {
-	ID          string    `yaml:"id"`
-	Name        string    `yaml:"name"`
-	Description string    `yaml:"description"`
-	CreatedAt   time.Time `yaml:"created_at"`
-	Servers     []*Server `yaml:"servers"`
+	ID          string `yaml:"id"`
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	// AllowedUsers 保存允许访问该项目的普通成员用户 ID；管理员始终可以访问全部项目。
+	AllowedUsers []string  `yaml:"allowed_users,omitempty"`
+	CreatedAt    time.Time `yaml:"created_at"`
+	Servers      []*Server `yaml:"servers"`
 }
 
 // User 表示项目内的登录用户。

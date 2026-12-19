@@ -42,7 +42,7 @@
     <p class="hint">不能修改自己的角色，请让其他管理员操作。</p>
     <div class="readonly-box">当前角色：<strong>{{.Target.Role.Label}}</strong></div>
     {{else}}
-    <p class="hint">管理员可以管理项目、成员与服务器配置；成员可以维护并使用项目中的服务器配置。</p>
+    <p class="hint">管理员可以管理项目、成员与服务器配置，并始终可以访问全部项目；普通成员只能查看和操作被授权项目及其下的服务器，授权可在项目编辑页面配置。</p>
     <form method="post" action="/users/{{.Target.ID}}/role" class="form-stack">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">

@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>项目管理</h1>
-    <p class="page-subtitle">按项目归类管理 SSH 服务器连接。管理员可以创建、编辑和删除项目，所有成员都可以进入项目维护服务器。</p>
+    <p class="page-subtitle">按项目归类管理 SSH 服务器连接。管理员可以创建、编辑和删除项目，并为每个项目配置允许访问的成员；普通成员只能看到并进入被授权的项目。</p>
   </div>
   {{if .User.IsAdmin}}
   <div class="page-actions">
@@ -59,7 +59,7 @@
   <p>创建第一个项目，即可在项目中添加并管理服务器连接。</p>
   <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
   {{else}}
-  <p>当前没有可用的项目，请联系管理员创建。</p>
+  <p>当前没有可访问的项目，请联系管理员创建项目或为您的账号授权。</p>
   {{end}}
 </div>
 {{end}}

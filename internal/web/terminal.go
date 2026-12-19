@@ -42,9 +42,8 @@ type wsClientMessage struct {
 
 // handleTerminalPage 展示 SSH 终端页面。
 func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, err := s.store.GetProject(r.PathValue("id"))
-	if err != nil {
-		s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
 		return
 	}
 	server, err := s.store.GetServer(project.ID, r.PathValue("serverID"))
@@ -74,6 +73,14 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	projectID := r.URL.Query().Get("project")
+	if _, err := s.store.GetProject(projectID); err != nil {
+		http.Error(w, "项目或服务器配置不存在或已被删除。", http.StatusNotFound)
+		return
+	}
+	if !s.store.CanAccessProject(user, projectID) {
+		http.Error(w, "您没有权限访问该项目，请联系管理员授权。", http.StatusForbidden)
+		return
+	}
 	server, err := s.store.GetServer(projectID, r.URL.Query().Get("server"))
 	if err != nil {
 		http.Error(w, "项目或服务器配置不存在或已被删除。", http.StatusNotFound)
@@ -280,6 +287,11 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			case <-done:
 				return
 			case <-ticker.C:
+				if !s.store.CanAccessProjectByUserID(userID, projectID) {
+					writer.sendError("项目访问权限已被撤销，终端连接已断开。")
+					_ = conn.Close()
+					return
+				}
 				if _, _, keepaliveErr := client.SendRequest("keepalive@openssh.com", true, nil); keepaliveErr != nil {
 					return
 				}
@@ -315,6 +327,12 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			messageType, data, readErr := conn.ReadMessage()
 			if readErr != nil {
 				inputDone <- readErr
+				return
+			}
+			// 每次收到浏览器操作时实时检查项目访问权限，管理员撤销授权后立即断开已有终端。
+			if !s.store.CanAccessProjectByUserID(userID, projectID) {
+				writer.sendError("项目访问权限已被撤销，终端连接已断开。")
+				inputDone <- errors.New("项目访问权限已被撤销")
 				return
 			}
 			switch messageType {

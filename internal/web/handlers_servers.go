@@ -12,11 +12,16 @@ import (
 	"ssh-console-x/internal/config"
 )
 
-// loadProject 根据路径参数加载当前项目；不存在时渲染中文 404 页面。
-func (s *Server) loadProject(w http.ResponseWriter, r *http.Request) (*config.Project, bool) {
+// loadProject 根据路径参数加载当前项目并校验访问权限。
+// 项目不存在时渲染中文 404 页面；当前用户无权限时渲染中文 403 页面。
+func (s *Server) loadProject(w http.ResponseWriter, r *http.Request, user *config.User) (*config.Project, bool) {
 	project, err := s.store.GetProject(r.PathValue("id"))
 	if err != nil {
 		s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
+		return nil, false
+	}
+	if !s.store.CanAccessProject(user, project.ID) {
+		s.renderError(w, r, http.StatusForbidden, "无权访问项目", "您没有权限访问该项目，请联系管理员授权。")
 		return nil, false
 	}
 	return project, true
@@ -24,7 +29,7 @@ func (s *Server) loadProject(w http.ResponseWriter, r *http.Request) (*config.Pr
 
 // handleDashboard 展示当前项目下的服务器列表。
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, ok := s.loadProject(w, r)
+	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
@@ -43,7 +48,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *a
 
 // handleServerNew 展示新增服务器表单。
 func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, ok := s.loadProject(w, r)
+	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
@@ -60,7 +65,7 @@ func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *a
 
 // handleServerCreate 保存新增的服务器配置。
 func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, ok := s.loadProject(w, r)
+	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
@@ -79,7 +84,7 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess
 
 // handleServerEdit 展示编辑服务器表单。
 func (s *Server) handleServerEdit(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, ok := s.loadProject(w, r)
+	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
@@ -93,7 +98,7 @@ func (s *Server) handleServerEdit(w http.ResponseWriter, r *http.Request, sess *
 
 // handleServerUpdate 保存服务器配置修改。
 func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, ok := s.loadProject(w, r)
+	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
@@ -131,7 +136,7 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess
 
 // handleServerDelete 删除服务器配置。
 func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, ok := s.loadProject(w, r)
+	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
@@ -151,7 +156,7 @@ func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess
 
 // handleServerResetHostKey 清除已信任的主机密钥指纹。
 func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project, ok := s.loadProject(w, r)
+	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}

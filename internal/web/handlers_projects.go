@@ -11,30 +11,30 @@ import (
 	"ssh-console-x/internal/config"
 )
 
-// handleProjectsPage 展示全部项目列表，同时也是登录后的首页。
+// handleProjectsPage 展示当前用户有权访问的项目列表，同时也是登录后的首页。
 func (s *Server) handleProjectsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	data := s.newPageData(r, sess, user)
 	data.Title = "项目管理"
 	data.Active = "projects"
-	data.Projects = s.store.ListProjects()
+	data.Projects = s.store.ListProjectsForUser(user)
 	s.renderPage(w, "projects", "layout", data, http.StatusOK)
 }
 
 // handleProjectNew 展示新增项目表单，仅管理员可用。
 func (s *Server) handleProjectNew(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	form := map[string]string{"name": "", "description": ""}
-	s.renderProjectForm(w, r, sess, user, nil, false, form, "", http.StatusOK)
+	s.renderProjectForm(w, r, sess, user, nil, false, form, nil, "", http.StatusOK)
 }
 
 // handleProjectCreate 保存新增项目，仅管理员可用。
 func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	form := projectFormFromRequest(r)
-	created, err := s.store.AddProject(form["name"], form["description"])
+	form, allowedUsers := projectFormFromRequest(r)
+	created, err := s.store.AddProjectWithAccess(form["name"], form["description"], allowedUsers)
 	if err != nil {
-		s.renderProjectForm(w, r, sess, user, nil, false, form, friendlyProjectError(err), http.StatusUnprocessableEntity)
+		s.renderProjectForm(w, r, sess, user, nil, false, form, allowedUsers, friendlyProjectError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	log.Printf("管理员 %s 创建了项目：%s", user.Username, created.Name)
+	log.Printf("管理员 %s 创建了项目：%s（授权 %d 名成员）", user.Username, created.Name, len(created.AllowedUsers))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(created.ID)+"?msg="+url.QueryEscape("项目已创建"), http.StatusSeeOther)
 }
 
@@ -49,7 +49,7 @@ func (s *Server) handleProjectEdit(w http.ResponseWriter, r *http.Request, sess 
 		"name":        project.Name,
 		"description": project.Description,
 	}
-	s.renderProjectForm(w, r, sess, user, project, true, form, "", http.StatusOK)
+	s.renderProjectForm(w, r, sess, user, project, true, form, project.AllowedUsers, "", http.StatusOK)
 }
 
 // handleProjectUpdate 保存项目信息修改，仅管理员可用。
@@ -60,12 +60,12 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request, ses
 		s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
 		return
 	}
-	form := projectFormFromRequest(r)
-	if err := s.store.UpdateProject(projectID, form["name"], form["description"]); err != nil {
-		s.renderProjectForm(w, r, sess, user, project, true, form, friendlyProjectError(err), http.StatusUnprocessableEntity)
+	form, allowedUsers := projectFormFromRequest(r)
+	if err := s.store.UpdateProjectWithAccess(projectID, form["name"], form["description"], allowedUsers); err != nil {
+		s.renderProjectForm(w, r, sess, user, project, true, form, allowedUsers, friendlyProjectError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	log.Printf("管理员 %s 修改了项目信息：%s", user.Username, form["name"])
+	log.Printf("管理员 %s 修改了项目信息：%s（授权 %d 名成员）", user.Username, form["name"], len(allowedUsers))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(projectID)+"?msg="+url.QueryEscape("项目信息已保存"), http.StatusSeeOther)
 }
 
@@ -91,7 +91,7 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request, ses
 }
 
 // renderProjectForm 渲染项目新增或编辑表单。
-func (s *Server) renderProjectForm(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, isEdit bool, form map[string]string, errorMessage string, status int) {
+func (s *Server) renderProjectForm(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, isEdit bool, form map[string]string, allowedUserIDs []string, errorMessage string, status int) {
 	data := s.newPageData(r, sess, user)
 	data.Title = "新增项目"
 	if isEdit {
@@ -101,16 +101,47 @@ func (s *Server) renderProjectForm(w http.ResponseWriter, r *http.Request, sess 
 	data.Project = project
 	data.IsEdit = isEdit
 	data.Form = form
+	data.Users = s.memberUsers()
+	data.AllowedUsers = make(map[string]bool, len(allowedUserIDs))
+	for _, id := range allowedUserIDs {
+		data.AllowedUsers[id] = true
+	}
 	data.Error = errorMessage
 	s.renderPage(w, "project_form", "layout", data, status)
 }
 
-// projectFormFromRequest 读取项目表单字段。
-func projectFormFromRequest(r *http.Request) map[string]string {
-	return map[string]string{
+// memberUsers 返回全部普通成员，用于项目访问授权选择。
+func (s *Server) memberUsers() []*config.User {
+	users := s.store.ListUsers()
+	members := make([]*config.User, 0, len(users))
+	for _, user := range users {
+		if user.Role == config.RoleMember {
+			members = append(members, user)
+		}
+	}
+	return members
+}
+
+// projectFormFromRequest 读取项目表单字段，包括多选的允许访问用户 ID。
+func projectFormFromRequest(r *http.Request) (map[string]string, []string) {
+	form := map[string]string{
 		"name":        strings.TrimSpace(r.PostFormValue("name")),
 		"description": strings.TrimSpace(r.PostFormValue("description")),
 	}
+	allowed := make([]string, 0, len(r.PostForm["allowed_users"]))
+	seen := make(map[string]struct{}, len(r.PostForm["allowed_users"]))
+	for _, raw := range r.PostForm["allowed_users"] {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		allowed = append(allowed, id)
+	}
+	return form, allowed
 }
 
 // friendlyProjectError 将项目相关错误转换为适合展示的中文提示。

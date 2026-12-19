@@ -212,18 +212,75 @@ func (s *Store) Initialized() bool {
 
 // ===== 项目管理 =====
 
-// ListProjects 返回按创建时间排序的项目列表（含服务器配置副本）。
+// ListProjects 返回按创建时间排序的全部项目列表（含服务器配置副本）。
 func (s *Store) ListProjects() []*Project {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	projects, err := cloneProjects(s.cfg.Projects)
+	return listProjectsLocked(s.cfg.Projects)
+}
+
+// ListProjectsForUser 返回当前用户可以访问的项目列表。
+// 管理员可以访问全部项目；普通成员只能访问允许用户列表包含自己的项目。
+func (s *Store) ListProjectsForUser(user *User) []*Project {
+	if user == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	current := findUser(s.cfg, user.ID)
+	if current == nil {
+		return nil
+	}
+	if current.Role == RoleAdmin {
+		return listProjectsLocked(s.cfg.Projects)
+	}
+	projects := make([]*Project, 0, len(s.cfg.Projects))
+	for _, project := range s.cfg.Projects {
+		if containsString(project.AllowedUsers, current.ID) {
+			projects = append(projects, project)
+		}
+	}
+	return listProjectsLocked(projects)
+}
+
+// CanAccessProject 判断用户是否可以访问指定项目。
+// 管理员始终可以访问全部项目；普通成员需要被列入项目的允许用户列表。
+func (s *Store) CanAccessProject(user *User, projectID string) bool {
+	if user == nil {
+		return false
+	}
+	return s.CanAccessProjectByUserID(user.ID, projectID)
+}
+
+// CanAccessProjectByUserID 按用户 ID 实时判断项目访问权限，
+// 可用于校验已经建立的终端会话是否仍然有访问权限。
+func (s *Store) CanAccessProjectByUserID(userID, projectID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	current := findUser(s.cfg, userID)
+	if current == nil {
+		return false
+	}
+	project := findProject(s.cfg, projectID)
+	if project == nil {
+		return false
+	}
+	if current.Role == RoleAdmin {
+		return true
+	}
+	return containsString(project.AllowedUsers, current.ID)
+}
+
+// listProjectsLocked 复制并排序项目列表，调用方需要持有读锁。
+func listProjectsLocked(projects []*Project) []*Project {
+	copied, err := cloneProjects(projects)
 	if err != nil {
 		return nil
 	}
-	sort.Slice(projects, func(i, j int) bool {
-		return projects[i].CreatedAt.Before(projects[j].CreatedAt)
+	sort.Slice(copied, func(i, j int) bool {
+		return copied[i].CreatedAt.Before(copied[j].CreatedAt)
 	})
-	return projects
+	return copied
 }
 
 // GetProject 按 ID 查找项目配置。
@@ -285,8 +342,13 @@ func (s *Store) Initialize(name, description, adminUsername, adminPassword strin
 	})
 }
 
-// AddProject 新增一个项目。
+// AddProject 新增一个项目，默认不授权任何普通成员访问。
 func (s *Store) AddProject(name, description string) (*Project, error) {
+	return s.AddProjectWithAccess(name, description, nil)
+}
+
+// AddProjectWithAccess 新增项目并设置允许访问的普通成员用户 ID。
+func (s *Store) AddProjectWithAccess(name, description string, allowedUserIDs []string) (*Project, error) {
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
 	if err := validateProjectName(name); err != nil {
@@ -303,12 +365,17 @@ func (s *Store) AddProject(name, description string) (*Project, error) {
 				return ErrProjectNameExists
 			}
 		}
+		allowedUsers, err := normalizeAllowedUserIDs(c, allowedUserIDs)
+		if err != nil {
+			return err
+		}
 		created = &Project{
-			ID:          newID(),
-			Name:        name,
-			Description: description,
-			CreatedAt:   time.Now().UTC(),
-			Servers:     []*Server{},
+			ID:           newID(),
+			Name:         name,
+			Description:  description,
+			AllowedUsers: allowedUsers,
+			CreatedAt:    time.Now().UTC(),
+			Servers:      []*Server{},
 		}
 		c.Projects = append(c.Projects, created)
 		return nil
@@ -317,12 +384,22 @@ func (s *Store) AddProject(name, description string) (*Project, error) {
 		return nil, err
 	}
 	result := *created
+	result.AllowedUsers = append([]string{}, created.AllowedUsers...)
 	result.Servers = append([]*Server{}, created.Servers...)
 	return &result, nil
 }
 
-// UpdateProject 修改指定项目的名称与描述。
+// UpdateProject 修改指定项目的名称与描述，并保持原有访问授权不变。
 func (s *Store) UpdateProject(projectID, name, description string) error {
+	project, err := s.GetProject(projectID)
+	if err != nil {
+		return err
+	}
+	return s.UpdateProjectWithAccess(projectID, name, description, project.AllowedUsers)
+}
+
+// UpdateProjectWithAccess 修改项目名称、描述与允许访问的普通成员用户 ID。
+func (s *Store) UpdateProjectWithAccess(projectID, name, description string, allowedUserIDs []string) error {
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
 	if err := validateProjectName(name); err != nil {
@@ -341,8 +418,13 @@ func (s *Store) UpdateProject(projectID, name, description string) error {
 				return ErrProjectNameExists
 			}
 		}
+		allowedUsers, err := normalizeAllowedUserIDs(c, allowedUserIDs)
+		if err != nil {
+			return err
+		}
 		target.Name = name
 		target.Description = description
+		target.AllowedUsers = allowedUsers
 		return nil
 	})
 }
@@ -490,6 +572,8 @@ func (s *Store) ResetPassword(userID, password string) error {
 }
 
 // SetUserRole 修改用户角色，并保证至少保留一名管理员。
+// 用户升级为管理员时会从各项目的允许用户列表中移除，因为管理员始终可以访问全部项目；
+// 之后如果再降级为普通成员，需要由管理员重新授权项目访问权限。
 func (s *Store) SetUserRole(userID string, role Role) error {
 	if !role.Valid() {
 		return errors.New("用户角色不合法")
@@ -503,6 +587,9 @@ func (s *Store) SetUserRole(userID string, role Role) error {
 				return ErrLastAdmin
 			}
 			user.Role = role
+			if role == RoleAdmin {
+				removeUserFromProjectAccess(c, userID)
+			}
 			return nil
 		}
 		return ErrUserNotFound
@@ -510,6 +597,7 @@ func (s *Store) SetUserRole(userID string, role Role) error {
 }
 
 // DeleteUser 删除用户，并保证至少保留一名管理员。
+// 删除用户时会同步清理各项目允许用户列表中的该用户 ID。
 func (s *Store) DeleteUser(userID string) error {
 	return s.update(func(c *Config) error {
 		index := -1
@@ -526,6 +614,7 @@ func (s *Store) DeleteUser(userID string) error {
 			return ErrLastAdmin
 		}
 		c.Users = append(c.Users[:index], c.Users[index+1:]...)
+		removeUserFromProjectAccess(c, userID)
 		return nil
 	})
 }
@@ -891,6 +980,71 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 		return input, errors.New("备注不能超过 500 个字符")
 	}
 	return input, nil
+}
+
+// normalizeAllowedUserIDs 校验并整理项目允许访问的普通成员用户 ID：
+// 去除首尾空白与重复项，并拒绝不存在或非普通成员的用户。
+func normalizeAllowedUserIDs(c *Config, ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	normalized := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		user := findUser(c, id)
+		if user == nil || user.Role != RoleMember {
+			return nil, errors.New("允许访问的用户不存在或不是普通成员")
+		}
+		seen[id] = struct{}{}
+		normalized = append(normalized, id)
+	}
+	if len(normalized) == 0 {
+		return nil, nil
+	}
+	return normalized, nil
+}
+
+// containsString 判断字符串切片是否包含指定值。
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+// removeUserFromProjectAccess 从全部项目的允许用户列表中移除指定用户 ID。
+func removeUserFromProjectAccess(c *Config, userID string) {
+	for _, project := range c.Projects {
+		if !containsString(project.AllowedUsers, userID) {
+			continue
+		}
+		remaining := project.AllowedUsers[:0]
+		for _, id := range project.AllowedUsers {
+			if id != userID {
+				remaining = append(remaining, id)
+			}
+		}
+		project.AllowedUsers = remaining
+	}
+}
+
+// findUser 按 ID 查找用户，调用方需要持有读写锁。
+func findUser(c *Config, userID string) *User {
+	for _, user := range c.Users {
+		if user.ID == userID {
+			return user
+		}
+	}
+	return nil
 }
 
 // validateProjectName 校验项目名称。

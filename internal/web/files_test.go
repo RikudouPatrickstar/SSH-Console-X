@@ -250,6 +250,80 @@ func listTempFiles(t *testing.T, dir string) []string {
 
 // ===== 测试用例 =====
 
+func TestTerminalFileRequiresProjectAccess(t *testing.T) {
+	env := newFileTestEnv(t)
+	member, err := env.store.AddUser("filemember", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("添加成员失败：%v", err)
+	}
+	memberSession, err := env.webServer.sessions.Create(member.ID)
+	if err != nil {
+		t.Fatalf("创建成员会话失败：%v", err)
+	}
+	memberCookie := &http.Cookie{Name: sessionCookieName, Value: memberSession.ID}
+
+	cases := []struct {
+		name   string
+		method string
+		url    string
+		body   []byte
+		header map[string]string
+	}{
+		{"查询当前目录", http.MethodGet, env.apiURL("cwd", nil), nil, nil},
+		{"列出目录", http.MethodGet, env.apiURL("list", nil), nil, nil},
+		{"下载文件", http.MethodGet, env.apiURL("download", map[string]string{"path": "missing.txt"}), nil, nil},
+		{"上传文件", http.MethodPost, env.apiURL("upload", map[string]string{"name": "denied.txt"}), []byte("data"), map[string]string{
+			"Content-Type": "application/octet-stream",
+			"X-CSRF-Token": memberSession.CSRF,
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequest(tc.method, tc.url, bytes.NewReader(tc.body))
+			if err != nil {
+				t.Fatalf("创建请求失败：%v", err)
+			}
+			req.AddCookie(memberCookie)
+			for key, value := range tc.header {
+				req.Header.Set(key, value)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("发送请求失败：%v", err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("读取响应失败：%v", err)
+			}
+			payload := decodeJSONError(t, resp, body, http.StatusForbidden, "forbidden")
+			if !strings.Contains(payload["error"], "没有权限访问该项目") {
+				t.Fatalf("未授权文件请求应提示项目无权访问，实际：%s", payload["error"])
+			}
+		})
+	}
+
+	// 授权后同一成员不会再收到项目权限错误（令牌归属校验仍生效）。
+	if err := env.store.UpdateProjectWithAccess(env.project.ID, env.project.Name, env.project.Description, []string{member.ID}); err != nil {
+		t.Fatalf("授予项目访问权限失败：%v", err)
+	}
+	req, err := http.NewRequest(http.MethodGet, env.apiURL("cwd", nil), nil)
+	if err != nil {
+		t.Fatalf("创建请求失败：%v", err)
+	}
+	req.AddCookie(memberCookie)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("发送请求失败：%v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("读取响应失败：%v", err)
+	}
+	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
+}
+
 func TestTerminalOutputFilter(t *testing.T) {
 	cases := []struct {
 		name    string
