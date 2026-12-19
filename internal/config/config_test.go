@@ -271,7 +271,6 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 func TestIgnoredLegacyJSONConfig(t *testing.T) {
 	dir := t.TempDir()
 	legacy := `{
-  "version": 2,
   "users": [
     {"id": "legacy-user", "username": "admin", "password_hash": "hash", "role": "admin"}
   ],
@@ -315,6 +314,9 @@ func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 	}
 	if serverSection["port"] != DefaultServerPort {
 		t.Fatalf("默认服务端口写入不正确：%+v", serverSection)
+	}
+	if _, exists := doc["version"]; exists {
+		t.Fatalf("配置文件不应再写入 version 字段：%s", string(raw))
 	}
 
 	// 手动修改服务端口后重新打开应生效

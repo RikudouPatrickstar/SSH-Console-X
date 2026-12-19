@@ -97,8 +97,6 @@ func defaultLogConfig() LogConfig {
 
 // Config 是持久化到文件的顶层配置。
 type Config struct {
-	// Version 用于后续配置结构升级；当前版本为 2。
-	Version int `yaml:"version"`
 	// Server 保存 HTTP 服务配置。
 	Server ServerConfig `yaml:"server"`
 	// Log 保存日志持久化配置。

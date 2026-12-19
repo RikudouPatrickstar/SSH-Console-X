@@ -135,7 +135,7 @@ go build -o ssh-console-x .
 
 | 路径 | 说明 |
 | --- | --- |
-| `data/config.yaml` | YAML 格式配置（版本 2 结构：`version`、`server`、`log`、`users`、`projects`）。服务器密码、私钥与私钥口令字段使用 `enc:v1:` 前缀的加密文本保存。 |
+| `data/config.yaml` | YAML 格式配置（包含 `server`、`log`、`users`、`projects` 等配置）。服务器密码、私钥与私钥口令字段使用 `enc:v1:` 前缀的加密文本保存。 |
 | `data/secret.key` | 32 字节 AES-256-GCM 加密密钥，首次启动自动生成。 |
 | `logs/` | 与数据目录同级的日志目录，默认保存按天生成的 `app-YYYY-MM-DD.log` 日志文件。 |
 
@@ -144,7 +144,6 @@ go build -o ssh-console-x .
 `config.yaml` 中的 `server.port` 用于指定 HTTP 服务监听端口，修改后重启服务生效：
 
 ```yaml
-version: 2
 server:
   port: 8080         # HTTP 服务监听端口，范围 1-65535，未填写或为 0 时默认 8080
 log:

@@ -34,9 +34,6 @@ var (
 // 密码哈希使用 bcrypt，默认成本为 10。
 const bcryptCost = bcrypt.DefaultCost
 
-// 当前配置文件结构版本。版本 2 起支持多项目，用户改为全局保存。
-const configVersion = 2
-
 // configFileName 是配置文件名称，配置文件统一使用 YAML 格式。
 const configFileName = "config.yaml"
 
@@ -81,7 +78,6 @@ func Open(dir string) (*Store, error) {
 		path: filepath.Join(dir, configFileName),
 		key:  key,
 		cfg: &Config{
-			Version:  configVersion,
 			Server:   defaultServerConfig(),
 			Log:      defaultLogConfig(),
 			Users:    []*User{},
@@ -105,7 +101,6 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("解析配置文件失败：%w", err)
 	}
 	cfg := &Config{
-		Version:  loaded.Version,
 		Server:   loaded.Server,
 		Log:      loaded.Log,
 		Users:    loaded.Users,
@@ -113,10 +108,6 @@ func Open(dir string) (*Store, error) {
 	}
 	store.cfg = cfg
 	changed := false
-	if cfg.Version != configVersion {
-		cfg.Version = configVersion
-		changed = true
-	}
 	serverChanged, err := normalizeServerConfig(&cfg.Server)
 	if err != nil {
 		return nil, err
@@ -147,7 +138,7 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 
-	// 版本号、默认日志配置等发生补齐时立即写回 YAML。
+	// 默认服务配置、日志配置等发生补齐时立即写回 YAML。
 	if changed {
 		if err := store.save(cfg); err != nil {
 			return nil, fmt.Errorf("保存配置失败：%w", err)
@@ -757,7 +748,7 @@ func (s *Store) update(fn func(*Config) error) error {
 		return fmt.Errorf("复制配置失败：%w", err)
 	}
 	if next == nil {
-		next = &Config{Version: configVersion, Server: defaultServerConfig(), Log: defaultLogConfig(), Users: []*User{}, Projects: []*Project{}}
+		next = &Config{Server: defaultServerConfig(), Log: defaultLogConfig(), Users: []*User{}, Projects: []*Project{}}
 	}
 	if err := fn(next); err != nil {
 		return err
