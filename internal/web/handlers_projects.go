@@ -11,17 +11,7 @@ import (
 	"server-manager/internal/config"
 )
 
-// handleRoot 跳转到项目列表或按创建时间排序的首个项目。
-func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request, _ *auth.Session, _ *config.User) {
-	projects := s.store.ListProjects()
-	if len(projects) == 0 {
-		http.Redirect(w, r, "/projects", http.StatusSeeOther)
-		return
-	}
-	http.Redirect(w, r, "/projects/"+url.PathEscape(projects[0].ID), http.StatusSeeOther)
-}
-
-// handleProjectsPage 展示全部项目列表。
+// handleProjectsPage 展示全部项目列表，同时也是登录后的首页。
 func (s *Server) handleProjectsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	data := s.newPageData(r, sess, user)
 	data.Title = "项目管理"

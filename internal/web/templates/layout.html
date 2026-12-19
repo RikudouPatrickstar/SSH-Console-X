@@ -10,29 +10,35 @@
 <body>
   <header class="app-header">
     <div class="app-header-inner">
-      <a class="brand" href="/" aria-label="返回首页">
+      <a class="brand" href="/projects" aria-label="返回项目列表">
         <span class="brand-mark">&gt;_</span>
         <span class="brand-text">SSH 控制台</span>
       </a>
-      {{if .Project}}<a class="project-chip" href="/projects/{{.Project.ID}}" title="当前项目：{{.Project.Name}}">{{.Project.Name}}</a>{{end}}
-      <nav class="main-nav" aria-label="主导航">
-        <a href="/projects" class="{{if eq .Active "projects"}}active{{end}}">项目</a>
-        {{if .Project}}<a href="/projects/{{.Project.ID}}" class="{{if eq .Active "servers"}}active{{end}}">服务器</a>{{end}}
-        {{if .User.IsAdmin}}
-        <a href="/users" class="{{if eq .Active "users"}}active{{end}}">成员管理</a>
-        {{end}}
-      </nav>
       <div class="user-menu">
         {{if .User}}
-        <span class="user-badge">
-          <span class="avatar" aria-hidden="true">{{initial .User.Username}}</span>
-          <span class="user-name">{{.User.Username}}</span>
-          <span class="role-tag">{{.User.Role.Label}}</span>
-        </span>
-        <form method="post" action="/logout" class="inline-form">
-          <input type="hidden" name="_csrf" value="{{.CSRF}}">
-          <button type="submit" class="btn btn-header">退出登录</button>
-        </form>
+        <div class="user-dropdown" id="user-dropdown">
+          <button type="button" class="user-trigger" id="user-menu-button" aria-haspopup="true" aria-expanded="false" aria-controls="user-menu-panel" aria-label="账号菜单">
+            <span class="avatar" aria-hidden="true">{{initial .User.Username}}</span>
+            <span class="user-name">{{.User.Username}}</span>
+            <span class="role-tag">{{.User.Role.Label}}</span>
+            <span class="user-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="user-dropdown-panel" id="user-menu-panel" role="menu" hidden>
+            <div class="user-dropdown-head">
+              <span class="user-dropdown-name">{{.User.Username}}</span>
+              <span class="user-dropdown-role">{{.User.Role.Label}}</span>
+            </div>
+            <a class="dropdown-item" href="/account/password" role="menuitem">修改密码</a>
+            {{if .User.IsAdmin}}
+            <a class="dropdown-item" href="/users" role="menuitem">用户管理</a>
+            {{end}}
+            <div class="dropdown-divider" role="separator"></div>
+            <form method="post" action="/logout">
+              <input type="hidden" name="_csrf" value="{{.CSRF}}">
+              <button type="submit" class="dropdown-item dropdown-item-danger" role="menuitem">退出登录</button>
+            </form>
+          </div>
+        </div>
         {{end}}
       </div>
     </div>

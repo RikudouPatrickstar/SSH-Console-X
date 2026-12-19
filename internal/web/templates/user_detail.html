@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <a class="back-link" href="/users">← 返回成员列表</a>
+    <a class="back-link" href="/users">← 返回用户列表</a>
     <h1>用户管理</h1>
     <p class="page-subtitle">管理成员“{{.Target.Username}}”的密码、角色与账号状态。</p>
   </div>
@@ -24,13 +24,13 @@
       <div class="field">
         <label for="reset-password">新密码 <em>*</em></label>
         <div class="password-wrap">
-          <input id="reset-password" type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="至少 8 个字符">
+          <input id="reset-password" type="password" name="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="至少 6 个字符">
           <button type="button" class="password-toggle" data-toggle-password>显示</button>
         </div>
       </div>
       <div class="field">
         <label for="reset-password-confirm">确认新密码 <em>*</em></label>
-        <input id="reset-password-confirm" type="password" name="password_confirm" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="再次输入新密码">
+        <input id="reset-password-confirm" type="password" name="password_confirm" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="再次输入新密码">
       </div>
       <div><button type="submit" class="btn btn-primary">重置密码</button></div>
     </form>

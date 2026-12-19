@@ -113,8 +113,12 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /login", s.handleLoginPost)
 	mux.HandleFunc("POST /logout", s.wrapAuthedPost(s.handleLogout))
 
-	// 登录后的管理页面
-	mux.HandleFunc("GET /{$}", s.wrapAuthed(s.handleRoot))
+	// 登录后的管理页面：项目列表即首页
+	mux.HandleFunc("GET /{$}", s.wrapAuthed(s.handleProjectsPage))
+
+	// 个人账号
+	mux.HandleFunc("GET /account/password", s.wrapAuthed(s.handleAccountPasswordPage))
+	mux.HandleFunc("POST /account/password", s.wrapAuthedPost(s.handleAccountPasswordUpdate))
 
 	// 项目管理
 	mux.HandleFunc("GET /projects", s.wrapAuthed(s.handleProjectsPage))
@@ -360,16 +364,17 @@ func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int,
 // parseTemplates 解析各页面的模板集合。
 func parseTemplates() (map[string]*template.Template, error) {
 	pages := map[string][]string{
-		"login":        {"auth_layout.html", "login.html"},
-		"setup":        {"auth_layout.html", "setup.html"},
-		"error":        {"auth_layout.html", "error.html"},
-		"index":        {"layout.html", "index.html"},
-		"projects":     {"layout.html", "projects.html"},
-		"project_form": {"layout.html", "project_form.html"},
-		"server_form":  {"layout.html", "server_form.html"},
-		"users":        {"layout.html", "users.html"},
-		"user_detail":  {"layout.html", "user_detail.html"},
-		"terminal":     {"terminal.html"},
+		"login":            {"auth_layout.html", "login.html"},
+		"setup":            {"auth_layout.html", "setup.html"},
+		"error":            {"auth_layout.html", "error.html"},
+		"index":            {"layout.html", "index.html"},
+		"projects":         {"layout.html", "projects.html"},
+		"project_form":     {"layout.html", "project_form.html"},
+		"server_form":      {"layout.html", "server_form.html"},
+		"users":            {"layout.html", "users.html"},
+		"user_detail":      {"layout.html", "user_detail.html"},
+		"account_password": {"layout.html", "account_password.html"},
+		"terminal":         {"terminal.html"},
 	}
 	funcs := template.FuncMap{
 		"formatTime": func(t time.Time) string {

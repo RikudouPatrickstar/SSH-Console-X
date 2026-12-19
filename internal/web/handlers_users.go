@@ -118,7 +118,7 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, sess *
 // renderUsersPage 渲染成员管理页面。
 func (s *Server) renderUsersPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, form map[string]string, errorMessage string, status int) {
 	data := s.newPageData(r, sess, user)
-	data.Title = "成员管理"
+	data.Title = "用户管理"
 	data.Active = "users"
 	data.Users = s.store.ListUsers()
 	data.Form = form

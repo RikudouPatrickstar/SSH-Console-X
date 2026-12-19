@@ -2,6 +2,37 @@
   'use strict';
 
   document.addEventListener('DOMContentLoaded', function () {
+    // 账号下拉菜单：点击头像展开，点击页面其他位置或按 Esc 收起
+    var userDropdown = document.getElementById('user-dropdown');
+    if (userDropdown) {
+      var userTrigger = userDropdown.querySelector('#user-menu-button');
+      var userPanel = userDropdown.querySelector('#user-menu-panel');
+      var setMenuOpen = function (open) {
+        if (!userPanel || !userTrigger) {
+          return;
+        }
+        userPanel.hidden = !open;
+        userTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+      if (userTrigger) {
+        userTrigger.addEventListener('click', function (event) {
+          event.stopPropagation();
+          setMenuOpen(userPanel.hidden);
+        });
+      }
+      document.addEventListener('click', function (event) {
+        if (!userDropdown.contains(event.target)) {
+          setMenuOpen(false);
+        }
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && userPanel && !userPanel.hidden) {
+          setMenuOpen(false);
+          userTrigger.focus();
+        }
+      });
+    }
+
     // 删除等危险操作前弹出确认提示
     document.querySelectorAll('form[data-confirm]').forEach(function (form) {
       form.addEventListener('submit', function (event) {

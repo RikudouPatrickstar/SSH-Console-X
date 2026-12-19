@@ -913,8 +913,8 @@ func validateUsername(username string) error {
 
 // validatePassword 校验密码强度。
 func validatePassword(password string) error {
-	if len([]rune(password)) < 8 {
-		return errors.New("密码长度不能少于 8 个字符")
+	if len([]rune(password)) < 6 {
+		return errors.New("密码长度不能少于 6 个字符")
 	}
 	if len([]rune(password)) > 128 {
 		return errors.New("密码长度不能超过 128 个字符")

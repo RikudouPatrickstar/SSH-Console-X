@@ -502,17 +502,26 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("错误密码应返回 401，实际：%d", resp.StatusCode)
 	}
 	resp = post("/login", url.Values{"_csrf": {loginCSRF}, "username": {"admin"}, "password": {"admin1234"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
-		t.Fatalf("登录应成功并跳转首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects" {
+		t.Fatalf("登录应成功并跳转项目列表首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
 	project := store.ListProjects()[0]
 	projectID := project.ID
 
-	// 首页应跳转到项目下的服务器列表
-	resp, _ = get("/")
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects/"+projectID {
-		t.Fatalf("登录后访问首页应跳转到项目页面，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	// 项目列表就是首页，顶部只保留品牌与账号下拉菜单
+	resp, body = get("/")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "项目管理") {
+		t.Fatalf("访问首页应直接展示项目列表，实际：%d", resp.StatusCode)
+	}
+	if !strings.Contains(body, `class="brand" href="/projects"`) {
+		t.Fatal("点击左上角品牌应返回项目列表首页")
+	}
+	if strings.Contains(body, `class="main-nav"`) || strings.Contains(body, `class="project-chip"`) {
+		t.Fatal("顶部导航栏不应再显示项目名称、项目、服务器与成员管理菜单")
+	}
+	if !strings.Contains(body, `id="user-menu-button"`) || !strings.Contains(body, "修改密码") || !strings.Contains(body, "用户管理") {
+		t.Fatal("管理员账号下拉菜单应包含修改密码与用户管理入口")
 	}
 
 	// 项目列表页
@@ -744,6 +753,12 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	}
 	memberProjectsBody, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	if strings.Contains(string(memberProjectsBody), `href="/users"`) {
+		t.Fatal("普通成员的账号菜单不应包含用户管理入口")
+	}
+	if !strings.Contains(string(memberProjectsBody), "修改密码") {
+		t.Fatal("普通成员的账号菜单应包含修改密码入口")
+	}
 	memberCSRF := extractCSRF(t, memberProjectsBody)
 	resp, err = memberClient.Get(httpServer.URL + "/projects/" + projectID)
 	if err != nil || resp.StatusCode != http.StatusOK {
@@ -812,6 +827,48 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("不存在的项目应返回中文 404，实际：%d", resp.StatusCode)
 	}
 
+	// 当前登录用户可以修改自己的密码
+	resp, body = get("/account/password")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "修改密码") || !strings.Contains(body, `id="current-password"`) {
+		t.Fatalf("修改密码页面显示不正确：状态 %d", resp.StatusCode)
+	}
+	resp, body = postBody("/account/password", url.Values{
+		"_csrf":            {csrf},
+		"current_password": {"错误密码"},
+		"password":         {"newpass1"},
+		"password_confirm": {"newpass1"},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "当前密码不正确") {
+		t.Fatalf("当前密码错误应返回 422，实际：%d", resp.StatusCode)
+	}
+	resp, body = postBody("/account/password", url.Values{
+		"_csrf":            {csrf},
+		"current_password": {"admin1234"},
+		"password":         {"newpass1"},
+		"password_confirm": {"newpass2"},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "两次输入的新密码不一致") {
+		t.Fatalf("两次新密码不一致应返回 422，实际：%d", resp.StatusCode)
+	}
+	resp, body = postBody("/account/password", url.Values{
+		"_csrf":            {csrf},
+		"current_password": {"admin1234"},
+		"password":         {"12345"},
+		"password_confirm": {"12345"},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "密码长度不能少于 6 个字符") {
+		t.Fatalf("不足 6 位的新密码应返回 422，实际：%d", resp.StatusCode)
+	}
+	resp = post("/account/password", url.Values{
+		"_csrf":            {csrf},
+		"current_password": {"admin1234"},
+		"password":         {"newpass1"},
+		"password_confirm": {"newpass1"},
+	})
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/account/password") {
+		t.Fatalf("修改密码应成功，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
 	// 退出登录
 	resp = post("/logout", url.Values{"_csrf": {csrf}})
 	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/login") {
@@ -820,5 +877,17 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	resp, _ = get("/")
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
 		t.Fatalf("退出后访问首页应跳转登录页，实际：%d", resp.StatusCode)
+	}
+
+	// 修改密码后旧密码失效、新密码可登录
+	_, body = get("/login")
+	newLoginCSRF := extractCSRF(t, []byte(body))
+	resp = post("/login", url.Values{"_csrf": {newLoginCSRF}, "username": {"admin"}, "password": {"admin1234"}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("旧密码应无法登录，实际：%d", resp.StatusCode)
+	}
+	resp = post("/login", url.Values{"_csrf": {newLoginCSRF}, "username": {"admin"}, "password": {"newpass1"}})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects" {
+		t.Fatalf("新密码应登录成功并跳转项目列表首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }

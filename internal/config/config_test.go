@@ -82,7 +82,7 @@ func TestInitializeValidation(t *testing.T) {
 		{"用户名过短", "项目", "ab", "admin1234"},
 		{"用户名以点开头", "项目", ".admin", "admin1234"},
 		{"用户名包含空格", "项目", "ad min", "admin1234"},
-		{"密码过短", "项目", "admin", "1234"},
+		{"密码过短", "项目", "admin", "12345"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,6 +93,33 @@ func TestInitializeValidation(t *testing.T) {
 	}
 	if store.Initialized() {
 		t.Fatal("校验失败后不应完成初始化")
+	}
+}
+
+func TestPasswordMinimumLength(t *testing.T) {
+	store, _ := tempStore(t)
+	if err := store.Initialize("项目", "", "admin", "12345"); err == nil {
+		t.Fatal("5 位密码不应通过校验")
+	}
+	if err := store.Initialize("项目", "", "admin", "123456"); err != nil {
+		t.Fatalf("6 位密码应允许使用：%v", err)
+	}
+	admin, err := store.Authenticate("admin", "123456")
+	if err != nil {
+		t.Fatalf("使用 6 位密码初始化后应能登录：%v", err)
+	}
+	member, err := store.AddUser("member", "abcdef", RoleMember)
+	if err != nil {
+		t.Fatalf("添加用户应允许使用 6 位密码：%v", err)
+	}
+	if err := store.ResetPassword(member.ID, "12345"); err == nil {
+		t.Fatal("重置为 5 位密码不应通过校验")
+	}
+	if err := store.ResetPassword(member.ID, "654321"); err != nil {
+		t.Fatalf("重置为 6 位密码应成功：%v", err)
+	}
+	if err := store.ResetPassword(admin.ID, "12345"); err == nil {
+		t.Fatal("重置管理员为 5 位密码不应通过校验")
 	}
 }
 
