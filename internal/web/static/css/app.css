@@ -1631,6 +1631,19 @@ body.terminal-body {
   flex-wrap: wrap;
 }
 
+.terminal-action-groups {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px 18px;
+}
+
+.terminal-button-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;

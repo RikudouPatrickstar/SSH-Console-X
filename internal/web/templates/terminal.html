@@ -23,10 +23,18 @@
           <span class="status-dot" aria-hidden="true"></span>
           <span class="status-text">正在连接…</span>
         </span>
-        <button type="button" id="terminal-sync-toggle" class="btn btn-terminal" aria-pressed="false" title="将当前终端的输入同时发送到参与同步的终端">同步输入</button>
-        <button type="button" id="terminal-files-toggle" class="btn btn-terminal" aria-controls="files-panel" aria-expanded="false" aria-pressed="false" title="打开或关闭当前标签的远程文件面板">文件传输</button>
-        <button type="button" id="terminal-reconnect-all" class="btn btn-terminal">全部重连</button>
-        <button type="button" id="terminal-disconnect-all" class="btn btn-terminal">全部断开</button>
+        <div class="terminal-action-groups">
+          <div class="terminal-button-group">
+            <button type="button" id="terminal-sync-toggle" class="btn btn-terminal" aria-pressed="false" title="将当前终端的输入同时发送到参与同步的终端">同步输入</button>
+          </div>
+          <div class="terminal-button-group">
+            <button type="button" id="terminal-reconnect-all" class="btn btn-terminal">全部重连</button>
+            <button type="button" id="terminal-disconnect-all" class="btn btn-terminal">全部断开</button>
+          </div>
+          <div class="terminal-button-group">
+            <button type="button" id="terminal-files-toggle" class="btn btn-terminal" aria-controls="files-panel" aria-expanded="false" aria-pressed="false" title="打开或关闭当前标签的远程文件面板">文件传输</button>
+          </div>
+        </div>
       </div>
     </header>
     <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
