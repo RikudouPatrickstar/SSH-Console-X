@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -40,6 +41,8 @@ const configFileName = "config.yaml"
 // configFileHeader 是写入 YAML 配置文件时的说明注释。
 const configFileHeader = `# SSH控制台-X 配置文件
 # server.port 为 HTTP 服务监听端口（1-65535），修改后需要重启服务生效。
+# server.trusted_proxies 为可信反向代理的 IP 或 CIDR 列表（例如 ["127.0.0.1", "::1"]），留空时仅使用直连 IP。
+# server.auth.login_* 为登录与修改密码防爆破限流参数，修改后需要重启服务生效。
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级）。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
 # terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-15），修改后需要重启服务生效。
@@ -158,16 +161,88 @@ func Open(dir string) (*Store, error) {
 	return store, nil
 }
 
-// normalizeServerConfig 校验服务配置并补齐默认端口；返回是否做了修改。
+// normalizeServerConfig 校验服务配置并补齐默认值；返回是否做了修改。
 func normalizeServerConfig(c *ServerConfig) (bool, error) {
 	if c.Port < 0 || c.Port > 65535 {
 		return false, errors.New("服务端口必须在 1 到 65535 之间")
 	}
+	changed := false
 	if c.Port == 0 {
 		c.Port = DefaultServerPort
-		return true, nil
+		changed = true
 	}
-	return false, nil
+	if len(c.TrustedProxies) > 0 {
+		normalized := make([]string, 0, len(c.TrustedProxies))
+		seen := make(map[string]struct{}, len(c.TrustedProxies))
+		for _, raw := range c.TrustedProxies {
+			entry := strings.TrimSpace(raw)
+			if entry == "" {
+				changed = true
+				continue
+			}
+			if _, err := netip.ParsePrefix(entry); err != nil {
+				if _, addrErr := netip.ParseAddr(entry); addrErr != nil {
+					return false, fmt.Errorf("可信代理地址无效：%s", entry)
+				}
+			}
+			if entry != raw {
+				changed = true
+			}
+			if _, exists := seen[entry]; exists {
+				changed = true
+				continue
+			}
+			seen[entry] = struct{}{}
+			normalized = append(normalized, entry)
+		}
+		if len(normalized) == 0 {
+			c.TrustedProxies = nil
+		} else {
+			c.TrustedProxies = normalized
+		}
+	}
+	authChanged, err := normalizeAuthConfig(&c.Auth)
+	if err != nil {
+		return false, err
+	}
+	if authChanged {
+		changed = true
+	}
+	return changed, nil
+}
+
+// normalizeAuthConfig 校验登录与认证防爆破限流配置并补齐默认值。
+func normalizeAuthConfig(c *AuthConfig) (bool, error) {
+	if c.LoginWindowMinutes < 0 {
+		return false, errors.New("登录限流时间窗口不能小于 0")
+	}
+	if c.LoginLockMinutes < 0 {
+		return false, errors.New("登录限流锁定时长不能小于 0")
+	}
+	if c.LoginMaxAttempts < 0 {
+		return false, errors.New("登录限流单账号最大失败次数不能小于 0")
+	}
+	if c.LoginMaxIPAttempts < 0 {
+		return false, errors.New("登录限流单 IP 最大失败次数不能小于 0")
+	}
+	changed := false
+	if c.LoginWindowMinutes == 0 {
+		c.LoginWindowMinutes = DefaultLoginWindowMinutes
+		changed = true
+	}
+	if c.LoginLockMinutes == 0 {
+		c.LoginLockMinutes = DefaultLoginLockMinutes
+		changed = true
+	}
+	if c.LoginMaxAttempts == 0 {
+		c.LoginMaxAttempts = DefaultLoginMaxAttempts
+		changed = true
+	}
+	if c.LoginMaxIPAttempts == 0 {
+		c.LoginMaxIPAttempts = DefaultLoginMaxIPAttempts
+		changed = true
+	}
+	return changed, nil
 }
 
 // normalizeTerminalConfig 校验终端配置并补齐默认值；返回是否做了修改。
@@ -214,7 +289,7 @@ func normalizeLogConfig(c *LogConfig) (bool, error) {
 func (s *Store) ServerConfig() ServerConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.cfg.Server
+	return cloneServerConfig(s.cfg.Server)
 }
 
 // LogConfig 返回当前日志配置副本。

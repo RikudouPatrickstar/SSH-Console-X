@@ -73,17 +73,54 @@ const (
 	MaxTerminalMaxTabs = 15
 	// DefaultTerminalMaxUploadSizeMB 是终端文件传输默认的单文件上传大小上限（单位：MB）。
 	DefaultTerminalMaxUploadSizeMB = 500
+	// DefaultLoginWindowMinutes 是登录失败统计的默认时间窗口（分钟）。
+	DefaultLoginWindowMinutes = 5
+	// DefaultLoginLockMinutes 是触发登录限流后的默认锁定时长（分钟）。
+	DefaultLoginLockMinutes = 10
+	// DefaultLoginMaxAttempts 是同一 IP 对同一用户名在窗口内默认允许的最大失败次数。
+	DefaultLoginMaxAttempts = 10
+	// DefaultLoginMaxIPAttempts 是同一 IP（不限用户名）在窗口内默认允许的最大失败次数。
+	DefaultLoginMaxIPAttempts = 15
 )
+
+// AuthConfig 是登录与认证防爆破限流配置，可在配置文件中手动修改，重启服务后生效。
+type AuthConfig struct {
+	// LoginWindowMinutes 是失败次数的统计时间窗口（分钟）。
+	LoginWindowMinutes int `yaml:"login_window_minutes"`
+	// LoginLockMinutes 是触发限流后的锁定时长（分钟）。
+	LoginLockMinutes int `yaml:"login_lock_minutes"`
+	// LoginMaxAttempts 是同一 IP 对同一用户名在窗口内允许的最大失败次数。
+	LoginMaxAttempts int `yaml:"login_max_attempts"`
+	// LoginMaxIPAttempts 是同一 IP（不限用户名）在窗口内允许的最大失败次数。
+	LoginMaxIPAttempts int `yaml:"login_max_ip_attempts"`
+}
+
+// defaultAuthConfig 返回默认认证限流配置。
+func defaultAuthConfig() AuthConfig {
+	return AuthConfig{
+		LoginWindowMinutes: DefaultLoginWindowMinutes,
+		LoginLockMinutes:   DefaultLoginLockMinutes,
+		LoginMaxAttempts:   DefaultLoginMaxAttempts,
+		LoginMaxIPAttempts: DefaultLoginMaxIPAttempts,
+	}
+}
 
 // ServerConfig 是 HTTP 服务配置，可在配置文件中手动修改，重启服务后生效。
 type ServerConfig struct {
 	// Port 是 HTTP 服务监听端口，取值范围 1 到 65535。
 	Port int `yaml:"port"`
+	// TrustedProxies 保存可信反向代理的 IP 或 CIDR 列表；留空时仅使用直连地址。
+	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
+	// Auth 保存登录与改密防爆破限流配置。
+	Auth AuthConfig `yaml:"auth"`
 }
 
 // defaultServerConfig 返回默认服务配置。
 func defaultServerConfig() ServerConfig {
-	return ServerConfig{Port: DefaultServerPort}
+	return ServerConfig{
+		Port: DefaultServerPort,
+		Auth: defaultAuthConfig(),
+	}
 }
 
 // LogConfig 是日志持久化配置，可在配置文件中手动修改，重启服务后生效。
@@ -198,12 +235,21 @@ func clone(c *Config) *Config {
 		return nil
 	}
 	return &Config{
-		Server:   c.Server,
+		Server:   cloneServerConfig(c.Server),
 		Log:      c.Log,
 		Terminal: c.Terminal,
 		Users:    cloneUsers(c.Users),
 		Projects: cloneProjects(c.Projects),
 	}
+}
+
+// cloneServerConfig 深拷贝服务配置（含可信代理切片）。
+func cloneServerConfig(cfg ServerConfig) ServerConfig {
+	copied := cfg
+	if cfg.TrustedProxies != nil {
+		copied.TrustedProxies = append([]string(nil), cfg.TrustedProxies...)
+	}
+	return copied
 }
 
 // cloneUser 深拷贝单个用户配置。

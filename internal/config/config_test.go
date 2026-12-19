@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -297,7 +298,7 @@ func TestIgnoredLegacyJSONConfig(t *testing.T) {
 
 func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 	store, dir := tempStore(t)
-	if got := store.ServerConfig(); got != defaultServerConfig() {
+	if got := store.ServerConfig(); !reflect.DeepEqual(got, defaultServerConfig()) {
 		t.Fatalf("默认服务配置不正确：%+v", got)
 	}
 	if err := store.Initialize("端口测试项目", "", "admin", "admin1234"); err != nil {
@@ -319,12 +320,27 @@ func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 	if serverSection["port"] != DefaultServerPort {
 		t.Fatalf("默认服务端口写入不正确：%+v", serverSection)
 	}
+	authSection, ok := serverSection["auth"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置文件缺少 server.auth 段：%s", string(raw))
+	}
+	if authSection["login_window_minutes"] != DefaultLoginWindowMinutes ||
+		authSection["login_lock_minutes"] != DefaultLoginLockMinutes ||
+		authSection["login_max_attempts"] != DefaultLoginMaxAttempts ||
+		authSection["login_max_ip_attempts"] != DefaultLoginMaxIPAttempts {
+		t.Fatalf("默认登录限流配置写入不正确：%+v", authSection)
+	}
 	if _, exists := doc["version"]; exists {
 		t.Fatalf("配置文件不应再写入 version 字段：%s", string(raw))
 	}
 
-	// 手动修改服务端口后重新打开应生效
+	// 手动修改服务端口、可信代理与登录限流配置后重新打开应生效
 	serverSection["port"] = 9090
+	serverSection["trusted_proxies"] = []string{"127.0.0.1", "10.0.0.0/8"}
+	authSection["login_window_minutes"] = 8
+	authSection["login_lock_minutes"] = 20
+	authSection["login_max_attempts"] = 6
+	authSection["login_max_ip_attempts"] = 12
 	updated, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatalf("序列化测试配置失败：%v", err)
@@ -336,12 +352,21 @@ func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新打开配置失败：%v", err)
 	}
-	want := ServerConfig{Port: 9090}
-	if got := reopened.ServerConfig(); got != want {
-		t.Fatalf("自定义服务端口未生效，期望 %+v，实际 %+v", want, got)
+	want := ServerConfig{
+		Port:           9090,
+		TrustedProxies: []string{"127.0.0.1", "10.0.0.0/8"},
+		Auth: AuthConfig{
+			LoginWindowMinutes: 8,
+			LoginLockMinutes:   20,
+			LoginMaxAttempts:   6,
+			LoginMaxIPAttempts: 12,
+		},
+	}
+	if got := reopened.ServerConfig(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("自定义服务配置未生效，期望 %+v，实际 %+v", want, got)
 	}
 
-	// 之后的其他配置修改不应覆盖手动设置的端口
+	// 之后的其他配置修改不应覆盖手动设置的端口、可信代理与限流配置
 	if _, err := reopened.AddProject("另一个项目", ""); err != nil {
 		t.Fatalf("新增项目失败：%v", err)
 	}
@@ -349,11 +374,11 @@ func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("再次打开配置失败：%v", err)
 	}
-	if got := again.ServerConfig(); got != want {
-		t.Fatalf("保存业务配置后服务端口被覆盖，期望 %+v，实际 %+v", want, got)
+	if got := again.ServerConfig(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("保存业务配置后服务配置被覆盖，期望 %+v，实际 %+v", want, got)
 	}
 
-	// 缺少 server 段时应补齐默认端口并写回
+	// 缺少 server 段时应补齐默认配置并写回
 	delete(doc, "server")
 	updated, err = yaml.Marshal(doc)
 	if err != nil {
@@ -366,15 +391,18 @@ func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("打开无服务配置的配置失败：%v", err)
 	}
-	if got := normalized.ServerConfig(); got != defaultServerConfig() {
+	if got := normalized.ServerConfig(); !reflect.DeepEqual(got, defaultServerConfig()) {
 		t.Fatalf("缺少 server 段时应使用默认配置，实际 %+v", got)
 	}
 	raw, err = os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("读取补齐后的配置失败：%v", err)
 	}
-	if !strings.Contains(string(raw), "port: 8080") {
-		t.Fatalf("补齐后的配置文件应包含默认端口：%s", string(raw))
+	if !strings.Contains(string(raw), "port: 8080") ||
+		!strings.Contains(string(raw), "login_max_attempts: 10") ||
+		!strings.Contains(string(raw), "login_max_ip_attempts: 15") ||
+		!strings.Contains(string(raw), "login_lock_minutes: 10") {
+		t.Fatalf("补齐后的配置文件应包含默认服务与登录限流配置：%s", string(raw))
 	}
 
 	// 非法端口应报错
@@ -390,6 +418,32 @@ func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "服务端口") {
 			t.Fatalf("端口 %d 应返回校验错误，实际：%v", port, err)
 		}
+	}
+
+	// 非法可信代理应报错
+	doc["server"] = map[string]any{"port": 8080, "trusted_proxies": []string{"not-an-ip"}}
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化非法代理配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入非法代理配置失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "可信代理地址无效") {
+		t.Fatalf("非法可信代理应返回校验错误，实际：%v", err)
+	}
+
+	// 负数登录限流配置应报错
+	doc["server"] = map[string]any{"port": 8080, "auth": map[string]any{"login_max_attempts": -1}}
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化非法限流配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入非法限流配置失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "登录限流") {
+		t.Fatalf("负数限流参数应返回校验错误，实际：%v", err)
 	}
 }
 
