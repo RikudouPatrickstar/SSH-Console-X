@@ -39,7 +39,12 @@
         var selected = serverForm.querySelector('input[name="auth_type"]:checked');
         var value = selected ? selected.value : 'password';
         panels.forEach(function (panel) {
-          panel.hidden = panel.getAttribute('data-auth-panel') !== value;
+          var active = panel.getAttribute('data-auth-panel') === value;
+          panel.hidden = !active;
+          // 禁用未激活面板内的输入控件，避免隐藏的必填字段阻止浏览器提交表单
+          panel.querySelectorAll('input, textarea, select').forEach(function (control) {
+            control.disabled = !active;
+          });
         });
       };
       radios.forEach(function (radio) {
