@@ -4,22 +4,26 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"server-manager/internal/config"
+	"server-manager/internal/logging"
 	"server-manager/internal/web"
 )
 
 // main 启动基于 Web 的 SSH 工具服务。
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP 监听地址，例如 :8080 或 127.0.0.1:8080")
-	dataDir := flag.String("data", "./data", "数据目录，保存 config.json 与 secret.key")
+	dataDir := flag.String("data", "./data", "数据目录，保存 config.yaml、secret.key 与日志目录")
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)
@@ -29,6 +33,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化配置存储失败：%v", err)
 	}
+
+	// 按配置文件中的日志设置启用本地持久化：日志同时输出到控制台与 logs 目录。
+	logCfg := store.LogConfig()
+	logDir := logCfg.Dir
+	if !filepath.IsAbs(logDir) {
+		logDir = filepath.Join(store.DataDir(), logDir)
+	}
+	logDir = filepath.Clean(logDir)
+	logWriter, err := logging.New(logDir, logCfg.RetentionDays)
+	if err != nil {
+		log.Fatalf("初始化日志存储失败：%v", err)
+	}
+	log.SetOutput(io.MultiWriter(os.Stderr, logWriter))
+
 	handler, err := web.New(store)
 	if err != nil {
 		log.Fatalf("初始化 Web 服务失败：%v", err)
@@ -48,6 +66,7 @@ func main() {
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("配置文件：%s", store.ConfigPath())
+		log.Printf("日志文件：%s（每天生成一个文件，最多保留 %d 天）", logWriter.FilePath(), logCfg.RetentionDays)
 		if store.Initialized() {
 			projects := store.ListProjects()
 			users := store.ListUsers()
@@ -75,8 +94,13 @@ func main() {
 		}
 		_ = httpServer.Close()
 		log.Printf("服务已退出")
+		if err := logWriter.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "关闭日志文件失败：%v\n", err)
+		}
 	case err := <-errCh:
-		log.Fatalf("服务运行失败：%v", err)
+		log.Printf("服务运行失败：%v", err)
+		_ = logWriter.Close()
+		os.Exit(1)
 	}
 }
 
