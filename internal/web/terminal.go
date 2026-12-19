@@ -104,10 +104,11 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	conn.SetReadLimit(wsMaxMessageBytes)
 
-	log.Printf("用户 %s 打开服务器“%s”（%s）的终端", user.Username, server.Name, server.Address())
+	serverLabel := s.serverLogLabel(projectID, server)
+	log.Printf("用户 %s 打开%s的终端", user.Username, serverLabel)
 	sessionToken := strings.TrimSpace(r.URL.Query().Get("session"))
-	if err := s.runSSHSession(r.Context(), conn, projectID, server, sessionToken, user.ID); err != nil {
-		log.Printf("服务器“%s”的 SSH 会话结束：%v", server.Name, err)
+	if err := s.runSSHSession(r.Context(), conn, projectID, server, sessionToken, user.ID, user.Username); err != nil {
+		log.Printf("%s的 SSH 会话结束：%v", serverLabel, err)
 	}
 }
 
@@ -147,8 +148,18 @@ func (w *wsWriter) sendClosed(message string) {
 	_ = w.writeJSON(map[string]string{"type": "closed", "message": message})
 }
 
+// serverLogLabel 生成日志中的服务器标识，包含所属项目、服务器名称与登录地址，
+// 便于在日志中确认操作发生在哪台服务器上。
+func (s *Server) serverLogLabel(projectID string, server *config.Server) string {
+	if project, err := s.store.GetProject(projectID); err == nil && project.Name != "" {
+		return fmt.Sprintf("服务器“%s”（%s，项目“%s”）", server.Name, server.Address(), project.Name)
+	}
+	return fmt.Sprintf("服务器“%s”（%s）", server.Name, server.Address())
+}
+
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
-func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, sessionToken, userID string) error {
+// 用户提交的命令行会连同所属服务器一并写入运行日志。
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, sessionToken, userID, username string) error {
 	writer := &wsWriter{conn: conn}
 
 	client, err := s.dialSSH(projectID, server)
@@ -302,6 +313,12 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 		}
 	}()
 
+	// 记录用户在终端中提交的命令，日志中同时标注所属服务器。
+	serverLabel := s.serverLogLabel(projectID, server)
+	commandTracker := newTerminalInputTracker(func(command string) {
+		log.Printf("用户 %s 在%s执行命令：%s", username, serverLabel, command)
+	})
+
 	// 读取浏览器发来的键盘输入与窗口尺寸变化。
 	inputDone := make(chan error, 1)
 	go func() {
@@ -324,6 +341,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 							inputDone <- writeErr
 							return
 						}
+						commandTracker.Feed(message.Data)
 					}
 				case "resize":
 					if message.Cols > 0 && message.Rows > 0 && message.Cols <= 1000 && message.Rows <= 1000 {
@@ -339,6 +357,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 						inputDone <- writeErr
 						return
 					}
+					commandTracker.Feed(string(data))
 				}
 			}
 		}
