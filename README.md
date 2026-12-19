@@ -272,6 +272,7 @@ terminal:
 ├── .github/
 │   └── workflows/build.yml         # GitHub Actions：测试、多平台编译打包与标签发布
 ├── .gitignore
+├── LICENSE
 └── README.md
 ```
 
@@ -291,7 +292,7 @@ go vet ./...
 工作流文件位于 `.github/workflows/build.yml`，包含三个阶段：
 
 1. **运行测试**：执行 `go vet ./...` 与 `go test ./...`。
-2. **编译打包**：根据矩阵交叉编译各操作系统与架构的静态可执行文件（`CGO_ENABLED=0`），并附带 `README.md` 打包归档。
+2. **编译打包**：根据矩阵交叉编译各操作系统与架构的静态可执行文件（`CGO_ENABLED=0`），并附带 `README.md` 与 `LICENSE` 打包归档。
 3. **发布版本**：当推送 `v*` 标签时，自动创建或更新 GitHub Release 并上传全部归档文件。
 
 ### 触发条件
@@ -316,7 +317,7 @@ go vet ./...
 
 - 标签构建时版本号为标签名；分支、拉取请求与手动触发时版本号为 `dev-<7 位提交号>`。
 - 每次构建的归档会作为 Actions Artifact 上传并保留 14 天，可在对应工作流运行页面下载。
-- 归档内包含可执行文件（Windows 为 `ssh-console-x.exe`）与 `README.md`。
+- 归档内包含可执行文件（Windows 为 `ssh-console-x.exe`）、`README.md` 与 `LICENSE`。
 
 ### 发布新版本
 
@@ -336,6 +337,12 @@ git push origin v1.0.0
 - 服务日志写入本地日志目录并按天分割，默认保留最近 90 天；日志目录与保留天数可通过 `config.yaml` 的 `log` 段调整，修改后需重启服务。
 - 服务重启后登录会话失效，需要重新登录。
 - 前端依赖已全部内嵌到二进制中，无需访问外网即可使用。
+
+## 开源许可
+
+本项目采用 **GNU General Public License v3.0（GPL-3.0）** 开源许可发布。你可以依据自由软件基金会发布的 GPL v3.0 条款复制、修改和分发本项目；完整许可文本见根目录的 [LICENSE](LICENSE)，许可说明可参阅 <https://www.gnu.org/licenses/gpl-3.0.html>。
+
+本项目按“现状”提供，不附带任何明示或暗示的担保；第三方组件的许可见下一节。
 
 ## 第三方组件
 

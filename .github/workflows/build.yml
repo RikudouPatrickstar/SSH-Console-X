@@ -124,6 +124,7 @@ jobs:
           mkdir -p "${STAGE}"
           cp "dist/ssh-console-x${EXT}" "${STAGE}/"
           cp README.md "${STAGE}/"
+          cp LICENSE "${STAGE}/"
           if [[ "${GOOS}" == "windows" ]]; then
             # Windows 使用 zip 压缩包，其余系统使用 tar.gz
             (cd "${STAGE}" && zip -qr "../${NAME}.zip" .)
