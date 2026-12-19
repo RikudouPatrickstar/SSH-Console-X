@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body class="terminal-body">
-  <div class="terminal-page" id="terminal-page" data-server-id="{{.Server.ID}}">
+  <div class="terminal-page" id="terminal-page" data-project-id="{{.Project.ID}}" data-server-id="{{.Server.ID}}">
     <header class="terminal-bar">
       <div class="terminal-bar-left">
-        <a class="terminal-back" href="/" title="返回服务器列表">← 返回</a>
+        <a class="terminal-back" href="/projects/{{.Project.ID}}" title="返回服务器列表">← 返回</a>
         <div class="terminal-server">
           <span class="terminal-title">{{.Server.Name}}</span>
           <span class="terminal-subtitle">{{.Server.Username}}@{{.Server.Host}}:{{.Server.Port}}</span>

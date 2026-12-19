@@ -1,0 +1,42 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <a class="back-link" href="/projects">← 返回项目列表</a>
+    <h1>{{if .IsEdit}}编辑项目{{else}}新增项目{{end}}</h1>
+    <p class="page-subtitle">{{if .IsEdit}}修改项目名称与描述，项目下的服务器配置不受影响。{{else}}创建一个新项目，用于归类管理服务器连接配置。{{end}}</p>
+  </div>
+</div>
+
+<div class="settings-grid">
+  <section class="card settings-card">
+    <h2>项目信息</h2>
+    <form method="post" action="{{if .IsEdit}}/projects/{{.Project.ID}}{{else}}/projects{{end}}" class="form-stack" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <div class="field">
+        <label for="project-name">项目名称 <em>*</em></label>
+        <input id="project-name" name="name" value="{{.FormValue "name"}}" required maxlength="64" autofocus placeholder="例如：生产环境运维">
+      </div>
+      <div class="field">
+        <label for="project-description">项目描述</label>
+        <textarea id="project-description" name="description" rows="4" maxlength="500" placeholder="可选，简单说明项目的用途">{{.FormValue "description"}}</textarea>
+      </div>
+      <div class="form-actions-inline">
+        <button type="submit" class="btn btn-primary">{{if .IsEdit}}保存修改{{else}}创建项目{{end}}</button>
+        <a class="btn btn-secondary" href="/projects">取消</a>
+      </div>
+    </form>
+  </section>
+
+  {{if .IsEdit}}
+  <section class="card settings-card">
+    <h2>项目信息</h2>
+    <dl class="info-list">
+      <div><dt>项目 ID</dt><dd class="mono">{{.Project.ID}}</dd></div>
+      <div><dt>创建时间</dt><dd>{{formatTime .Project.CreatedAt}}</dd></div>
+      <div><dt>服务器数量</dt><dd>{{len .Project.Servers}} 台</dd></div>
+    </dl>
+    <p class="hint">项目下的服务器连接配置保存在服务端的 <code>config.json</code> 中，服务器密码、私钥与口令均经过加密后存储。</p>
+  </section>
+  {{end}}
+</div>
+{{end}}

@@ -597,6 +597,73 @@ h3 {
   border-top: 1px solid var(--border);
 }
 
+/* ===== 项目列表 ===== */
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+.project-card {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.project-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-card-head h2 {
+  font-size: 17px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.project-card-head h2 a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.project-card-head h2 a:hover {
+  color: var(--primary);
+}
+
+.project-desc {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1;
+}
+
+.project-meta {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.project-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.form-actions-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 /* ===== 表单 ===== */
 .form-card {
   overflow: hidden;

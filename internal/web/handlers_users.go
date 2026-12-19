@@ -143,7 +143,7 @@ func friendlyUserError(err error) string {
 	case errors.Is(err, config.ErrUsernameExists):
 		return "该用户名已存在，请更换一个用户名。"
 	case errors.Is(err, config.ErrLastAdmin):
-		return "项目中至少需要保留一名管理员。"
+		return "系统中至少需要保留一名管理员。"
 	default:
 		return err.Error()
 	}

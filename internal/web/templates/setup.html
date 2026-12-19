@@ -1,15 +1,15 @@
 {{define "content"}}
 <section class="auth-card auth-card-wide">
   <div class="auth-card-head">
-    <h1>初始化项目</h1>
-    <p>首次使用请创建项目和首位管理员账号，管理员可继续在项目中添加其他成员。</p>
+    <h1>初始化系统</h1>
+    <p>首次使用请创建首个项目和首位管理员账号，登录后管理员还可以继续创建更多项目并添加其他成员。</p>
   </div>
   {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
   <form method="post" action="/setup" class="form-stack" autocomplete="off">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     <div class="form-grid">
       <div class="field field-full">
-        <label for="project-name">项目名称 <em>*</em></label>
+        <label for="project-name">首个项目名称 <em>*</em></label>
         <input id="project-name" name="project_name" value="{{.FormValue "project_name"}}" required maxlength="64" autofocus placeholder="例如：生产环境运维">
       </div>
       <div class="field field-full">

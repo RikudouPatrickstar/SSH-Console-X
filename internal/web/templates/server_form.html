@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <a class="back-link" href="/">← 返回服务器列表</a>
+    <a class="back-link" href="/projects/{{.Project.ID}}">← 返回服务器列表</a>
     <h1>{{if .IsEdit}}编辑服务器{{else}}新增服务器{{end}}</h1>
     <p class="page-subtitle">
       {{if .IsEdit}}修改服务器连接信息；登录密码、私钥与口令留空时保持原值。{{else}}填写 SSH 连接信息，保存后即可在浏览器中连接。{{end}}
@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<form method="post" action="{{if .IsEdit}}/servers/{{.Server.ID}}{{else}}/servers{{end}}" class="form-card card" autocomplete="off" id="server-form">
+<form method="post" action="{{if .IsEdit}}/projects/{{.Project.ID}}/servers/{{.Server.ID}}{{else}}/projects/{{.Project.ID}}/servers{{end}}" class="form-card card" autocomplete="off" id="server-form">
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
 
   <section class="form-section">
@@ -63,7 +63,7 @@
           {{if .IsEdit}}<small class="hint">留空表示保持已保存的密码</small>{{else}}<em>*</em>{{end}}
         </label>
         <div class="password-wrap">
-          <input id="server-password" type="password" name="password" autocomplete="new-password" maxlength="256" {{if not .IsEdit}}required{{end}} placeholder="{{if .IsEdit}}不修改请留空{{else}}请输入 SSH 登录密码{{end}}">
+          <input id="server-password" type="password" name="password" autocomplete="new-password" maxlength="256" {{if not .IsEdit}}required{{end}} {{if ne (.FormValue "auth_type") "password"}}disabled{{end}} placeholder="{{if .IsEdit}}不修改请留空{{else}}请输入 SSH 登录密码{{end}}">
           <button type="button" class="password-toggle" data-toggle-password>显示</button>
         </div>
       </div>
@@ -72,10 +72,10 @@
         <label for="server-private-key">私钥内容
           {{if .IsEdit}}<small class="hint">留空表示保持已保存的私钥</small>{{else}}<em>*</em>{{end}}
         </label>
-        <textarea id="server-private-key" name="private_key" class="mono textarea-key" rows="7" spellcheck="false" autocomplete="off" placeholder="{{if .IsEdit}}不修改请留空{{else}}-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----{{end}}" {{if not .IsEdit}}required{{end}}></textarea>
+        <textarea id="server-private-key" name="private_key" class="mono textarea-key" rows="7" spellcheck="false" autocomplete="off" placeholder="{{if .IsEdit}}不修改请留空{{else}}-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----{{end}}" {{if not .IsEdit}}required{{end}} {{if ne (.FormValue "auth_type") "key"}}disabled{{end}}></textarea>
         <div class="sub-field">
           <label for="server-passphrase">私钥口令 <small class="hint">{{if .IsEdit}}留空保持已保存的口令{{else}}私钥未加密时留空{{end}}</small></label>
-          <input id="server-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" placeholder="{{if .IsEdit}}不修改请留空{{else}}可选{{end}}">
+          <input id="server-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}} placeholder="{{if .IsEdit}}不修改请留空{{else}}可选{{end}}">
         </div>
       </div>
     </div>
@@ -83,7 +83,7 @@
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{if .IsEdit}}保存修改{{else}}保存服务器{{end}}</button>
-    <a class="btn btn-secondary" href="/">取消</a>
+    <a class="btn btn-secondary" href="/projects/{{.Project.ID}}">取消</a>
   </div>
 </form>
 
@@ -95,7 +95,7 @@
     <p class="hint">首次连接时自动记录并信任该指纹，后续连接会校验是否一致。</p>
   </div>
 </div>
-<form method="post" action="/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="确定要清除已信任的主机密钥指纹吗？下次连接时将重新信任新的主机密钥。">
+<form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="确定要清除已信任的主机密钥指纹吗？下次连接时将重新信任新的主机密钥。">
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
   <div>
     <h2>重置主机密钥指纹</h2>

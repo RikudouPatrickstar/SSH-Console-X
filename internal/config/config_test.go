@@ -1,11 +1,15 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // 创建临时数据目录。
@@ -19,18 +23,32 @@ func tempStore(t *testing.T) (*Store, string) {
 	return store, dir
 }
 
-func TestCreateProjectAndAuthenticate(t *testing.T) {
+// initializedStore 创建并完成初始化的测试存储。
+func initializedStore(t *testing.T) (*Store, string, *Project) {
+	t.Helper()
+	store, dir := tempStore(t)
+	if err := store.Initialize("测试项目", "项目描述", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	projects := store.ListProjects()
+	if len(projects) != 1 {
+		t.Fatalf("初始化后应有 1 个项目，实际 %d 个", len(projects))
+	}
+	return store, dir, projects[0]
+}
+
+func TestInitializeAndAuthenticate(t *testing.T) {
 	store, _ := tempStore(t)
-	if store.HasProject() {
-		t.Fatal("首次打开不应存在项目")
+	if store.Initialized() {
+		t.Fatal("首次打开不应处于已初始化状态")
 	}
-	if err := store.CreateProject("测试项目", "项目描述", "admin", "admin1234"); err != nil {
-		t.Fatalf("初始化项目失败：%v", err)
+	if err := store.Initialize("测试项目", "项目描述", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
 	}
-	if !store.HasProject() {
-		t.Fatal("初始化后项目应存在")
+	if !store.Initialized() {
+		t.Fatal("初始化后应处于已初始化状态")
 	}
-	if err := store.CreateProject("重复项目", "", "other", "other1234"); err != ErrAlreadyInitialized {
+	if err := store.Initialize("重复项目", "", "other", "other1234"); err != ErrAlreadyInitialized {
 		t.Fatalf("重复初始化应返回 ErrAlreadyInitialized，实际：%v", err)
 	}
 
@@ -52,7 +70,7 @@ func TestCreateProjectAndAuthenticate(t *testing.T) {
 	}
 }
 
-func TestProjectValidation(t *testing.T) {
+func TestInitializeValidation(t *testing.T) {
 	store, _ := tempStore(t)
 	cases := []struct {
 		name     string
@@ -68,22 +86,85 @@ func TestProjectValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := store.CreateProject(tc.project, "", tc.username, tc.password); err == nil {
-				t.Fatal("期望校验失败，但创建成功")
+			if err := store.Initialize(tc.project, "", tc.username, tc.password); err == nil {
+				t.Fatal("期望校验失败，但初始化成功")
 			}
 		})
 	}
-	if store.HasProject() {
-		t.Fatal("校验失败后不应创建项目")
+	if store.Initialized() {
+		t.Fatal("校验失败后不应完成初始化")
+	}
+}
+
+func TestProjectCRUD(t *testing.T) {
+	store, dir, first := initializedStore(t)
+
+	second, err := store.AddProject("测试项目二", "第二个项目")
+	if err != nil {
+		t.Fatalf("新增项目失败：%v", err)
+	}
+	if _, err := store.AddProject(" 测试项目二 ", "重名"); err != ErrProjectNameExists {
+		t.Fatalf("重复项目名应返回 ErrProjectNameExists，实际：%v", err)
+	}
+	if _, err := store.AddProject("", ""); err == nil {
+		t.Fatal("空项目名应校验失败")
+	}
+	projects := store.ListProjects()
+	if len(projects) != 2 {
+		t.Fatalf("应有 2 个项目，实际 %d 个", len(projects))
+	}
+
+	if err := store.UpdateProject(second.ID, "测试项目二（新）", "新描述"); err != nil {
+		t.Fatalf("修改项目失败：%v", err)
+	}
+	if err := store.UpdateProject(second.ID, first.Name, ""); err != ErrProjectNameExists {
+		t.Fatalf("修改为已有项目名应失败，实际：%v", err)
+	}
+	updated, err := store.GetProject(second.ID)
+	if err != nil {
+		t.Fatalf("读取项目失败：%v", err)
+	}
+	if updated.Name != "测试项目二（新）" || updated.Description != "新描述" {
+		t.Fatalf("项目修改结果不正确：%+v", updated)
+	}
+
+	// 重新打开验证持久化
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开失败：%v", err)
+	}
+	if got := reopened.ListProjects(); len(got) != 2 || got[1].Name != "测试项目二（新）" {
+		t.Fatalf("项目修改未持久化：%+v", got)
+	}
+
+	if err := reopened.DeleteProject(second.ID); err != nil {
+		t.Fatalf("删除项目失败：%v", err)
+	}
+	if _, err := reopened.GetProject(second.ID); err != ErrProjectNotFound {
+		t.Fatalf("删除后应返回 ErrProjectNotFound，实际：%v", err)
+	}
+	if err := reopened.DeleteProject(second.ID); err != ErrProjectNotFound {
+		t.Fatalf("重复删除应返回 ErrProjectNotFound，实际：%v", err)
+	}
+
+	// 删除全部项目后系统仍保持已初始化状态，管理员可以继续登录并创建项目。
+	if err := reopened.DeleteProject(first.ID); err != nil {
+		t.Fatalf("删除最后一个项目失败：%v", err)
+	}
+	if len(reopened.ListProjects()) != 0 {
+		t.Fatal("项目应已全部删除")
+	}
+	if !reopened.Initialized() {
+		t.Fatal("删除全部项目后系统仍应处于已初始化状态")
+	}
+	if _, err := reopened.Authenticate("admin", "admin1234"); err != nil {
+		t.Fatalf("删除项目后管理员仍应能登录：%v", err)
 	}
 }
 
 func TestPersistenceAndSecretEncryption(t *testing.T) {
-	store, dir := tempStore(t)
-	if err := store.CreateProject("生产项目", "用于测试持久化", "admin", "admin1234"); err != nil {
-		t.Fatalf("初始化项目失败：%v", err)
-	}
-	created, err := store.CreateServer(ServerInput{
+	store, dir, project := initializedStore(t)
+	created, err := store.CreateServer(project.ID, ServerInput{
 		Name:        "Web 服务器",
 		Host:        "192.0.2.10",
 		Port:        2222,
@@ -95,7 +176,7 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建服务器失败：%v", err)
 	}
-	if _, err := store.CreateServer(ServerInput{
+	keyServer, err := store.CreateServer(project.ID, ServerInput{
 		Name:       "密钥服务器",
 		Host:       "192.0.2.11",
 		Port:       22,
@@ -103,7 +184,8 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 		AuthType:   AuthPrivateKey,
 		PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END OPENSSH PRIVATE KEY-----",
 		Passphrase: "key-passphrase",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("创建密钥服务器失败：%v", err)
 	}
 
@@ -134,39 +216,118 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新打开配置失败：%v", err)
 	}
-	project := reopened.Project()
-	if project == nil || project.Name != "生产项目" {
-		t.Fatalf("项目信息不正确：%+v", project)
+	reopenedProject, err := reopened.GetProject(project.ID)
+	if err != nil || reopenedProject.Name != "测试项目" {
+		t.Fatalf("项目信息不正确：%+v，错误：%v", reopenedProject, err)
 	}
-	server, err := reopened.GetServer(created.ID)
+	server, err := reopened.GetServer(project.ID, created.ID)
 	if err != nil {
 		t.Fatalf("读取服务器失败：%v", err)
 	}
 	if server.Password != "super-secret-password" || server.Port != 2222 {
 		t.Fatalf("服务器配置还原不正确：%+v", server)
 	}
-	keyServerID := ""
-	for _, srv := range project.Servers {
-		if srv.Name == "密钥服务器" {
-			keyServerID = srv.ID
-			break
-		}
-	}
-	keyServer, err := reopened.GetServer(keyServerID)
+	restoredKeyServer, err := reopened.GetServer(project.ID, keyServer.ID)
 	if err != nil {
 		t.Fatalf("读取密钥服务器失败：%v", err)
 	}
-	if !strings.Contains(keyServer.PrivateKey, "secret-key-material") || keyServer.Passphrase != "key-passphrase" {
-		t.Fatalf("私钥配置还原不正确：%+v", keyServer)
+	if !strings.Contains(restoredKeyServer.PrivateKey, "secret-key-material") || restoredKeyServer.Passphrase != "key-passphrase" {
+		t.Fatalf("私钥配置还原不正确：%+v", restoredKeyServer)
 	}
 }
 
-func TestServerCRUD(t *testing.T) {
-	store, _ := tempStore(t)
-	if err := store.CreateProject("项目", "", "admin", "admin1234"); err != nil {
-		t.Fatalf("初始化失败：%v", err)
+func TestLegacySingleProjectMigration(t *testing.T) {
+	store, dir := tempStore(t)
+	hash, err := bcrypt.GenerateFromPassword([]byte("admin1234"), bcryptCost)
+	if err != nil {
+		t.Fatalf("生成密码哈希失败：%v", err)
 	}
-	created, err := store.CreateServer(ServerInput{
+	encryptedPassword, err := encryptSecret(store.key, "legacy-password")
+	if err != nil {
+		t.Fatalf("加密测试密码失败：%v", err)
+	}
+	legacy := map[string]any{
+		"version": 1,
+		"project": map[string]any{
+			"id":          "legacy-project",
+			"name":        "旧版项目",
+			"description": "单项目版本",
+			"created_at":  time.Now().UTC().Format(time.RFC3339Nano),
+			"users": []map[string]any{{
+				"id":            "legacy-user",
+				"username":      "admin",
+				"password_hash": string(hash),
+				"role":          "admin",
+				"created_at":    time.Now().UTC().Format(time.RFC3339Nano),
+			}},
+			"servers": []map[string]any{{
+				"id":         "legacy-server",
+				"name":       "旧版服务器",
+				"host":       "192.0.2.1",
+				"port":       22,
+				"username":   "root",
+				"auth_type":  "password",
+				"password":   encryptedPassword,
+				"created_at": time.Now().UTC().Format(time.RFC3339Nano),
+				"updated_at": time.Now().UTC().Format(time.RFC3339Nano),
+			}},
+		},
+	}
+	data, err := json.MarshalIndent(legacy, "", "  ")
+	if err != nil {
+		t.Fatalf("序列化旧版配置失败：%v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), data, 0o600); err != nil {
+		t.Fatalf("写入旧版配置失败：%v", err)
+	}
+
+	migrated, err := Open(dir)
+	if err != nil {
+		t.Fatalf("迁移旧版配置失败：%v", err)
+	}
+	if !migrated.Initialized() {
+		t.Fatal("迁移后应保留用户")
+	}
+	if _, err := migrated.Authenticate("admin", "admin1234"); err != nil {
+		t.Fatalf("迁移后应能使用原账号登录：%v", err)
+	}
+	project, err := migrated.GetProject("legacy-project")
+	if err != nil || project.Name != "旧版项目" {
+		t.Fatalf("迁移后项目信息不正确：%+v，错误：%v", project, err)
+	}
+	server, err := migrated.GetServer("legacy-project", "legacy-server")
+	if err != nil || server.Password != "legacy-password" {
+		t.Fatalf("迁移后服务器密码未正确解密：%+v，错误：%v", server, err)
+	}
+
+	// 写回的配置文件应为版本 2 结构，不再包含旧版 project 字段。
+	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatalf("读取迁移后的配置文件失败：%v", err)
+	}
+	var disk map[string]any
+	if err := json.Unmarshal(raw, &disk); err != nil {
+		t.Fatalf("解析迁移后的配置文件失败：%v", err)
+	}
+	if disk["version"].(float64) != configVersion {
+		t.Fatalf("迁移后版本号应为 %d，实际：%v", configVersion, disk["version"])
+	}
+	if _, exists := disk["project"]; exists {
+		t.Fatal("迁移后不应再写回旧版 project 字段")
+	}
+	if _, exists := disk["projects"]; !exists {
+		t.Fatal("迁移后应包含 projects 字段")
+	}
+}
+
+func TestServerCRUDAndProjectIsolation(t *testing.T) {
+	store, _, project := initializedStore(t)
+	otherProject, err := store.AddProject("另一个项目", "")
+	if err != nil {
+		t.Fatalf("新增项目失败：%v", err)
+	}
+
+	created, err := store.CreateServer(project.ID, ServerInput{
 		Name:     "节点一",
 		Host:     "192.0.2.1",
 		Port:     22,
@@ -180,8 +341,21 @@ func TestServerCRUD(t *testing.T) {
 	if created.Port != 22 || created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
 		t.Fatalf("创建结果不正确：%+v", created)
 	}
+	if _, err := store.GetServer(otherProject.ID, created.ID); err != ErrServerNotFound {
+		t.Fatalf("不应能跨项目读取服务器，实际错误：%v", err)
+	}
+	if _, err := store.CreateServer("不存在的项目", ServerInput{
+		Name:     "节点",
+		Host:     "192.0.2.1",
+		Port:     22,
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "password",
+	}); err != ErrProjectNotFound {
+		t.Fatalf("为不存在的项目创建服务器应返回 ErrProjectNotFound，实际：%v", err)
+	}
 
-	updated, err := store.UpdateServer(created.ID, ServerInput{
+	updated, err := store.UpdateServer(project.ID, created.ID, ServerInput{
 		Name:        "节点一（已修改）",
 		Host:        "192.0.2.2",
 		Port:        2200,
@@ -197,35 +371,53 @@ func TestServerCRUD(t *testing.T) {
 		t.Fatalf("修改结果不正确：%+v", updated)
 	}
 
-	if err := store.SetHostKeyFingerprint(created.ID, "SHA256:abc"); err != nil {
+	if err := store.SetHostKeyFingerprint(project.ID, created.ID, "SHA256:abc"); err != nil {
 		t.Fatalf("记录主机指纹失败：%v", err)
 	}
-	server, _ := store.GetServer(created.ID)
+	server, _ := store.GetServer(project.ID, created.ID)
 	if server.HostKeyFingerprint != "SHA256:abc" {
 		t.Fatalf("主机指纹未保存：%+v", server)
 	}
-	if err := store.ClearHostKeyFingerprint(created.ID); err != nil {
+	if err := store.ClearHostKeyFingerprint(project.ID, created.ID); err != nil {
 		t.Fatalf("清除主机指纹失败：%v", err)
 	}
-	server, _ = store.GetServer(created.ID)
+	server, _ = store.GetServer(project.ID, created.ID)
 	if server.HostKeyFingerprint != "" {
 		t.Fatal("主机指纹应已清除")
 	}
 
-	if err := store.DeleteServer(created.ID); err != nil {
+	if err := store.DeleteServer(project.ID, created.ID); err != nil {
 		t.Fatalf("删除失败：%v", err)
 	}
-	if _, err := store.GetServer(created.ID); err != ErrServerNotFound {
+	if _, err := store.GetServer(project.ID, created.ID); err != ErrServerNotFound {
 		t.Fatalf("删除后应返回 ErrServerNotFound，实际：%v", err)
 	}
-	if err := store.DeleteServer(created.ID); err != ErrServerNotFound {
+	if err := store.DeleteServer(project.ID, created.ID); err != ErrServerNotFound {
 		t.Fatalf("重复删除应返回 ErrServerNotFound，实际：%v", err)
+	}
+
+	// 删除项目时应一并删除其服务器配置。
+	keep, err := store.CreateServer(otherProject.ID, ServerInput{
+		Name:     "保留检查",
+		Host:     "192.0.2.9",
+		Port:     22,
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "password",
+	})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	if err := store.DeleteProject(otherProject.ID); err != nil {
+		t.Fatalf("删除项目失败：%v", err)
+	}
+	if _, err := store.GetServer(otherProject.ID, keep.ID); err != ErrProjectNotFound {
+		t.Fatalf("删除项目后其服务器应不可访问，实际错误：%v", err)
 	}
 }
 
 func TestServerValidation(t *testing.T) {
-	store, _ := tempStore(t)
-	_ = store.CreateProject("项目", "", "admin", "admin1234")
+	store, _, project := initializedStore(t)
 	base := ServerInput{Name: "节点", Host: "192.0.2.1", Port: 22, Username: "root", AuthType: AuthPassword, Password: "password"}
 	cases := []struct {
 		name   string
@@ -245,7 +437,7 @@ func TestServerValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			input := base
 			tc.modify(&input)
-			if _, err := store.CreateServer(input); err == nil {
+			if _, err := store.CreateServer(project.ID, input); err == nil {
 				t.Fatal("期望校验失败，但创建成功")
 			}
 		})
@@ -253,10 +445,7 @@ func TestServerValidation(t *testing.T) {
 }
 
 func TestUserManagementAndLastAdmin(t *testing.T) {
-	store, _ := tempStore(t)
-	if err := store.CreateProject("项目", "", "admin", "admin1234"); err != nil {
-		t.Fatalf("初始化失败：%v", err)
-	}
+	store, _, _ := initializedStore(t)
 	admin, _ := store.Authenticate("admin", "admin1234")
 
 	member, err := store.AddUser("member", "member1234", RoleMember)
@@ -305,36 +494,14 @@ func TestUserManagementAndLastAdmin(t *testing.T) {
 	}
 }
 
-func TestUpdateProject(t *testing.T) {
-	store, dir := tempStore(t)
-	if err := store.UpdateProject("新项目", "描述"); err != ErrNotInitialized {
-		t.Fatalf("未初始化时应返回 ErrNotInitialized，实际：%v", err)
-	}
-	_ = store.CreateProject("项目", "原描述", "admin", "admin1234")
-	if err := store.UpdateProject("新名称", "新描述"); err != nil {
-		t.Fatalf("更新项目失败：%v", err)
-	}
-	reopened, err := Open(dir)
-	if err != nil {
-		t.Fatalf("重新打开失败：%v", err)
-	}
-	project := reopened.Project()
-	if project.Name != "新名称" || project.Description != "新描述" {
-		t.Fatalf("项目更新未持久化：%+v", project)
-	}
-}
-
 func TestConcurrentUpdates(t *testing.T) {
-	store, _ := tempStore(t)
-	if err := store.CreateProject("项目", "", "admin", "admin1234"); err != nil {
-		t.Fatalf("初始化失败：%v", err)
-	}
+	store, _, project := initializedStore(t)
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = store.CreateServer(ServerInput{
+			_, _ = store.CreateServer(project.ID, ServerInput{
 				Name:     "并发节点",
 				Host:     "192.0.2.1",
 				Port:     22,
@@ -345,7 +512,11 @@ func TestConcurrentUpdates(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := len(store.ListServers()); got != 8 {
+	servers, err := store.ListServers(project.ID)
+	if err != nil {
+		t.Fatalf("读取服务器列表失败：%v", err)
+	}
+	if got := len(servers); got != 8 {
 		t.Fatalf("并发创建后服务器数量应为 8，实际：%d", got)
 	}
 }

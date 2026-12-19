@@ -42,7 +42,12 @@ type wsClientMessage struct {
 
 // handleTerminalPage 展示 SSH 终端页面。
 func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	server, err := s.store.GetServer(r.PathValue("id"))
+	project, err := s.store.GetProject(r.PathValue("id"))
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
+		return
+	}
+	server, err := s.store.GetServer(project.ID, r.PathValue("serverID"))
 	if err != nil {
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
@@ -50,6 +55,7 @@ func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess
 	data := s.newPageData(r, sess, user)
 	data.Title = server.Name + " · SSH 终端"
 	data.Active = "servers"
+	data.Project = project
 	data.Server = server
 	s.renderPage(w, "terminal", "layout", data, http.StatusOK)
 }
@@ -61,9 +67,10 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "未登录或会话已过期，请刷新页面重新登录。", http.StatusUnauthorized)
 		return
 	}
-	server, err := s.store.GetServer(r.URL.Query().Get("server"))
+	projectID := r.URL.Query().Get("project")
+	server, err := s.store.GetServer(projectID, r.URL.Query().Get("server"))
 	if err != nil {
-		http.Error(w, "服务器配置不存在或已被删除。", http.StatusNotFound)
+		http.Error(w, "项目或服务器配置不存在或已被删除。", http.StatusNotFound)
 		return
 	}
 
@@ -92,7 +99,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(wsMaxMessageBytes)
 
 	log.Printf("用户 %s 打开服务器“%s”（%s）的终端", user.Username, server.Name, server.Address())
-	if err := s.runSSHSession(r.Context(), conn, server); err != nil {
+	if err := s.runSSHSession(r.Context(), conn, projectID, server); err != nil {
 		log.Printf("服务器“%s”的 SSH 会话结束：%v", server.Name, err)
 	}
 }
@@ -134,10 +141,10 @@ func (w *wsWriter) sendClosed(message string) {
 }
 
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
-func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, server *config.Server) error {
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server) error {
 	writer := &wsWriter{conn: conn}
 
-	client, err := s.dialSSH(server)
+	client, err := s.dialSSH(projectID, server)
 	if err != nil {
 		writer.sendError(err.Error())
 		return err
@@ -313,7 +320,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, server
 }
 
 // dialSSH 根据服务器配置建立 SSH 客户端连接。
-func (s *Server) dialSSH(server *config.Server) (*ssh.Client, error) {
+func (s *Server) dialSSH(projectID string, server *config.Server) (*ssh.Client, error) {
 	var authMethods []ssh.AuthMethod
 	switch server.AuthType {
 	case config.AuthPassword:
@@ -374,7 +381,7 @@ func (s *Server) dialSSH(server *config.Server) (*ssh.Client, error) {
 		return nil, fmt.Errorf("SSH 握手失败：%w", err)
 	}
 	if firstSeenFingerprint != "" {
-		if err := s.store.SetHostKeyFingerprint(server.ID, firstSeenFingerprint); err != nil {
+		if err := s.store.SetHostKeyFingerprint(projectID, server.ID, firstSeenFingerprint); err != nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("保存主机密钥指纹失败：%w", err)
 		}

@@ -1,0 +1,49 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>项目管理</h1>
+    <p class="page-subtitle">每个项目独立管理一组服务器连接配置。管理员可以新增、编辑和删除项目，所有登录用户都可以进入项目维护并使用服务器。</p>
+  </div>
+  {{if .User.IsAdmin}}
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
+  </div>
+  {{end}}
+</div>
+
+{{if .Projects}}
+<div class="project-grid">
+  {{range .Projects}}
+  <article class="card project-card">
+    <div class="project-card-head">
+      <h2><a href="/projects/{{.ID}}">{{.Name}}</a></h2>
+      <span class="badge badge-muted">{{len .Servers}} 台服务器</span>
+    </div>
+    <p class="project-desc">{{if .Description}}{{.Description}}{{else}}暂无项目描述{{end}}</p>
+    <div class="project-meta">创建于 {{formatTime .CreatedAt}}</div>
+    <div class="project-actions">
+      <a class="btn btn-sm btn-primary" href="/projects/{{.ID}}">进入项目</a>
+      {{if $.User.IsAdmin}}
+      <a class="btn btn-sm btn-secondary" href="/projects/{{.ID}}/edit">编辑</a>
+      <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除项目“{{.Name}}”吗？项目下的 {{len .Servers}} 台服务器配置也会一并删除，此操作不可恢复。">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+        <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
+      </form>
+      {{end}}
+    </div>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<div class="empty-state card">
+  <div class="empty-icon" aria-hidden="true">▤</div>
+  <h2>还没有项目</h2>
+  {{if .User.IsAdmin}}
+  <p>创建第一个项目，即可在项目中添加并管理服务器连接。</p>
+  <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
+  {{else}}
+  <p>当前没有可用的项目，请联系管理员创建。</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}

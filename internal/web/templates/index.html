@@ -1,13 +1,15 @@
 {{define "content"}}
 <div class="page-head">
   <div>
+    <a class="back-link" href="/projects">← 全部项目</a>
     <h1>服务器连接</h1>
     <p class="page-subtitle">
       {{if .Project.Description}}{{.Project.Description}}{{else}}管理项目“{{.Project.Name}}”下的 SSH 服务器连接配置。{{end}}
     </p>
   </div>
   <div class="page-actions">
-    <a class="btn btn-primary" href="/servers/new">＋ 新增服务器</a>
+    {{if .User.IsAdmin}}<a class="btn btn-secondary" href="/projects/{{.Project.ID}}/edit">项目设置</a>{{end}}
+    <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
   </div>
 </div>
 
@@ -49,9 +51,9 @@
           </td>
           <td>
             <div class="row-actions">
-              <a class="btn btn-sm btn-primary" href="/servers/{{.ID}}/terminal" target="_blank" rel="noopener">连接</a>
-              <a class="btn btn-sm btn-secondary" href="/servers/{{.ID}}/edit">编辑</a>
-              <form method="post" action="/servers/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除服务器“{{.Name}}”吗？此操作不可恢复。">
+              <a class="btn btn-sm btn-primary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal" target="_blank" rel="noopener">连接</a>
+              <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/edit">编辑</a>
+              <form method="post" action="/projects/{{$.Project.ID}}/servers/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除服务器“{{.Name}}”吗？此操作不可恢复。">
                 <input type="hidden" name="_csrf" value="{{$.CSRF}}">
                 <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
               </form>
@@ -68,8 +70,8 @@
 <div class="empty-state card">
   <div class="empty-icon" aria-hidden="true">&gt;_</div>
   <h2>还没有服务器配置</h2>
-  <p>添加第一台服务器，即可在浏览器中打开 SSH 终端。</p>
-  <a class="btn btn-primary" href="/servers/new">＋ 新增服务器</a>
+  <p>在项目“{{.Project.Name}}”中添加第一台服务器，即可在浏览器中打开 SSH 终端。</p>
+  <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
 </div>
 {{end}}
 {{end}}

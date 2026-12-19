@@ -148,17 +148,18 @@ func extractCSRF(t *testing.T, body []byte) string {
 }
 
 // newTestStore 创建已初始化的测试存储。
-func newTestStore(t *testing.T, withFakeSSH bool) (*config.Store, *fakeSSHServer, *config.Server) {
+func newTestStore(t *testing.T, withFakeSSH bool) (*config.Store, *fakeSSHServer, *config.Project, *config.Server) {
 	t.Helper()
 	store, err := config.Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("打开测试配置失败：%v", err)
 	}
-	if err := store.CreateProject("测试项目", "用于自动化测试", "admin", "admin1234"); err != nil {
+	if err := store.Initialize("测试项目", "用于自动化测试", "admin", "admin1234"); err != nil {
 		t.Fatalf("初始化测试项目失败：%v", err)
 	}
+	project := store.ListProjects()[0]
 	if !withFakeSSH {
-		return store, nil, nil
+		return store, nil, project, nil
 	}
 	fake := startFakeSSHServer(t, "ssh-password")
 	host, portText, err := net.SplitHostPort(fake.addr)
@@ -166,7 +167,7 @@ func newTestStore(t *testing.T, withFakeSSH bool) (*config.Store, *fakeSSHServer
 		t.Fatalf("解析测试 SSH 地址失败：%v", err)
 	}
 	port, _ := net.LookupPort("tcp", portText)
-	server, err := store.CreateServer(config.ServerInput{
+	server, err := store.CreateServer(project.ID, config.ServerInput{
 		Name:     "测试服务器",
 		Host:     host,
 		Port:     port,
@@ -177,7 +178,7 @@ func newTestStore(t *testing.T, withFakeSSH bool) (*config.Store, *fakeSSHServer
 	if err != nil {
 		t.Fatalf("创建测试服务器失败：%v", err)
 	}
-	return store, fake, server
+	return store, fake, project, server
 }
 
 // readWSUntilText 读取 WebSocket 消息，直到收到指定类型的文本消息或超时。
@@ -233,7 +234,7 @@ func readWSOutputUntil(t *testing.T, conn *websocket.Conn, want string, timeout 
 // ===== 测试用例 =====
 
 func TestSSHTerminalBridge(t *testing.T) {
-	store, fake, server := newTestStore(t, true)
+	store, fake, project, server := newTestStore(t, true)
 	webServer, err := New(store)
 	if err != nil {
 		t.Fatalf("创建 Web 服务失败：%v", err)
@@ -247,7 +248,7 @@ func TestSSHTerminalBridge(t *testing.T) {
 		t.Fatalf("创建测试会话失败：%v", err)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
 	header := http.Header{}
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
@@ -279,7 +280,7 @@ func TestSSHTerminalBridge(t *testing.T) {
 	}
 
 	// 首次连接后应持久化主机密钥指纹
-	saved, err := store.GetServer(server.ID)
+	saved, err := store.GetServer(project.ID, server.ID)
 	if err != nil {
 		t.Fatalf("读取服务器配置失败：%v", err)
 	}
@@ -292,9 +293,9 @@ func TestSSHTerminalBridge(t *testing.T) {
 }
 
 func TestSSHTerminalFingerprintMismatch(t *testing.T) {
-	store, _, server := newTestStore(t, true)
+	store, _, project, server := newTestStore(t, true)
 	// 预先写入错误的主机密钥指纹，模拟中间人攻击或主机密钥变化
-	if err := store.SetHostKeyFingerprint(server.ID, "SHA256:错误的指纹"); err != nil {
+	if err := store.SetHostKeyFingerprint(project.ID, server.ID, "SHA256:错误的指纹"); err != nil {
 		t.Fatalf("设置错误指纹失败：%v", err)
 	}
 	webServer, err := New(store)
@@ -306,7 +307,7 @@ func TestSSHTerminalFingerprintMismatch(t *testing.T) {
 
 	user := store.UserByUsername("admin")
 	session, _ := webServer.sessions.Create(user.ID)
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
 	header := http.Header{}
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
@@ -320,21 +321,21 @@ func TestSSHTerminalFingerprintMismatch(t *testing.T) {
 		t.Fatalf("错误信息应提示指纹不匹配，实际：%s", message["message"])
 	}
 	// 错误指纹不应被覆盖
-	saved, _ := store.GetServer(server.ID)
+	saved, _ := store.GetServer(project.ID, server.ID)
 	if saved.HostKeyFingerprint != "SHA256:错误的指纹" {
 		t.Fatalf("指纹不匹配时不应覆盖已保存指纹，实际：%s", saved.HostKeyFingerprint)
 	}
 }
 
 func TestSSHTerminalFailedAuthDoesNotTrustHost(t *testing.T) {
-	store, _, _ := newTestStore(t, false)
+	store, _, project, _ := newTestStore(t, false)
 	fake := startFakeSSHServer(t, "正确密码")
 	host, portText, err := net.SplitHostPort(fake.addr)
 	if err != nil {
 		t.Fatalf("解析测试 SSH 地址失败：%v", err)
 	}
 	port, _ := net.LookupPort("tcp", portText)
-	server, err := store.CreateServer(config.ServerInput{
+	server, err := store.CreateServer(project.ID, config.ServerInput{
 		Name:     "密码错误的服务器",
 		Host:     host,
 		Port:     port,
@@ -354,7 +355,7 @@ func TestSSHTerminalFailedAuthDoesNotTrustHost(t *testing.T) {
 
 	user := store.UserByUsername("admin")
 	session, _ := webServer.sessions.Create(user.ID)
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
 	header := http.Header{}
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
@@ -367,14 +368,14 @@ func TestSSHTerminalFailedAuthDoesNotTrustHost(t *testing.T) {
 	if !strings.Contains(message["message"], "SSH 握手失败") {
 		t.Fatalf("认证失败应提示 SSH 握手失败，实际：%s", message["message"])
 	}
-	saved, _ := store.GetServer(server.ID)
+	saved, _ := store.GetServer(project.ID, server.ID)
 	if saved.HostKeyFingerprint != "" {
 		t.Fatalf("认证失败时不应保存主机密钥指纹，实际：%s", saved.HostKeyFingerprint)
 	}
 }
 
 func TestTerminalWebSocketRequiresAuth(t *testing.T) {
-	store, _, server := newTestStore(t, true)
+	store, _, project, server := newTestStore(t, true)
 	webServer, err := New(store)
 	if err != nil {
 		t.Fatalf("创建 Web 服务失败：%v", err)
@@ -382,7 +383,7 @@ func TestTerminalWebSocketRequiresAuth(t *testing.T) {
 	httpServer := httptest.NewServer(webServer.Handler())
 	defer httpServer.Close()
 
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err == nil {
 		conn.Close()
@@ -395,6 +396,21 @@ func TestTerminalWebSocketRequiresAuth(t *testing.T) {
 		}
 		t.Fatalf("未登录时应返回 401，实际：%d", code)
 	}
+}
+
+// formControlTag 从 HTML 中提取包含指定标记的单个标签文本。
+func formControlTag(t *testing.T, body, marker string) string {
+	t.Helper()
+	index := strings.Index(body, marker)
+	if index < 0 {
+		t.Fatalf("页面中未找到标记 %s", marker)
+	}
+	start := strings.LastIndex(body[:index], "<")
+	end := strings.Index(body[index:], ">")
+	if start < 0 || end < 0 {
+		t.Fatalf("无法解析标记 %s 所在的标签", marker)
+	}
+	return body[start : index+end+1]
 }
 
 func TestSetupLoginAndServerCRUD(t *testing.T) {
@@ -426,13 +442,19 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return resp, string(body)
 	}
-	post := func(path string, values url.Values) *http.Response {
+	postBody := func(path string, values url.Values) (*http.Response, string) {
 		t.Helper()
 		resp, postErr := client.PostForm(httpServer.URL+path, values)
 		if postErr != nil {
 			t.Fatalf("POST %s 失败：%v", path, postErr)
 		}
 		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp, string(body)
+	}
+	post := func(path string, values url.Values) *http.Response {
+		t.Helper()
+		resp, _ := postBody(path, values)
 		return resp
 	}
 
@@ -484,13 +506,43 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("登录应成功并跳转首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	// 首页与新增服务器
-	_, body = get("/")
-	if !strings.Contains(body, "还没有服务器配置") {
-		t.Fatal("新项目首页应显示空状态")
+	project := store.ListProjects()[0]
+	projectID := project.ID
+
+	// 首页应跳转到项目下的服务器列表
+	resp, _ = get("/")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects/"+projectID {
+		t.Fatalf("登录后访问首页应跳转到项目页面，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	// 项目列表页
+	resp, body = get("/projects")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "项目管理") || !strings.Contains(body, "生产项目") || !strings.Contains(body, "新增项目") {
+		t.Fatalf("项目列表页显示不正确：状态 %d", resp.StatusCode)
+	}
+
+	// 项目下的服务器列表与新增页面
+	resp, body = get("/projects/" + projectID)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "还没有服务器配置") {
+		t.Fatalf("新项目首页应显示空状态：状态 %d", resp.StatusCode)
 	}
 	csrf = extractCSRF(t, []byte(body))
-	resp = post("/servers", url.Values{
+	resp, body = get("/projects/" + projectID + "/servers/new")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "新增服务器") {
+		t.Fatalf("新增服务器页面显示不正确：状态 %d", resp.StatusCode)
+	}
+	// 未激活的认证面板控件应被禁用，避免隐藏的必填字段阻止浏览器提交表单
+	keyTag := formControlTag(t, body, `id="server-private-key"`)
+	if !strings.Contains(keyTag, "disabled") {
+		t.Fatalf("密码认证模式下私钥输入框应处于禁用状态：%s", keyTag)
+	}
+	passwordTag := formControlTag(t, body, `id="server-password"`)
+	if strings.Contains(passwordTag, "disabled") {
+		t.Fatalf("密码认证模式下登录密码输入框不应被禁用：%s", passwordTag)
+	}
+
+	// 在项目下新增服务器
+	resp = post("/projects/"+projectID+"/servers", url.Values{
 		"_csrf":       {csrf},
 		"name":        {"生产节点"},
 		"host":        {"192.0.2.10"},
@@ -503,21 +555,24 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("新增服务器应成功，实际：%d", resp.StatusCode)
 	}
-	_, body = get("/")
+	_, body = get("/projects/" + projectID)
 	if !strings.Contains(body, "生产节点") || !strings.Contains(body, "root@192.0.2.10:2222") {
-		t.Fatal("首页应展示新增的服务器配置")
+		t.Fatal("项目页应展示新增的服务器配置")
 	}
 
-	// 渲染新增、编辑与终端页面
-	serverID := store.ListServers()[0].ID
+	// 渲染服务器编辑、终端与项目编辑页面
+	projectServers, err := store.ListServers(projectID)
+	if err != nil || len(projectServers) == 0 {
+		t.Fatalf("读取项目服务器列表失败：%v", err)
+	}
+	serverID := projectServers[0].ID
 	for _, page := range []struct {
 		path string
 		want string
 	}{
-		{"/servers/new", "新增服务器"},
-		{"/servers/" + serverID + "/edit", "编辑服务器"},
-		{"/servers/" + serverID + "/terminal", "xterm.js"},
-		{"/project", "项目设置"},
+		{"/projects/" + projectID + "/servers/" + serverID + "/edit", "编辑服务器"},
+		{"/projects/" + projectID + "/servers/" + serverID + "/terminal", "xterm.js"},
+		{"/projects/" + projectID + "/edit", "编辑项目"},
 	} {
 		resp, body = get(page.path)
 		if resp.StatusCode != http.StatusOK || !strings.Contains(body, page.want) {
@@ -526,7 +581,7 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	}
 
 	// 修改服务器配置（密码留空表示保持原值）
-	resp = post("/servers/"+serverID, url.Values{
+	resp = post("/projects/"+projectID+"/servers/"+serverID, url.Values{
 		"_csrf":     {csrf},
 		"name":      {"生产节点（已更新）"},
 		"host":      {"192.0.2.10"},
@@ -538,7 +593,7 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("修改服务器应成功，实际：%d", resp.StatusCode)
 	}
-	updated, err := store.GetServer(serverID)
+	updated, err := store.GetServer(projectID, serverID)
 	if err != nil {
 		t.Fatalf("读取修改后的服务器失败：%v", err)
 	}
@@ -547,25 +602,92 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	}
 
 	// 校验失败时回显错误并保留表单
-	resp, body = func() (*http.Response, string) {
-		r, postErr := client.PostForm(httpServer.URL+"/servers", url.Values{
-			"_csrf":     {csrf},
-			"name":      {""},
-			"host":      {"192.0.2.11"},
-			"port":      {"22"},
-			"username":  {"root"},
-			"auth_type": {"password"},
-			"password":  {"password"},
-		})
-		if postErr != nil {
-			t.Fatalf("提交表单失败：%v", postErr)
-		}
-		defer r.Body.Close()
-		b, _ := io.ReadAll(r.Body)
-		return r, string(b)
-	}()
+	resp, body = postBody("/projects/"+projectID+"/servers", url.Values{
+		"_csrf":     {csrf},
+		"name":      {""},
+		"host":      {"192.0.2.11"},
+		"port":      {"22"},
+		"username":  {"root"},
+		"auth_type": {"password"},
+		"password":  {"password"},
+	})
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "服务器名称不能为空") {
 		t.Fatalf("校验失败应返回 422 并显示中文错误，实际：%d", resp.StatusCode)
+	}
+
+	// ===== 项目增删改查 =====
+	resp = post("/projects", url.Values{
+		"_csrf":       {csrf},
+		"name":        {"测试项目二"},
+		"description": {"第二个项目"},
+	})
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/projects/") {
+		t.Fatalf("新增项目应成功，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	projects := store.ListProjects()
+	if len(projects) != 2 || projects[1].Name != "测试项目二" {
+		t.Fatalf("新增项目未持久化：%+v", projects)
+	}
+	second := projects[1]
+
+	// 重名项目应校验失败
+	resp, body = postBody("/projects", url.Values{
+		"_csrf": {csrf},
+		"name":  {" 测试项目二 "},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "项目名称已存在") {
+		t.Fatalf("重名项目应返回 422 并提示已存在，实际：%d", resp.StatusCode)
+	}
+
+	resp, body = get("/projects/" + second.ID + "/edit")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "编辑项目") || !strings.Contains(body, "测试项目二") {
+		t.Fatalf("编辑项目页面显示不正确：状态 %d", resp.StatusCode)
+	}
+	resp = post("/projects/"+second.ID, url.Values{
+		"_csrf":       {csrf},
+		"name":        {"测试项目二（新）"},
+		"description": {"更新描述"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("修改项目应成功，实际：%d", resp.StatusCode)
+	}
+	if got, err := store.GetProject(second.ID); err != nil || got.Name != "测试项目二（新）" || got.Description != "更新描述" {
+		t.Fatalf("项目修改结果不正确：%+v，错误：%v", got, err)
+	}
+
+	// 删除项目会一并删除该项目下的服务器，但不影响其他项目
+	if _, err := store.CreateServer(second.ID, config.ServerInput{
+		Name:     "临时服务器",
+		Host:     "192.0.2.20",
+		Port:     22,
+		Username: "root",
+		AuthType: config.AuthPassword,
+		Password: "temp-password",
+	}); err != nil {
+		t.Fatalf("为第二个项目创建服务器失败：%v", err)
+	}
+	resp = post("/projects/"+second.ID+"/delete", url.Values{"_csrf": {csrf}})
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/projects") {
+		t.Fatalf("删除项目应成功，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if _, err := store.GetProject(second.ID); !errors.Is(err, config.ErrProjectNotFound) {
+		t.Fatalf("项目应已删除，实际错误：%v", err)
+	}
+	if _, err := store.GetServer(projectID, serverID); err != nil {
+		t.Fatalf("删除其他项目不应影响当前项目的服务器：%v", err)
+	}
+
+	// 修改首个项目信息
+	resp = post("/projects/"+projectID, url.Values{
+		"_csrf":       {csrf},
+		"name":        {"生产项目（新）"},
+		"description": {"更新描述"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("更新项目信息应成功，实际：%d", resp.StatusCode)
+	}
+	if got, err := store.GetProject(projectID); err != nil || got.Name != "生产项目（新）" || got.Description != "更新描述" {
+		t.Fatalf("项目信息未正确更新：%+v，错误：%v", got, err)
 	}
 
 	// 添加成员
@@ -591,7 +713,8 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "用户管理") {
 		t.Fatalf("访问用户管理页失败：状态 %d", resp.StatusCode)
 	}
-	// 普通成员不能访问成员管理页面，但可以访问首页
+
+	// 普通成员可以浏览项目并维护服务器，但不能管理项目或成员
 	memberJar, _ := cookiejar.New(nil)
 	memberClient := &http.Client{
 		Jar: memberJar,
@@ -605,9 +728,9 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	}
 	memberBody, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	memberCSRF := extractCSRF(t, memberBody)
+	memberLoginCSRF := extractCSRF(t, memberBody)
 	resp, err = memberClient.PostForm(httpServer.URL+"/login", url.Values{
-		"_csrf":    {memberCSRF},
+		"_csrf":    {memberLoginCSRF},
 		"username": {"member"},
 		"password": {"member1234"},
 	})
@@ -615,21 +738,62 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("成员登录失败：%v，状态：%v", err, resp)
 	}
 	resp.Body.Close()
-	resp, err = memberClient.Get(httpServer.URL + "/")
+	resp, err = memberClient.Get(httpServer.URL + "/projects")
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("成员访问首页失败：%v", err)
+		t.Fatalf("成员访问项目列表失败：%v", err)
+	}
+	memberProjectsBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	memberCSRF := extractCSRF(t, memberProjectsBody)
+	resp, err = memberClient.Get(httpServer.URL + "/projects/" + projectID)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("成员访问项目服务器列表失败：%v", err)
 	}
 	resp.Body.Close()
-	resp, err = memberClient.Get(httpServer.URL + "/users")
-	if err != nil {
-		t.Fatalf("成员访问成员页失败：%v", err)
+
+	// 成员可以在项目中新增服务器
+	resp, err = memberClient.PostForm(httpServer.URL+"/projects/"+projectID+"/servers", url.Values{
+		"_csrf":     {memberCSRF},
+		"name":      {"成员添加的服务器"},
+		"host":      {"192.0.2.30"},
+		"port":      {"22"},
+		"username":  {"deploy"},
+		"auth_type": {"password"},
+		"password":  {"member-server-password"},
+	})
+	if err != nil || resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("成员新增服务器应成功：%v，状态：%v", err, resp)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("普通成员访问成员管理应返回 403，实际：%d", resp.StatusCode)
+
+	// 成员不能管理项目或成员
+	for _, check := range []struct {
+		method string
+		path   string
+		values url.Values
+	}{
+		{"GET", "/users", nil},
+		{"GET", "/projects/new", nil},
+		{"GET", "/projects/" + projectID + "/edit", nil},
+		{"POST", "/projects", url.Values{"_csrf": {memberCSRF}, "name": {"越权项目"}}},
+		{"POST", "/projects/" + projectID + "/delete", url.Values{"_csrf": {memberCSRF}}},
+	} {
+		var memberResp *http.Response
+		if check.method == "GET" {
+			memberResp, err = memberClient.Get(httpServer.URL + check.path)
+		} else {
+			memberResp, err = memberClient.PostForm(httpServer.URL+check.path, check.values)
+		}
+		if err != nil {
+			t.Fatalf("成员访问 %s 失败：%v", check.path, err)
+		}
+		memberResp.Body.Close()
+		if memberResp.StatusCode != http.StatusForbidden {
+			t.Fatalf("成员访问 %s 应返回 403，实际：%d", check.path, memberResp.StatusCode)
+		}
 	}
 
-	// 管理员修改成员角色与项目信息
+	// 管理员修改成员角色
 	resp = post("/users/"+member.ID+"/role", url.Values{"_csrf": {usersCSRF}, "role": {"admin"}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("修改成员角色应成功，实际：%d", resp.StatusCode)
@@ -637,18 +801,15 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	if got := store.UserByUsername("member"); got == nil || got.Role != config.RoleAdmin {
 		t.Fatalf("成员角色应更新为管理员，实际：%+v", got)
 	}
-	resp = post("/project", url.Values{"_csrf": {csrf}, "name": {"生产项目（新）"}, "description": {"更新描述"}})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("更新项目信息应成功，实际：%d", resp.StatusCode)
-	}
-	if project := store.Project(); project.Name != "生产项目（新）" || project.Description != "更新描述" {
-		t.Fatalf("项目信息未正确更新：%+v", project)
-	}
 
-	// 未知页面返回中文 404
+	// 未知页面与不存在的项目返回中文 404
 	resp, body = get("/not-exists")
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "页面不存在") {
 		t.Fatalf("未知页面应返回中文 404，实际：%d", resp.StatusCode)
+	}
+	resp, body = get("/projects/not-exists")
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "项目不存在") {
+		t.Fatalf("不存在的项目应返回中文 404，实际：%d", resp.StatusCode)
 	}
 
 	// 退出登录

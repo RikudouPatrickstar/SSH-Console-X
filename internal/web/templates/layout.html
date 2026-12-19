@@ -4,22 +4,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .Title}}{{.Title}} · {{end}}{{if .Project}}{{.Project.Name}}{{else}}SSH 控制台{{end}}</title>
+  <title>{{if .Title}}{{.Title}} · {{end}}{{if .Project}}{{.Project.Name}} · {{end}}SSH 控制台</title>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
   <header class="app-header">
     <div class="app-header-inner">
-      <a class="brand" href="/" aria-label="返回服务器列表">
+      <a class="brand" href="/" aria-label="返回首页">
         <span class="brand-mark">&gt;_</span>
         <span class="brand-text">SSH 控制台</span>
       </a>
-      {{if .Project}}<span class="project-chip" title="当前项目">{{.Project.Name}}</span>{{end}}
+      {{if .Project}}<a class="project-chip" href="/projects/{{.Project.ID}}" title="当前项目：{{.Project.Name}}">{{.Project.Name}}</a>{{end}}
       <nav class="main-nav" aria-label="主导航">
-        <a href="/" class="{{if eq .Active "servers"}}active{{end}}">服务器</a>
+        <a href="/projects" class="{{if eq .Active "projects"}}active{{end}}">项目</a>
+        {{if .Project}}<a href="/projects/{{.Project.ID}}" class="{{if eq .Active "servers"}}active{{end}}">服务器</a>{{end}}
         {{if .User.IsAdmin}}
         <a href="/users" class="{{if eq .Active "users"}}active{{end}}">成员管理</a>
-        <a href="/project" class="{{if eq .Active "project"}}active{{end}}">项目设置</a>
         {{end}}
       </nav>
       <div class="user-menu">

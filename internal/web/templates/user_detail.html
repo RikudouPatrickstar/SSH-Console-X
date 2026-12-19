@@ -42,7 +42,7 @@
     <p class="hint">不能修改自己的角色，请让其他管理员操作。</p>
     <div class="readonly-box">当前角色：<strong>{{.Target.Role.Label}}</strong></div>
     {{else}}
-    <p class="hint">管理员可以管理成员、项目信息与服务器配置；成员可以维护并使用服务器配置。</p>
+    <p class="hint">管理员可以管理项目、成员与服务器配置；成员可以维护并使用项目中的服务器配置。</p>
     <form method="post" action="/users/{{.Target.ID}}/role" class="form-stack">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">
@@ -64,7 +64,7 @@
     {{if .IsSelf}}
     <p class="hint">不能删除当前登录的账号。</p>
     {{else}}
-    <p class="hint">删除后该用户将无法登录，且其登录会话会立即失效。项目至少需要保留一名管理员。</p>
+    <p class="hint">删除后该用户将无法登录，且其登录会话会立即失效。系统至少需要保留一名管理员。</p>
     {{end}}
   </div>
   {{if not .IsSelf}}

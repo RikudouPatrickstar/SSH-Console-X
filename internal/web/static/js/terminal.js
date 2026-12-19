@@ -6,6 +6,7 @@
     return;
   }
 
+  var projectId = page.getAttribute('data-project-id') || '';
   var serverId = page.getAttribute('data-server-id') || '';
   var container = document.getElementById('terminal');
   var statusEl = document.getElementById('terminal-status');
@@ -111,7 +112,7 @@
     setStatus('connecting', '正在连接…');
 
     var scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    var url = scheme + '//' + window.location.host + '/ws/terminal?server=' + encodeURIComponent(serverId);
+    var url = scheme + '//' + window.location.host + '/ws/terminal?project=' + encodeURIComponent(projectId) + '&server=' + encodeURIComponent(serverId);
     socket = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
 

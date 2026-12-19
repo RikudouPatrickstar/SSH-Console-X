@@ -49,21 +49,22 @@ type Server struct {
 
 // pageData 是所有页面模板共用的数据结构。
 type pageData struct {
-	Title   string
-	Active  string
-	Project *config.Project
-	User    *config.User
-	CSRF    string
-	Flash   string
-	Error   string
-	Code    int
-	Form    map[string]string
-	Servers []*config.Server
-	Server  *config.Server
-	Users   []*config.User
-	Target  *config.User
-	IsEdit  bool
-	IsSelf  bool
+	Title    string
+	Active   string
+	Project  *config.Project
+	Projects []*config.Project
+	User     *config.User
+	CSRF     string
+	Flash    string
+	Error    string
+	Code     int
+	Form     map[string]string
+	Servers  []*config.Server
+	Server   *config.Server
+	Users    []*config.User
+	Target   *config.User
+	IsEdit   bool
+	IsSelf   bool
 }
 
 // FormValue 安全读取表单回填值，键不存在时返回空字符串。
@@ -113,15 +114,25 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /logout", s.wrapAuthedPost(s.handleLogout))
 
 	// 登录后的管理页面
-	mux.HandleFunc("GET /{$}", s.wrapAuthed(s.handleDashboard))
+	mux.HandleFunc("GET /{$}", s.wrapAuthed(s.handleRoot))
 
-	mux.HandleFunc("GET /servers/new", s.wrapAuthed(s.handleServerNew))
-	mux.HandleFunc("POST /servers", s.wrapAuthedPost(s.handleServerCreate))
-	mux.HandleFunc("GET /servers/{id}/edit", s.wrapAuthed(s.handleServerEdit))
-	mux.HandleFunc("POST /servers/{id}", s.wrapAuthedPost(s.handleServerUpdate))
-	mux.HandleFunc("POST /servers/{id}/delete", s.wrapAuthedPost(s.handleServerDelete))
-	mux.HandleFunc("POST /servers/{id}/reset-hostkey", s.wrapAuthedPost(s.handleServerResetHostKey))
-	mux.HandleFunc("GET /servers/{id}/terminal", s.wrapAuthed(s.handleTerminalPage))
+	// 项目管理
+	mux.HandleFunc("GET /projects", s.wrapAuthed(s.handleProjectsPage))
+	mux.HandleFunc("GET /projects/new", s.wrapAdmin(s.handleProjectNew))
+	mux.HandleFunc("POST /projects", s.wrapAdminPost(s.handleProjectCreate))
+	mux.HandleFunc("GET /projects/{id}", s.wrapAuthed(s.handleDashboard))
+	mux.HandleFunc("GET /projects/{id}/edit", s.wrapAdmin(s.handleProjectEdit))
+	mux.HandleFunc("POST /projects/{id}", s.wrapAdminPost(s.handleProjectUpdate))
+	mux.HandleFunc("POST /projects/{id}/delete", s.wrapAdminPost(s.handleProjectDelete))
+
+	// 项目下的服务器配置
+	mux.HandleFunc("GET /projects/{id}/servers/new", s.wrapAuthed(s.handleServerNew))
+	mux.HandleFunc("POST /projects/{id}/servers", s.wrapAuthedPost(s.handleServerCreate))
+	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/edit", s.wrapAuthed(s.handleServerEdit))
+	mux.HandleFunc("POST /projects/{id}/servers/{serverID}", s.wrapAuthedPost(s.handleServerUpdate))
+	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/delete", s.wrapAuthedPost(s.handleServerDelete))
+	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/reset-hostkey", s.wrapAuthedPost(s.handleServerResetHostKey))
+	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/terminal", s.wrapAuthed(s.handleTerminalPage))
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
 
 	mux.HandleFunc("GET /users", s.wrapAdmin(s.handleUsersPage))
@@ -130,9 +141,6 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /users/{id}/password", s.wrapAdminPost(s.handleUserResetPassword))
 	mux.HandleFunc("POST /users/{id}/role", s.wrapAdminPost(s.handleUserRole))
 	mux.HandleFunc("POST /users/{id}/delete", s.wrapAdminPost(s.handleUserDelete))
-
-	mux.HandleFunc("GET /project", s.wrapAdmin(s.handleProjectPage))
-	mux.HandleFunc("POST /project", s.wrapAdminPost(s.handleProjectUpdate))
 
 	// 未匹配的路径返回中文 404 页面
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -305,9 +313,8 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID str
 // newPageData 构造页面公共数据。
 func (s *Server) newPageData(r *http.Request, sess *auth.Session, user *config.User) pageData {
 	data := pageData{
-		Project: s.store.Project(),
-		User:    user,
-		Flash:   truncate(strings.TrimSpace(r.URL.Query().Get("msg")), 200),
+		User:  user,
+		Flash: truncate(strings.TrimSpace(r.URL.Query().Get("msg")), 200),
 	}
 	if sess != nil {
 		data.CSRF = sess.CSRF
@@ -353,15 +360,16 @@ func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int,
 // parseTemplates 解析各页面的模板集合。
 func parseTemplates() (map[string]*template.Template, error) {
 	pages := map[string][]string{
-		"login":       {"auth_layout.html", "login.html"},
-		"setup":       {"auth_layout.html", "setup.html"},
-		"error":       {"auth_layout.html", "error.html"},
-		"index":       {"layout.html", "index.html"},
-		"server_form": {"layout.html", "server_form.html"},
-		"users":       {"layout.html", "users.html"},
-		"user_detail": {"layout.html", "user_detail.html"},
-		"project":     {"layout.html", "project.html"},
-		"terminal":    {"terminal.html"},
+		"login":        {"auth_layout.html", "login.html"},
+		"setup":        {"auth_layout.html", "setup.html"},
+		"error":        {"auth_layout.html", "error.html"},
+		"index":        {"layout.html", "index.html"},
+		"projects":     {"layout.html", "projects.html"},
+		"project_form": {"layout.html", "project_form.html"},
+		"server_form":  {"layout.html", "server_form.html"},
+		"users":        {"layout.html", "users.html"},
+		"user_detail":  {"layout.html", "user_detail.html"},
+		"terminal":     {"terminal.html"},
 	}
 	funcs := template.FuncMap{
 		"formatTime": func(t time.Time) string {

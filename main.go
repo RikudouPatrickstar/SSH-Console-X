@@ -48,12 +48,17 @@ func main() {
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("配置文件：%s", store.ConfigPath())
-		if store.HasProject() {
-			project := store.Project()
-			log.Printf("已加载项目“%s”，成员 %d 人，服务器 %d 台", project.Name, len(project.Users), len(project.Servers))
+		if store.Initialized() {
+			projects := store.ListProjects()
+			users := store.ListUsers()
+			totalServers := 0
+			for _, project := range projects {
+				totalServers += len(project.Servers)
+			}
+			log.Printf("已加载 %d 个项目，成员 %d 人，服务器 %d 台", len(projects), len(users), totalServers)
 			log.Printf("服务已启动，请访问：%s", url)
 		} else {
-			log.Printf("尚未初始化项目，请访问 %s/setup 完成初始化", url)
+			log.Printf("尚未初始化系统，请访问 %s/setup 完成初始化", url)
 		}
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err

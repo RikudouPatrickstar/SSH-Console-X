@@ -12,17 +12,41 @@ import (
 	"server-manager/internal/config"
 )
 
-// handleDashboard 展示项目下的服务器列表。
+// loadProject 根据路径参数加载当前项目；不存在时渲染中文 404 页面。
+func (s *Server) loadProject(w http.ResponseWriter, r *http.Request) (*config.Project, bool) {
+	project, err := s.store.GetProject(r.PathValue("id"))
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
+		return nil, false
+	}
+	return project, true
+}
+
+// handleDashboard 展示当前项目下的服务器列表。
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
+	servers, err := s.store.ListServers(project.ID)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
+		return
+	}
 	data := s.newPageData(r, sess, user)
 	data.Title = "服务器连接"
 	data.Active = "servers"
-	data.Servers = s.store.ListServers()
+	data.Project = project
+	data.Servers = servers
 	s.renderPage(w, "index", "layout", data, http.StatusOK)
 }
 
 // handleServerNew 展示新增服务器表单。
 func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
 	form := map[string]string{
 		"name":        "",
 		"host":        "",
@@ -31,38 +55,50 @@ func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *a
 		"auth_type":   string(config.AuthPassword),
 		"description": "",
 	}
-	s.renderServerForm(w, r, sess, user, nil, false, form, "", http.StatusOK)
+	s.renderServerForm(w, r, sess, user, project, nil, false, form, "", http.StatusOK)
 }
 
 // handleServerCreate 保存新增的服务器配置。
 func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
 	form := serverFormFromRequest(r)
 	input, err := serverInputFromRequest(r)
 	if err == nil {
-		_, err = s.store.CreateServer(input)
+		_, err = s.store.CreateServer(project.ID, input)
 	}
 	if err != nil {
-		s.renderServerForm(w, r, sess, user, nil, false, form, err.Error(), http.StatusUnprocessableEntity)
+		s.renderServerForm(w, r, sess, user, project, nil, false, form, friendlyServerError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	log.Printf("用户 %s 新增了服务器配置：%s", user.Username, input.Name)
-	http.Redirect(w, r, "/?msg="+url.QueryEscape("服务器配置已创建"), http.StatusSeeOther)
+	log.Printf("用户 %s 在项目“%s”中新增了服务器配置：%s", user.Username, project.Name, input.Name)
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("服务器配置已创建"), http.StatusSeeOther)
 }
 
 // handleServerEdit 展示编辑服务器表单。
 func (s *Server) handleServerEdit(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	server, err := s.store.GetServer(r.PathValue("id"))
+	project, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
+	server, err := s.store.GetServer(project.ID, r.PathValue("serverID"))
 	if err != nil {
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
 	}
-	s.renderServerForm(w, r, sess, user, server, true, serverFormValues(server), "", http.StatusOK)
+	s.renderServerForm(w, r, sess, user, project, server, true, serverFormValues(server), "", http.StatusOK)
 }
 
 // handleServerUpdate 保存服务器配置修改。
 func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	serverID := r.PathValue("id")
-	existing, err := s.store.GetServer(serverID)
+	project, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue("serverID")
+	existing, err := s.store.GetServer(project.ID, serverID)
 	if err != nil {
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
@@ -72,32 +108,36 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess
 	if err == nil {
 		input = mergeServerSecrets(input, existing)
 		var updated *config.Server
-		updated, err = s.store.UpdateServer(serverID, input)
+		updated, err = s.store.UpdateServer(project.ID, serverID, input)
 		if err == nil {
 			// 主机地址或端口变化后，旧的主机密钥指纹不再适用，清除后重新信任。
 			hostChanged := existing.Host != updated.Host || existing.Port != updated.Port
 			if hostChanged && updated.HostKeyFingerprint != "" {
-				if clearErr := s.store.ClearHostKeyFingerprint(serverID); clearErr != nil {
+				if clearErr := s.store.ClearHostKeyFingerprint(project.ID, serverID); clearErr != nil {
 					log.Printf("清除服务器 %s 的主机密钥指纹失败：%v", serverID, clearErr)
 				}
 			}
-			log.Printf("用户 %s 修改了服务器配置：%s", user.Username, updated.Name)
+			log.Printf("用户 %s 修改了项目“%s”中的服务器配置：%s", user.Username, project.Name, updated.Name)
 			message := "服务器配置已更新"
 			if hostChanged && updated.HostKeyFingerprint != "" {
 				message = "服务器配置已更新；主机地址已变更，已清除旧的主机密钥指纹"
 			}
-			http.Redirect(w, r, "/?msg="+url.QueryEscape(message), http.StatusSeeOther)
+			http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)
 			return
 		}
 	}
-	s.renderServerForm(w, r, sess, user, existing, true, form, err.Error(), http.StatusUnprocessableEntity)
+	s.renderServerForm(w, r, sess, user, project, existing, true, form, friendlyServerError(err), http.StatusUnprocessableEntity)
 }
 
 // handleServerDelete 删除服务器配置。
 func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	serverID := r.PathValue("id")
-	if err := s.store.DeleteServer(serverID); err != nil {
-		if errors.Is(err, config.ErrServerNotFound) || errors.Is(err, config.ErrNotInitialized) {
+	project, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue("serverID")
+	if err := s.store.DeleteServer(project.ID, serverID); err != nil {
+		if errors.Is(err, config.ErrServerNotFound) || errors.Is(err, config.ErrProjectNotFound) {
 			s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 			return
 		}
@@ -105,34 +145,39 @@ func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess
 		s.renderError(w, r, http.StatusInternalServerError, "删除失败", "删除服务器配置时发生错误，请稍后重试。")
 		return
 	}
-	log.Printf("用户 %s 删除了服务器配置：%s", user.Username, serverID)
-	http.Redirect(w, r, "/?msg="+url.QueryEscape("服务器配置已删除"), http.StatusSeeOther)
+	log.Printf("用户 %s 在项目“%s”中删除了服务器配置：%s", user.Username, project.Name, serverID)
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("服务器配置已删除"), http.StatusSeeOther)
 }
 
 // handleServerResetHostKey 清除已信任的主机密钥指纹。
 func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	serverID := r.PathValue("id")
-	if _, err := s.store.GetServer(serverID); err != nil {
+	project, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue("serverID")
+	if _, err := s.store.GetServer(project.ID, serverID); err != nil {
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
 	}
-	if err := s.store.ClearHostKeyFingerprint(serverID); err != nil {
+	if err := s.store.ClearHostKeyFingerprint(project.ID, serverID); err != nil {
 		log.Printf("清除主机密钥指纹失败：%v", err)
 		s.renderError(w, r, http.StatusInternalServerError, "操作失败", "清除主机密钥指纹时发生错误，请稍后重试。")
 		return
 	}
 	log.Printf("用户 %s 清除了服务器 %s 的主机密钥指纹", user.Username, serverID)
-	http.Redirect(w, r, "/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("已清除主机密钥指纹，下次连接时将重新信任新的主机密钥"), http.StatusSeeOther)
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("已清除主机密钥指纹，下次连接时将重新信任新的主机密钥"), http.StatusSeeOther)
 }
 
 // renderServerForm 渲染服务器新增或编辑表单。
-func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, server *config.Server, isEdit bool, form map[string]string, errorMessage string, status int) {
+func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, server *config.Server, isEdit bool, form map[string]string, errorMessage string, status int) {
 	data := s.newPageData(r, sess, user)
 	data.Title = "新增服务器"
 	if isEdit {
 		data.Title = "编辑服务器"
 	}
 	data.Active = "servers"
+	data.Project = project
 	data.Server = server
 	data.IsEdit = isEdit
 	data.Form = form
@@ -222,39 +267,14 @@ func mergeServerSecrets(input config.ServerInput, existing *config.Server) confi
 	return input
 }
 
-// handleProjectPage 展示项目设置页面。
-func (s *Server) handleProjectPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	project := s.store.Project()
-	if project == nil {
-		s.renderError(w, r, http.StatusNotFound, "项目不存在", "项目尚未初始化。")
-		return
+// friendlyServerError 将服务器相关错误转换为适合展示的中文提示。
+func friendlyServerError(err error) string {
+	switch {
+	case errors.Is(err, config.ErrProjectNotFound):
+		return "所属项目不存在或已被删除。"
+	case errors.Is(err, config.ErrServerNotFound):
+		return "该服务器配置不存在或已被删除。"
+	default:
+		return err.Error()
 	}
-	form := map[string]string{
-		"name":        project.Name,
-		"description": project.Description,
-	}
-	s.renderProjectPage(w, r, sess, user, form, "", http.StatusOK)
-}
-
-// handleProjectUpdate 保存项目信息修改。
-func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	name := strings.TrimSpace(r.PostFormValue("name"))
-	description := strings.TrimSpace(r.PostFormValue("description"))
-	form := map[string]string{"name": name, "description": description}
-	if err := s.store.UpdateProject(name, description); err != nil {
-		s.renderProjectPage(w, r, sess, user, form, err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
-	log.Printf("用户 %s 更新了项目信息：%s", user.Username, name)
-	http.Redirect(w, r, "/project?msg="+url.QueryEscape("项目信息已保存"), http.StatusSeeOther)
-}
-
-// renderProjectPage 渲染项目设置页面。
-func (s *Server) renderProjectPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, form map[string]string, errorMessage string, status int) {
-	data := s.newPageData(r, sess, user)
-	data.Title = "项目设置"
-	data.Active = "project"
-	data.Form = form
-	data.Error = errorMessage
-	s.renderPage(w, "project", "layout", data, status)
 }

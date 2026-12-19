@@ -10,7 +10,7 @@ import (
 type Role string
 
 const (
-	// RoleAdmin 管理员可以管理用户、项目信息和服务器配置。
+	// RoleAdmin 管理员可以管理项目、成员、项目信息与服务器配置。
 	RoleAdmin Role = "admin"
 	// RoleMember 普通成员可以维护并使用项目内的服务器配置。
 	RoleMember Role = "member"
@@ -62,19 +62,20 @@ func (a AuthType) Valid() bool {
 
 // Config 是持久化到文件的顶层配置。
 type Config struct {
-	// Version 用于后续配置结构升级。
+	// Version 用于后续配置结构升级；当前版本为 2。
 	Version int `json:"version"`
-	// Project 保存当前部署唯一的项目，为空表示尚未完成初始化。
-	Project *Project `json:"project,omitempty"`
+	// Users 保存系统的全部登录用户。
+	Users []*User `json:"users"`
+	// Projects 保存系统中的全部项目，每个项目下管理各自的服务器连接配置。
+	Projects []*Project `json:"projects"`
 }
 
-// Project 表示一个项目，项目下包含用户与服务器连接配置。
+// Project 表示一个项目，项目下包含若干服务器连接配置。
 type Project struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	CreatedAt   time.Time `json:"created_at"`
-	Users       []*User   `json:"users"`
 	Servers     []*Server `json:"servers"`
 }
 

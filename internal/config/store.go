@@ -19,20 +19,44 @@ import (
 
 // 常见业务错误，便于 Web 层转换为中文提示。
 var (
-	ErrNotInitialized     = errors.New("项目尚未初始化")
-	ErrAlreadyInitialized = errors.New("项目已经初始化")
+	ErrNotInitialized     = errors.New("系统尚未初始化")
+	ErrAlreadyInitialized = errors.New("系统已经初始化")
 	ErrInvalidCredentials = errors.New("用户名或密码错误")
 	ErrUserNotFound       = errors.New("用户不存在")
 	ErrUsernameExists     = errors.New("用户名已存在")
+	ErrProjectNotFound    = errors.New("项目不存在")
+	ErrProjectNameExists  = errors.New("项目名称已存在")
 	ErrServerNotFound     = errors.New("服务器配置不存在")
-	ErrLastAdmin          = errors.New("项目中至少需要保留一名管理员")
+	ErrLastAdmin          = errors.New("系统中至少需要保留一名管理员")
 )
 
 // 密码哈希使用 bcrypt，默认成本为 10。
 const bcryptCost = bcrypt.DefaultCost
 
+// 当前配置文件结构版本。版本 2 起支持多项目，用户改为全局保存。
+const configVersion = 2
+
 // 用于在用户名不存在时执行一次哈希比较，降低时序差异带来的信息泄露。
 var dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("用于对齐登录耗时的占位密码"), bcryptCost)
+
+// diskConfig 是读取配置文件时使用的中间结构，兼容旧版单项目配置。
+type diskConfig struct {
+	Version  int        `json:"version"`
+	Users    []*User    `json:"users"`
+	Projects []*Project `json:"projects"`
+	// Project 仅用于兼容读取版本 1 的单项目配置，迁移后不再写回文件。
+	Project *legacyProject `json:"project,omitempty"`
+}
+
+// legacyProject 是版本 1 配置中的单项目结构。
+type legacyProject struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	Users       []*User   `json:"users"`
+	Servers     []*Server `json:"servers"`
+}
 
 // Store 负责配置文件与加密密钥的读写。
 // 所有对外方法都返回配置副本，避免调用方直接修改内部状态。
@@ -63,7 +87,11 @@ func Open(dir string) (*Store, error) {
 		dir:  dir,
 		path: filepath.Join(dir, "config.json"),
 		key:  key,
-		cfg:  &Config{Version: 1},
+		cfg: &Config{
+			Version:  configVersion,
+			Users:    []*User{},
+			Projects: []*Project{},
+		},
 	}
 
 	data, err := os.ReadFile(store.path)
@@ -76,21 +104,77 @@ func Open(dir string) (*Store, error) {
 	if len(data) == 0 {
 		return store, nil
 	}
-	if err := json.Unmarshal(data, store.cfg); err != nil {
+
+	var disk diskConfig
+	if err := json.Unmarshal(data, &disk); err != nil {
 		return nil, fmt.Errorf("解析配置文件失败：%w", err)
 	}
-	if store.cfg.Version == 0 {
-		store.cfg.Version = 1
+
+	cfg := &Config{
+		Version:  disk.Version,
+		Users:    disk.Users,
+		Projects: disk.Projects,
 	}
-	if store.cfg.Project != nil {
-		if store.cfg.Project.Users == nil {
-			store.cfg.Project.Users = []*User{}
+	migrated := false
+	// 将旧版单项目配置迁移为多项目结构：项目内的用户提升为全局用户。
+	if disk.Project != nil && len(cfg.Projects) == 0 {
+		now := disk.Project.CreatedAt
+		if now.IsZero() {
+			now = time.Now().UTC()
 		}
-		if store.cfg.Project.Servers == nil {
-			store.cfg.Project.Servers = []*Server{}
+		projectID := disk.Project.ID
+		if projectID == "" {
+			projectID = newID()
 		}
-		if err := store.decryptSecrets(store.cfg); err != nil {
-			return nil, err
+		cfg.Projects = []*Project{{
+			ID:          projectID,
+			Name:        disk.Project.Name,
+			Description: disk.Project.Description,
+			CreatedAt:   now,
+			Servers:     disk.Project.Servers,
+		}}
+		for _, user := range disk.Project.Users {
+			duplicated := false
+			for _, existing := range cfg.Users {
+				if existing.ID == user.ID || existing.Username == user.Username {
+					duplicated = true
+					break
+				}
+			}
+			if !duplicated {
+				cfg.Users = append(cfg.Users, user)
+			}
+		}
+		migrated = true
+	}
+	if cfg.Version == 0 {
+		cfg.Version = 1
+	}
+	if cfg.Version < configVersion {
+		cfg.Version = configVersion
+		migrated = true
+	}
+	if cfg.Users == nil {
+		cfg.Users = []*User{}
+	}
+	if cfg.Projects == nil {
+		cfg.Projects = []*Project{}
+	}
+	for _, project := range cfg.Projects {
+		if project.Servers == nil {
+			project.Servers = []*Server{}
+		}
+	}
+
+	store.cfg = cfg
+	if err := store.decryptSecrets(cfg); err != nil {
+		return nil, err
+	}
+
+	// 旧版配置迁移成功后立即按新结构写回文件。
+	if migrated {
+		if err := store.save(cfg); err != nil {
+			return nil, fmt.Errorf("保存迁移后的配置失败：%w", err)
 		}
 	}
 	return store, nil
@@ -106,49 +190,43 @@ func (s *Store) DataDir() string {
 	return s.dir
 }
 
-// HasProject 判断项目是否已经初始化。
-func (s *Store) HasProject() bool {
+// Initialized 判断系统是否已经完成初始化。
+func (s *Store) Initialized() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.cfg.Project != nil
+	return len(s.cfg.Users) > 0
 }
 
-// Project 返回项目副本；尚未初始化时返回 nil。
-func (s *Store) Project() *Project {
+// ===== 项目管理 =====
+
+// ListProjects 返回按创建时间排序的项目列表（含服务器配置副本）。
+func (s *Store) ListProjects() []*Project {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.cfg.Project == nil {
+	projects, err := cloneProjects(s.cfg.Projects)
+	if err != nil {
 		return nil
 	}
-	copied, err := clone(s.cfg)
-	if err != nil || copied.Project == nil {
-		return nil
-	}
-	return copied.Project
-}
-
-// UpdateProject 修改项目名称与描述。
-func (s *Store) UpdateProject(name, description string) error {
-	name = strings.TrimSpace(name)
-	description = strings.TrimSpace(description)
-	if err := validateProjectName(name); err != nil {
-		return err
-	}
-	if len([]rune(description)) > 500 {
-		return errors.New("项目描述不能超过 500 个字符")
-	}
-	return s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
-		}
-		c.Project.Name = name
-		c.Project.Description = description
-		return nil
+	sort.Slice(projects, func(i, j int) bool {
+		return projects[i].CreatedAt.Before(projects[j].CreatedAt)
 	})
+	return projects
 }
 
-// CreateProject 完成首次初始化：创建项目与首位管理员。
-func (s *Store) CreateProject(name, description, adminUsername, adminPassword string) error {
+// GetProject 按 ID 查找项目配置。
+func (s *Store) GetProject(id string) (*Project, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, project := range s.cfg.Projects {
+		if project.ID == id {
+			return cloneProject(project)
+		}
+	}
+	return nil, ErrProjectNotFound
+}
+
+// Initialize 完成首次初始化：创建现有系统中的首位管理员和首个项目。
+func (s *Store) Initialize(name, description, adminUsername, adminPassword string) error {
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
 	adminUsername = strings.TrimSpace(adminUsername)
@@ -156,8 +234,8 @@ func (s *Store) CreateProject(name, description, adminUsername, adminPassword st
 	if err := validateProjectName(name); err != nil {
 		return err
 	}
-	if len([]rune(description)) > 500 {
-		return errors.New("项目描述不能超过 500 个字符")
+	if err := validateProjectDescription(description); err != nil {
+		return err
 	}
 	if err := validateUsername(adminUsername); err != nil {
 		return err
@@ -172,37 +250,119 @@ func (s *Store) CreateProject(name, description, adminUsername, adminPassword st
 	}
 
 	return s.update(func(c *Config) error {
-		if c.Project != nil {
+		if len(c.Users) > 0 || len(c.Projects) > 0 {
 			return ErrAlreadyInitialized
 		}
 		now := time.Now().UTC()
-		c.Project = &Project{
+		c.Users = []*User{{
+			ID:           newID(),
+			Username:     adminUsername,
+			PasswordHash: string(hash),
+			Role:         RoleAdmin,
+			CreatedAt:    now,
+		}}
+		c.Projects = []*Project{{
 			ID:          newID(),
 			Name:        name,
 			Description: description,
 			CreatedAt:   now,
-			Users: []*User{{
-				ID:           newID(),
-				Username:     adminUsername,
-				PasswordHash: string(hash),
-				Role:         RoleAdmin,
-				CreatedAt:    now,
-			}},
-			Servers: []*Server{},
-		}
+			Servers:     []*Server{},
+		}}
 		return nil
 	})
 }
 
+// AddProject 新增一个项目。
+func (s *Store) AddProject(name, description string) (*Project, error) {
+	name = strings.TrimSpace(name)
+	description = strings.TrimSpace(description)
+	if err := validateProjectName(name); err != nil {
+		return nil, err
+	}
+	if err := validateProjectDescription(description); err != nil {
+		return nil, err
+	}
+
+	var created *Project
+	err := s.update(func(c *Config) error {
+		for _, project := range c.Projects {
+			if strings.EqualFold(project.Name, name) {
+				return ErrProjectNameExists
+			}
+		}
+		created = &Project{
+			ID:          newID(),
+			Name:        name,
+			Description: description,
+			CreatedAt:   time.Now().UTC(),
+			Servers:     []*Server{},
+		}
+		c.Projects = append(c.Projects, created)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := *created
+	result.Servers = append([]*Server{}, created.Servers...)
+	return &result, nil
+}
+
+// UpdateProject 修改指定项目的名称与描述。
+func (s *Store) UpdateProject(projectID, name, description string) error {
+	name = strings.TrimSpace(name)
+	description = strings.TrimSpace(description)
+	if err := validateProjectName(name); err != nil {
+		return err
+	}
+	if err := validateProjectDescription(description); err != nil {
+		return err
+	}
+	return s.update(func(c *Config) error {
+		target := findProject(c, projectID)
+		if target == nil {
+			return ErrProjectNotFound
+		}
+		for _, project := range c.Projects {
+			if project.ID != projectID && strings.EqualFold(project.Name, name) {
+				return ErrProjectNameExists
+			}
+		}
+		target.Name = name
+		target.Description = description
+		return nil
+	})
+}
+
+// DeleteProject 删除指定项目及其下的全部服务器配置。
+func (s *Store) DeleteProject(projectID string) error {
+	return s.update(func(c *Config) error {
+		index := -1
+		for i, project := range c.Projects {
+			if project.ID == projectID {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			return ErrProjectNotFound
+		}
+		c.Projects = append(c.Projects[:index], c.Projects[index+1:]...)
+		return nil
+	})
+}
+
+// ===== 用户管理 =====
+
 // Authenticate 校验用户名与密码。
 func (s *Store) Authenticate(username, password string) (*User, error) {
 	username = strings.TrimSpace(username)
-	project := s.Project()
-	if project == nil {
+	if !s.Initialized() {
 		return nil, ErrNotInitialized
 	}
+	users := s.usersSnapshot()
 	var matched *User
-	for _, user := range project.Users {
+	for _, user := range users {
 		if user.Username == username {
 			matched = user
 			break
@@ -222,11 +382,7 @@ func (s *Store) Authenticate(username, password string) (*User, error) {
 
 // UserByID 按 ID 查找用户。
 func (s *Store) UserByID(id string) *User {
-	project := s.Project()
-	if project == nil {
-		return nil
-	}
-	for _, user := range project.Users {
+	for _, user := range s.usersSnapshot() {
 		if user.ID == id {
 			user.PasswordHash = ""
 			return user
@@ -237,11 +393,7 @@ func (s *Store) UserByID(id string) *User {
 
 // UserByUsername 按用户名查找用户。
 func (s *Store) UserByUsername(username string) *User {
-	project := s.Project()
-	if project == nil {
-		return nil
-	}
-	for _, user := range project.Users {
+	for _, user := range s.usersSnapshot() {
 		if user.Username == username {
 			user.PasswordHash = ""
 			return user
@@ -252,11 +404,7 @@ func (s *Store) UserByUsername(username string) *User {
 
 // ListUsers 返回按创建时间排序的用户列表。
 func (s *Store) ListUsers() []*User {
-	project := s.Project()
-	if project == nil {
-		return nil
-	}
-	users := project.Users
+	users := s.usersSnapshot()
 	sort.Slice(users, func(i, j int) bool {
 		return users[i].CreatedAt.Before(users[j].CreatedAt)
 	})
@@ -266,7 +414,7 @@ func (s *Store) ListUsers() []*User {
 	return users
 }
 
-// AddUser 在项目中新增用户。
+// AddUser 新增用户。用户名在系统内全局唯一。
 func (s *Store) AddUser(username, password string, role Role) (*User, error) {
 	username = strings.TrimSpace(username)
 	if err := validateUsername(username); err != nil {
@@ -285,10 +433,7 @@ func (s *Store) AddUser(username, password string, role Role) (*User, error) {
 
 	var created *User
 	err = s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
-		}
-		for _, user := range c.Project.Users {
+		for _, user := range c.Users {
 			if user.Username == username {
 				return ErrUsernameExists
 			}
@@ -300,7 +445,7 @@ func (s *Store) AddUser(username, password string, role Role) (*User, error) {
 			Role:         role,
 			CreatedAt:    time.Now().UTC(),
 		}
-		c.Project.Users = append(c.Project.Users, created)
+		c.Users = append(c.Users, created)
 		return nil
 	})
 	if err != nil {
@@ -321,10 +466,7 @@ func (s *Store) ResetPassword(userID, password string) error {
 		return fmt.Errorf("生成密码哈希失败：%w", err)
 	}
 	return s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
-		}
-		for _, user := range c.Project.Users {
+		for _, user := range c.Users {
 			if user.ID == userID {
 				user.PasswordHash = string(hash)
 				return nil
@@ -340,14 +482,11 @@ func (s *Store) SetUserRole(userID string, role Role) error {
 		return errors.New("用户角色不合法")
 	}
 	return s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
-		}
-		for _, user := range c.Project.Users {
+		for _, user := range c.Users {
 			if user.ID != userID {
 				continue
 			}
-			if user.Role == RoleAdmin && role != RoleAdmin && countAdmins(c.Project) <= 1 {
+			if user.Role == RoleAdmin && role != RoleAdmin && countAdmins(c.Users) <= 1 {
 				return ErrLastAdmin
 			}
 			user.Role = role
@@ -360,11 +499,8 @@ func (s *Store) SetUserRole(userID string, role Role) error {
 // DeleteUser 删除用户，并保证至少保留一名管理员。
 func (s *Store) DeleteUser(userID string) error {
 	return s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
-		}
 		index := -1
-		for i, user := range c.Project.Users {
+		for i, user := range c.Users {
 			if user.ID == userID {
 				index = i
 				break
@@ -373,51 +509,57 @@ func (s *Store) DeleteUser(userID string) error {
 		if index < 0 {
 			return ErrUserNotFound
 		}
-		if c.Project.Users[index].Role == RoleAdmin && countAdmins(c.Project) <= 1 {
+		if c.Users[index].Role == RoleAdmin && countAdmins(c.Users) <= 1 {
 			return ErrLastAdmin
 		}
-		c.Project.Users = append(c.Project.Users[:index], c.Project.Users[index+1:]...)
+		c.Users = append(c.Users[:index], c.Users[index+1:]...)
 		return nil
 	})
 }
 
-// ListServers 返回按名称排序的服务器配置列表。
-func (s *Store) ListServers() []*Server {
-	project := s.Project()
-	if project == nil {
-		return nil
+// ===== 服务器管理（按项目隔离） =====
+
+// ListServers 返回指定项目下按名称排序的服务器配置列表。
+func (s *Store) ListServers(projectID string) ([]*Server, error) {
+	project, err := s.GetProject(projectID)
+	if err != nil {
+		return nil, err
 	}
 	servers := project.Servers
 	sort.Slice(servers, func(i, j int) bool {
 		return strings.ToLower(servers[i].Name) < strings.ToLower(servers[j].Name)
 	})
-	return servers
+	return servers, nil
 }
 
-// GetServer 按 ID 查找服务器配置。
-func (s *Store) GetServer(id string) (*Server, error) {
-	project := s.Project()
+// GetServer 按项目 ID 与服务器 ID 查找服务器配置。
+func (s *Store) GetServer(projectID, id string) (*Server, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	project := findProject(s.cfg, projectID)
 	if project == nil {
-		return nil, ErrNotInitialized
+		return nil, ErrProjectNotFound
 	}
 	for _, server := range project.Servers {
 		if server.ID == id {
-			return server, nil
+			copied := *server
+			return &copied, nil
 		}
 	}
 	return nil, ErrServerNotFound
 }
 
-// CreateServer 新增服务器配置。
-func (s *Store) CreateServer(input ServerInput) (*Server, error) {
+// CreateServer 在指定项目下新增服务器配置。
+func (s *Store) CreateServer(projectID string, input ServerInput) (*Server, error) {
 	normalized, err := normalizeServerInput(input)
 	if err != nil {
 		return nil, err
 	}
 	var created *Server
 	err = s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
 		}
 		now := time.Now().UTC()
 		created = &Server{
@@ -434,7 +576,7 @@ func (s *Store) CreateServer(input ServerInput) (*Server, error) {
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		}
-		c.Project.Servers = append(c.Project.Servers, created)
+		project.Servers = append(project.Servers, created)
 		return nil
 	})
 	if err != nil {
@@ -444,19 +586,20 @@ func (s *Store) CreateServer(input ServerInput) (*Server, error) {
 	return &result, nil
 }
 
-// UpdateServer 修改服务器配置。
+// UpdateServer 修改指定项目下的服务器配置。
 // 调用方需要自行处理“留空表示保持原密钥”的逻辑。
-func (s *Store) UpdateServer(id string, input ServerInput) (*Server, error) {
+func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, error) {
 	normalized, err := normalizeServerInput(input)
 	if err != nil {
 		return nil, err
 	}
 	var updated *Server
 	err = s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
 		}
-		for _, server := range c.Project.Servers {
+		for _, server := range project.Servers {
 			if server.ID != id {
 				continue
 			}
@@ -485,14 +628,15 @@ func (s *Store) UpdateServer(id string, input ServerInput) (*Server, error) {
 	return &result, nil
 }
 
-// DeleteServer 删除服务器配置。
-func (s *Store) DeleteServer(id string) error {
+// DeleteServer 删除指定项目下的服务器配置。
+func (s *Store) DeleteServer(projectID, id string) error {
 	return s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
 		}
 		index := -1
-		for i, server := range c.Project.Servers {
+		for i, server := range project.Servers {
 			if server.ID == id {
 				index = i
 				break
@@ -501,18 +645,19 @@ func (s *Store) DeleteServer(id string) error {
 		if index < 0 {
 			return ErrServerNotFound
 		}
-		c.Project.Servers = append(c.Project.Servers[:index], c.Project.Servers[index+1:]...)
+		project.Servers = append(project.Servers[:index], project.Servers[index+1:]...)
 		return nil
 	})
 }
 
-// SetHostKeyFingerprint 记录首次连接时信任的主机密钥指纹。
-func (s *Store) SetHostKeyFingerprint(serverID, fingerprint string) error {
+// SetHostKeyFingerprint 记录指定服务器首次连接时信任的主机密钥指纹。
+func (s *Store) SetHostKeyFingerprint(projectID, serverID, fingerprint string) error {
 	return s.update(func(c *Config) error {
-		if c.Project == nil {
-			return ErrNotInitialized
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
 		}
-		for _, server := range c.Project.Servers {
+		for _, server := range project.Servers {
 			if server.ID == serverID {
 				server.HostKeyFingerprint = fingerprint
 				return nil
@@ -523,8 +668,61 @@ func (s *Store) SetHostKeyFingerprint(serverID, fingerprint string) error {
 }
 
 // ClearHostKeyFingerprint 清除已信任的主机密钥指纹，下次连接时重新信任。
-func (s *Store) ClearHostKeyFingerprint(serverID string) error {
-	return s.SetHostKeyFingerprint(serverID, "")
+func (s *Store) ClearHostKeyFingerprint(projectID, serverID string) error {
+	return s.SetHostKeyFingerprint(projectID, serverID, "")
+}
+
+// ===== 内部实现 =====
+
+// usersSnapshot 返回包含密码哈希的用户列表副本，仅供内部鉴权与查询使用。
+func (s *Store) usersSnapshot() []*User {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	data, err := json.Marshal(s.cfg.Users)
+	if err != nil {
+		return nil
+	}
+	var users []*User
+	if err := json.Unmarshal(data, &users); err != nil {
+		return nil
+	}
+	return users
+}
+
+// findProject 在指定配置中按 ID 查找项目。
+func findProject(c *Config, projectID string) *Project {
+	for _, project := range c.Projects {
+		if project.ID == projectID {
+			return project
+		}
+	}
+	return nil
+}
+
+// cloneProject 深拷贝单个项目配置。
+func cloneProject(project *Project) (*Project, error) {
+	data, err := json.Marshal(project)
+	if err != nil {
+		return nil, err
+	}
+	var copied Project
+	if err := json.Unmarshal(data, &copied); err != nil {
+		return nil, err
+	}
+	return &copied, nil
+}
+
+// cloneProjects 深拷贝项目列表。
+func cloneProjects(projects []*Project) ([]*Project, error) {
+	data, err := json.Marshal(projects)
+	if err != nil {
+		return nil, err
+	}
+	var copied []*Project
+	if err := json.Unmarshal(data, &copied); err != nil {
+		return nil, err
+	}
+	return copied, nil
 }
 
 // update 在配置副本上执行修改，写入磁盘成功后才替换内存状态。
@@ -537,7 +735,7 @@ func (s *Store) update(fn func(*Config) error) error {
 		return fmt.Errorf("复制配置失败：%w", err)
 	}
 	if next == nil {
-		next = &Config{Version: 1}
+		next = &Config{Version: configVersion, Users: []*User{}, Projects: []*Project{}}
 	}
 	if err := fn(next); err != nil {
 		return err
@@ -594,19 +792,18 @@ func (s *Store) save(c *Config) error {
 
 // encryptSecrets 在写入磁盘前加密敏感字段。
 func (s *Store) encryptSecrets(c *Config) error {
-	if c.Project == nil {
-		return nil
-	}
-	for _, server := range c.Project.Servers {
-		var err error
-		if server.Password, err = encryptSecret(s.key, server.Password); err != nil {
-			return fmt.Errorf("加密服务器密码失败：%w", err)
-		}
-		if server.PrivateKey, err = encryptSecret(s.key, server.PrivateKey); err != nil {
-			return fmt.Errorf("加密服务器私钥失败：%w", err)
-		}
-		if server.Passphrase, err = encryptSecret(s.key, server.Passphrase); err != nil {
-			return fmt.Errorf("加密私钥口令失败：%w", err)
+	for _, project := range c.Projects {
+		for _, server := range project.Servers {
+			var err error
+			if server.Password, err = encryptSecret(s.key, server.Password); err != nil {
+				return fmt.Errorf("加密服务器密码失败：%w", err)
+			}
+			if server.PrivateKey, err = encryptSecret(s.key, server.PrivateKey); err != nil {
+				return fmt.Errorf("加密服务器私钥失败：%w", err)
+			}
+			if server.Passphrase, err = encryptSecret(s.key, server.Passphrase); err != nil {
+				return fmt.Errorf("加密私钥口令失败：%w", err)
+			}
 		}
 	}
 	return nil
@@ -614,19 +811,18 @@ func (s *Store) encryptSecrets(c *Config) error {
 
 // decryptSecrets 在读取配置后解密敏感字段。
 func (s *Store) decryptSecrets(c *Config) error {
-	if c.Project == nil {
-		return nil
-	}
-	for _, server := range c.Project.Servers {
-		var err error
-		if server.Password, err = decryptSecret(s.key, server.Password); err != nil {
-			return fmt.Errorf("解密服务器“%s”的密码失败：%w", server.Name, err)
-		}
-		if server.PrivateKey, err = decryptSecret(s.key, server.PrivateKey); err != nil {
-			return fmt.Errorf("解密服务器“%s”的私钥失败：%w", server.Name, err)
-		}
-		if server.Passphrase, err = decryptSecret(s.key, server.Passphrase); err != nil {
-			return fmt.Errorf("解密服务器“%s”的私钥口令失败：%w", server.Name, err)
+	for _, project := range c.Projects {
+		for _, server := range project.Servers {
+			var err error
+			if server.Password, err = decryptSecret(s.key, server.Password); err != nil {
+				return fmt.Errorf("解密服务器“%s”的密码失败：%w", server.Name, err)
+			}
+			if server.PrivateKey, err = decryptSecret(s.key, server.PrivateKey); err != nil {
+				return fmt.Errorf("解密服务器“%s”的私钥失败：%w", server.Name, err)
+			}
+			if server.Passphrase, err = decryptSecret(s.key, server.Passphrase); err != nil {
+				return fmt.Errorf("解密服务器“%s”的私钥口令失败：%w", server.Name, err)
+			}
 		}
 	}
 	return nil
@@ -689,6 +885,14 @@ func validateProjectName(name string) error {
 	return nil
 }
 
+// validateProjectDescription 校验项目描述长度。
+func validateProjectDescription(description string) error {
+	if len([]rune(description)) > 500 {
+		return errors.New("项目描述不能超过 500 个字符")
+	}
+	return nil
+}
+
 // validateUsername 校验用户名：支持中英文、数字、下划线、点与短横线。
 func validateUsername(username string) error {
 	runes := []rune(username)
@@ -719,9 +923,9 @@ func validatePassword(password string) error {
 }
 
 // countAdmins 统计管理员数量。
-func countAdmins(project *Project) int {
+func countAdmins(users []*User) int {
 	count := 0
-	for _, user := range project.Users {
+	for _, user := range users {
 		if user.Role == RoleAdmin {
 			count++
 		}

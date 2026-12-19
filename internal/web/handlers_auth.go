@@ -13,7 +13,7 @@ import (
 
 // handleLoginPage 展示登录页面。
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
-	if !s.store.HasProject() {
+	if !s.store.Initialized() {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
@@ -22,18 +22,17 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := pageData{
-		Title:   "登录",
-		Project: s.store.Project(),
-		CSRF:    s.guestCSRF(w, r),
-		Flash:   truncate(strings.TrimSpace(r.URL.Query().Get("msg")), 200),
-		Form:    map[string]string{"username": ""},
+		Title: "登录",
+		CSRF:  s.guestCSRF(w, r),
+		Flash: truncate(strings.TrimSpace(r.URL.Query().Get("msg")), 200),
+		Form:  map[string]string{"username": ""},
 	}
 	s.renderPage(w, "login", "auth_layout", data, http.StatusOK)
 }
 
 // handleLoginPost 处理登录表单。
 func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
-	if !s.store.HasProject() {
+	if !s.store.Initialized() {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
@@ -77,11 +76,10 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 // renderLoginError 重新渲染登录页面并显示错误。
 func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, username, message string) {
 	data := pageData{
-		Title:   "登录",
-		Project: s.store.Project(),
-		CSRF:    s.guestCSRF(w, r),
-		Error:   message,
-		Form:    map[string]string{"username": username},
+		Title: "登录",
+		CSRF:  s.guestCSRF(w, r),
+		Error: message,
+		Form:  map[string]string{"username": username},
 	}
 	s.renderPage(w, "login", "auth_layout", data, http.StatusUnauthorized)
 }
@@ -95,7 +93,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, sess *auth
 
 // handleSetupPage 展示首次初始化页面。
 func (s *Server) handleSetupPage(w http.ResponseWriter, r *http.Request) {
-	if s.store.HasProject() {
+	if s.store.Initialized() {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
@@ -109,7 +107,7 @@ func (s *Server) handleSetupPage(w http.ResponseWriter, r *http.Request) {
 
 // handleSetupPost 处理首次初始化表单。
 func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
-	if s.store.HasProject() {
+	if s.store.Initialized() {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
@@ -137,7 +135,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		s.renderSetupError(w, r, form, "两次输入的密码不一致。")
 		return
 	}
-	if err := s.store.CreateProject(projectName, description, username, password); err != nil {
+	if err := s.store.Initialize(projectName, description, username, password); err != nil {
 		if errors.Is(err, config.ErrAlreadyInitialized) {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
@@ -145,7 +143,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		s.renderSetupError(w, r, form, err.Error())
 		return
 	}
-	log.Printf("项目“%s”初始化完成，管理员：%s", projectName, username)
+	log.Printf("系统初始化完成，首个项目：%s，管理员：%s", projectName, username)
 	http.Redirect(w, r, "/login?msg="+url.QueryEscape("初始化完成，请使用管理员账号登录"), http.StatusSeeOther)
 }
 
