@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>项目管理</h1>
-    <p class="page-subtitle">每个项目独立管理一组服务器连接配置。管理员可以新增、编辑和删除项目，所有登录用户都可以进入项目维护并使用服务器。</p>
+    <p class="page-subtitle">按项目归类管理 SSH 服务器连接。管理员可以创建、编辑和删除项目，所有成员都可以进入项目维护服务器。</p>
   </div>
   {{if .User.IsAdmin}}
   <div class="page-actions">
@@ -12,27 +12,44 @@
 </div>
 
 {{if .Projects}}
-<div class="project-grid">
+<div class="toolbar">
+  <div class="search-box">
+    <span class="search-icon" aria-hidden="true">⌕</span>
+    <input type="search" id="project-search" placeholder="搜索项目名称或描述…" autocomplete="off" aria-label="搜索项目">
+  </div>
+  <span class="count-label" id="project-count">共 {{len .Projects}} 个项目</span>
+</div>
+<div class="project-grid" id="project-grid">
   {{range .Projects}}
-  <article class="card project-card">
+  <article class="card project-card" data-search="{{.Name}} {{.Description}} {{.ID}}">
     <div class="project-card-head">
-      <h2><a href="/projects/{{.ID}}">{{.Name}}</a></h2>
-      <span class="badge badge-muted">{{len .Servers}} 台服务器</span>
+      <span class="project-icon" aria-hidden="true">{{initial .Name}}</span>
+      <div class="project-heading">
+        <h2><a href="/projects/{{.ID}}">{{.Name}}</a></h2>
+        <span class="project-meta">创建于 {{formatTime .CreatedAt}}</span>
+      </div>
+      <span class="project-count-pill" title="该项目下的服务器数量"><strong>{{len .Servers}}</strong> 台服务器</span>
     </div>
-    <p class="project-desc">{{if .Description}}{{.Description}}{{else}}暂无项目描述{{end}}</p>
-    <div class="project-meta">创建于 {{formatTime .CreatedAt}}</div>
-    <div class="project-actions">
-      <a class="btn btn-sm btn-primary" href="/projects/{{.ID}}">进入项目</a>
+    <p class="project-desc">{{if .Description}}{{.Description}}{{else}}<span class="project-desc-empty">暂无项目描述</span>{{end}}</p>
+    <div class="project-card-foot">
+      <a class="project-enter" href="/projects/{{.ID}}">进入项目 <span class="project-enter-arrow" aria-hidden="true">→</span></a>
       {{if $.User.IsAdmin}}
-      <a class="btn btn-sm btn-secondary" href="/projects/{{.ID}}/edit">编辑</a>
-      <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除项目“{{.Name}}”吗？项目下的 {{len .Servers}} 台服务器配置也会一并删除，此操作不可恢复。">
-        <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-        <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
-      </form>
+      <div class="project-admin-actions">
+        <a class="btn btn-sm btn-secondary" href="/projects/{{.ID}}/edit">编辑</a>
+        <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除项目“{{.Name}}”吗？项目下的 {{len .Servers}} 台服务器配置也会一并删除，此操作不可恢复。">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+          <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
+        </form>
+      </div>
       {{end}}
     </div>
   </article>
   {{end}}
+</div>
+<div class="empty-state card project-empty-search" id="project-empty-search" hidden>
+  <div class="empty-icon" aria-hidden="true">⌕</div>
+  <h2>没有找到匹配的项目</h2>
+  <p>换一个关键词试试，或清空搜索条件查看全部项目。</p>
 </div>
 {{else}}
 <div class="empty-state card">

@@ -53,19 +53,24 @@
       syncAuthPanels();
     }
 
-    // 服务器列表前端即时搜索
-    var searchInput = document.getElementById('server-search');
-    if (searchInput) {
-      var rows = Array.prototype.slice.call(document.querySelectorAll('#server-table tbody tr.server-row'));
-      var emptySearch = document.getElementById('server-empty-search');
-      var countLabel = document.querySelector('.count-label');
+    // 服务器列表与项目列表前端即时搜索
+    var bindCardSearch = function (inputId, itemSelector, emptyId, countId, unitLabel) {
+      var searchInput = document.getElementById(inputId);
+      if (!searchInput) {
+        return;
+      }
+      var items = Array.prototype.slice.call(document.querySelectorAll(itemSelector));
+      var emptySearch = document.getElementById(emptyId);
+      var countLabel = countId
+        ? document.getElementById(countId)
+        : document.querySelector('.count-label');
       var applyFilter = function () {
         var keyword = searchInput.value.trim().toLowerCase();
         var visible = 0;
-        rows.forEach(function (row) {
-          var text = (row.getAttribute('data-search') || row.textContent || '').toLowerCase();
+        items.forEach(function (item) {
+          var text = (item.getAttribute('data-search') || item.textContent || '').toLowerCase();
           var matched = keyword === '' || text.indexOf(keyword) !== -1;
-          row.hidden = !matched;
+          item.hidden = !matched;
           if (matched) {
             visible += 1;
           }
@@ -75,11 +80,13 @@
         }
         if (countLabel) {
           countLabel.textContent = keyword
-            ? '显示 ' + visible + ' / 共 ' + rows.length + ' 台服务器'
-            : '共 ' + rows.length + ' 台服务器';
+            ? '显示 ' + visible + ' / 共 ' + items.length + ' ' + unitLabel
+            : '共 ' + items.length + ' ' + unitLabel;
         }
       };
       searchInput.addEventListener('input', applyFilter);
-    }
+    };
+    bindCardSearch('server-search', '#server-table tbody tr.server-row', 'server-empty-search', null, '台服务器');
+    bindCardSearch('project-search', '#project-grid .project-card', 'project-empty-search', 'project-count', '个项目');
   });
 })();
