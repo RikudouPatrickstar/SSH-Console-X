@@ -68,8 +68,8 @@ SSH控制台-X（英文名 `SSH-Console-X`）是一个使用 Go 语言编写、�
 go run .
 
 # 或编译后运行
-go build -o SSH-Console-X .
-./SSH-Console-X -addr :8080 -data ./data
+go build -o ssh-console-x .
+./ssh-console-x -addr :8080 -data ./data
 ```
 
 启动后访问 <http://localhost:8080>：
@@ -246,18 +246,18 @@ go vet ./...
 
 | 操作系统 | 架构 | 归档格式 | 归档示例 |
 | --- | --- | --- | --- |
-| Linux | amd64 | `.tar.gz` | `SSH-Console-X_v1.0.0_linux_amd64.tar.gz` |
-| Linux | arm64 | `.tar.gz` | `SSH-Console-X_v1.0.0_linux_arm64.tar.gz` |
-| Linux | ppc64le | `.tar.gz` | `SSH-Console-X_v1.0.0_linux_ppc64le.tar.gz` |
-| macOS | amd64 | `.tar.gz` | `SSH-Console-X_v1.0.0_darwin_amd64.tar.gz` |
-| macOS | arm64 | `.tar.gz` | `SSH-Console-X_v1.0.0_darwin_arm64.tar.gz` |
-| Windows | amd64 | `.zip` | `SSH-Console-X_v1.0.0_windows_amd64.zip` |
-| Windows | arm64 | `.zip` | `SSH-Console-X_v1.0.0_windows_arm64.zip` |
-| FreeBSD | amd64 | `.tar.gz` | `SSH-Console-X_v1.0.0_freebsd_amd64.tar.gz` |
+| Linux | amd64 | `.tar.gz` | `ssh-console-x_v1.0.0_linux_amd64.tar.gz` |
+| Linux | arm64 | `.tar.gz` | `ssh-console-x_v1.0.0_linux_arm64.tar.gz` |
+| Linux | ppc64le | `.tar.gz` | `ssh-console-x_v1.0.0_linux_ppc64le.tar.gz` |
+| macOS | amd64 | `.tar.gz` | `ssh-console-x_v1.0.0_darwin_amd64.tar.gz` |
+| macOS | arm64 | `.tar.gz` | `ssh-console-x_v1.0.0_darwin_arm64.tar.gz` |
+| Windows | amd64 | `.zip` | `ssh-console-x_v1.0.0_windows_amd64.zip` |
+| Windows | arm64 | `.zip` | `ssh-console-x_v1.0.0_windows_arm64.zip` |
+| FreeBSD | amd64 | `.tar.gz` | `ssh-console-x_v1.0.0_freebsd_amd64.tar.gz` |
 
 - 标签构建时版本号为标签名；分支、拉取请求与手动触发时版本号为 `dev-<7 位提交号>`。
 - 每次构建的归档会作为 Actions Artifact 上传并保留 14 天，可在对应工作流运行页面下载。
-- 归档内包含可执行文件（Windows 为 `SSH-Console-X.exe`）与 `README.md`。
+- 归档内包含可执行文件（Windows 为 `ssh-console-x.exe`）与 `README.md`。
 
 ### 发布新版本
 
