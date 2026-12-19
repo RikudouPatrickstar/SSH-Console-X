@@ -173,8 +173,6 @@ go vet ./...
 | --- | --- | --- | --- |
 | Linux | amd64 | `.tar.gz` | `server-manager_v1.0.0_linux_amd64.tar.gz` |
 | Linux | arm64 | `.tar.gz` | `server-manager_v1.0.0_linux_arm64.tar.gz` |
-| Linux | arm (v7) | `.tar.gz` | `server-manager_v1.0.0_linux_armv7.tar.gz` |
-| Linux | 386 | `.tar.gz` | `server-manager_v1.0.0_linux_386.tar.gz` |
 | Linux | ppc64le | `.tar.gz` | `server-manager_v1.0.0_linux_ppc64le.tar.gz` |
 | macOS | amd64 | `.tar.gz` | `server-manager_v1.0.0_darwin_amd64.tar.gz` |
 | macOS | arm64 | `.tar.gz` | `server-manager_v1.0.0_darwin_arm64.tar.gz` |

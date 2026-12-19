@@ -45,7 +45,7 @@ jobs:
         run: go test ./...
 
   build:
-    name: 编译打包 ${{ matrix.goos }} / ${{ matrix.goarch }} ${{ matrix.goarm }}
+    name: 编译打包 ${{ matrix.goos }} / ${{ matrix.goarch }}
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -57,11 +57,6 @@ jobs:
             goarch: amd64
           - goos: linux
             goarch: arm64
-          - goos: linux
-            goarch: arm
-            goarm: "7"
-          - goos: linux
-            goarch: "386"
           - goos: linux
             goarch: ppc64le
           - goos: darwin
@@ -106,17 +101,11 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-          GOARM: ${{ matrix.goarm }}
           EXT: ${{ matrix.ext }}
         run: |
           set -euo pipefail
           # 关闭 CGO，确保纯 Go 交叉编译产物不依赖目标系统的动态库
           export CGO_ENABLED=0
-          if [[ -n "${GOARM:-}" ]]; then
-            export GOARM
-          else
-            unset GOARM
-          fi
           mkdir -p dist
           go build -trimpath -ldflags="-s -w" -o "dist/server-manager${EXT}" .
           ls -lh "dist/server-manager${EXT}"
@@ -127,15 +116,10 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-          GOARM: ${{ matrix.goarm }}
           EXT: ${{ matrix.ext }}
         run: |
           set -euo pipefail
-          SUFFIX="${GOOS}_${GOARCH}"
-          if [[ -n "${GOARM:-}" ]]; then
-            SUFFIX="${SUFFIX}v${GOARM}"
-          fi
-          NAME="server-manager_${VERSION}_${SUFFIX}"
+          NAME="server-manager_${VERSION}_${GOOS}_${GOARCH}"
           STAGE="dist/${NAME}"
           mkdir -p "${STAGE}"
           cp "dist/server-manager${EXT}" "${STAGE}/"
@@ -152,7 +136,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: build-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goarm || '' }}
+          name: build-${{ matrix.goos }}-${{ matrix.goarch }}
           path: |
             dist/*.tar.gz
             dist/*.zip
