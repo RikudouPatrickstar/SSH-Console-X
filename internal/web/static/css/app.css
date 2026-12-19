@@ -1264,7 +1264,7 @@ label .hint,
 /* ===== 登录与初始化页面 ===== */
 body.auth-body {
   display: block;
-  background: #0b1220;
+  background: var(--bg);
   min-height: 100vh;
 }
 
@@ -1272,155 +1272,174 @@ body.auth-body {
   position: fixed;
   inset: 0;
   z-index: 0;
+  pointer-events: none;
   background:
-    radial-gradient(circle at 18% 18%, rgba(37, 99, 235, 0.38), transparent 44%),
-    radial-gradient(circle at 82% 24%, rgba(6, 182, 212, 0.24), transparent 40%),
-    radial-gradient(circle at 60% 90%, rgba(99, 102, 241, 0.18), transparent 45%),
-    linear-gradient(160deg, #0b1220, #0f172a 55%, #0b1220);
+    radial-gradient(circle at 12% 10%, rgba(37, 99, 235, 0.12), transparent 40%),
+    radial-gradient(circle at 88% 18%, rgba(14, 165, 233, 0.1), transparent 36%),
+    radial-gradient(circle at 50% 100%, rgba(99, 102, 241, 0.08), transparent 42%),
+    var(--bg);
 }
 
 .auth-wrap {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 560px;
+  max-width: 680px;
   margin: 0 auto;
-  padding: 56px 20px 40px;
+  padding: 48px 20px 40px;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
 }
 
 .auth-brand {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 14px;
-  margin-bottom: 22px;
-  color: #f8fafc;
+  margin-bottom: 26px;
+  color: var(--text);
 }
 
 .auth-brand-title {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.01em;
+  color: var(--text);
 }
 
 .auth-brand-sub {
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 13px;
   margin-top: 2px;
 }
 
 .auth-card {
   width: 100%;
-  padding: 28px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  max-width: 440px;
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 18px;
-  box-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 24px 56px -32px rgba(15, 23, 42, 0.28);
+  color: var(--text);
+}
+
+.auth-card-wide {
+  max-width: 620px;
 }
 
 .auth-card-head {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
+}
+
+.auth-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 10px;
 }
 
 .auth-card-head h1 {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
-  color: #f8fafc;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 
 .auth-card-head p {
   margin: 8px 0 0;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 13.5px;
+  line-height: 1.65;
 }
 
 .auth-card .alert {
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .auth-card .field label,
 .auth-card .field .field-label {
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 .auth-card .field input,
 .auth-card .field select,
 .auth-card .field textarea {
-  background: rgba(15, 23, 42, 0.65);
-  border-color: rgba(148, 163, 184, 0.28);
-  color: #f1f5f9;
+  padding: 11px 12px;
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
-.auth-card .field input::placeholder {
-  color: #64748b;
+.auth-card .password-wrap input {
+  padding-right: 58px;
 }
 
-.auth-card .field input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+.auth-card .field input::placeholder,
+.auth-card .field textarea::placeholder {
+  color: var(--muted-light);
 }
 
-.auth-card .password-toggle {
-  color: #7dd3fc;
-}
-
-.auth-card .password-toggle:hover {
-  background: rgba(56, 189, 248, 0.14);
+.auth-card .field input:focus,
+.auth-card .field select:focus,
+.auth-card .field textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .auth-card .form-divider {
-  color: #94a3b8;
-}
-
-.auth-card .form-divider::before,
-.auth-card .form-divider::after {
-  background: rgba(148, 163, 184, 0.22);
+  color: var(--muted);
 }
 
 .auth-alert {
-  color: #166534;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto 16px;
 }
 
 .auth-footnote {
   margin: 20px 0 0;
   text-align: center;
-  color: #64748b;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 .error-card {
+  max-width: 460px;
   text-align: center;
-  padding: 36px 28px;
+  padding: 40px 32px;
 }
 
 .error-code {
   font-size: 56px;
   font-weight: 800;
   line-height: 1;
-  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .error-card h1 {
-  font-size: 22px;
-  color: #f8fafc;
+  font-size: 23px;
+  color: var(--text);
   margin-bottom: 10px;
 }
 
 .error-message {
-  color: #94a3b8;
-  margin: 0 0 24px;
+  color: var(--muted);
+  margin: 0 0 26px;
   font-size: 14px;
+  line-height: 1.7;
 }
 
 /* ===== SSH 终端页面 ===== */

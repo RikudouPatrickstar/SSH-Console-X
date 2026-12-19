@@ -1,8 +1,9 @@
 {{define "content"}}
 <section class="auth-card">
   <div class="auth-card-head">
-    <h1>登录</h1>
-    <p>{{if .Project}}欢迎回到项目“{{.Project.Name}}”，请输入账号密码。{{else}}请输入账号密码。{{end}}</p>
+    <span class="auth-kicker">账号登录</span>
+    <h1>登录 SSH 控制台</h1>
+    <p>使用用户名和密码登录，管理项目、服务器连接与浏览器 SSH 终端。</p>
   </div>
   {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
   <form method="post" action="/login" class="form-stack" autocomplete="on">
