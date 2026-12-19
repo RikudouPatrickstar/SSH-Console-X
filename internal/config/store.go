@@ -26,7 +26,6 @@ var (
 	ErrUsernameExists     = errors.New("用户名已存在")
 	ErrServerNotFound     = errors.New("服务器配置不存在")
 	ErrLastAdmin          = errors.New("项目中至少需要保留一名管理员")
-	ErrInvalidCurrentPass = errors.New("当前密码不正确")
 )
 
 // 密码哈希使用 bcrypt，默认成本为 10。

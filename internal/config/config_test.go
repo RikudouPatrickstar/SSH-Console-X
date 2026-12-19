@@ -145,7 +145,14 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	if server.Password != "super-secret-password" || server.Port != 2222 {
 		t.Fatalf("服务器配置还原不正确：%+v", server)
 	}
-	keyServer, err := reopened.GetServer(project.Servers[1].ID)
+	keyServerID := ""
+	for _, srv := range project.Servers {
+		if srv.Name == "密钥服务器" {
+			keyServerID = srv.ID
+			break
+		}
+	}
+	keyServer, err := reopened.GetServer(keyServerID)
 	if err != nil {
 		t.Fatalf("读取密钥服务器失败：%v", err)
 	}
