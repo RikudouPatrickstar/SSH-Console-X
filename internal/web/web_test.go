@@ -465,9 +465,9 @@ func TestTerminalWebSocketRequiresSameOrigin(t *testing.T) {
 		"&server=" + url.QueryEscape(server.ID)
 
 	for name, origin := range map[string]string{
-		"空Origin":   "",
-		"跨站Origin":  "https://evil.example.com",
-		"非法Origin":  "://bad-origin",
+		"空Origin":  "",
+		"跨站Origin": "https://evil.example.com",
+		"非法Origin": "://bad-origin",
 	} {
 		t.Run(name, func(t *testing.T) {
 			header := http.Header{}

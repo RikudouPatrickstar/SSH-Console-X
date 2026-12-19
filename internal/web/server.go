@@ -46,13 +46,13 @@ const (
 
 // Server 提供 Web 管理界面与 WebSocket SSH 终端。
 type Server struct {
-	store          *config.Store
-	sessions       *auth.Manager
-	stopCleanup    func()
-	templates      map[string]*template.Template
-	static         http.Handler
-	assetVersion   string
-	terminals      *terminalRegistry
+	store        *config.Store
+	sessions     *auth.Manager
+	stopCleanup  func()
+	templates    map[string]*template.Template
+	static       http.Handler
+	assetVersion string
+	terminals    *terminalRegistry
 }
 
 // pageData 是所有页面模板共用的数据结构。
