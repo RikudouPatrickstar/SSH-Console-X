@@ -1,0 +1,12 @@
+# 运行时数据目录（包含配置与加密密钥，禁止提交）
+/data/
+
+# 编译产物
+/server-manager
+/bin/
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+.DS_Store
+*.swp
