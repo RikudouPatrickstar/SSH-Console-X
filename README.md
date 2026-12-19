@@ -36,7 +36,8 @@ SSH控制台-X（英文名 `SSH-Console-X`）是一个使用 Go 语言编写、�
   - 终端中提交的命令、文件上传与下载均写入运行日志，并标注操作用户与服务器编号。
   - 日志目录与保留天数可在 `config.yaml` 的 `log` 配置段中修改，重启服务后生效。
 - **配置与日志管理**
-  - 配置文件统一采用 YAML 格式（`config.yaml`），结构清晰，便于手动查看与修改日志配置；不再支持旧版 JSON 配置。
+  - 配置文件统一采用 YAML 格式（`config.yaml`），结构清晰，便于手动查看与修改服务端口与日志配置；不再支持旧版 JSON 配置。
+  - 服务监听端口通过 `config.yaml` 的 `server.port` 指定，修改后重启服务即可生效。
   - 日志目录默认与数据目录同级，不放在数据目录内部。
 - **安全设计**
   - 用户密码使用 bcrypt 哈希存储，不保存明文。
@@ -64,15 +65,15 @@ SSH控制台-X（英文名 `SSH-Console-X`）是一个使用 Go 语言编写、�
 需要 Go 1.26 或更高版本。
 
 ```bash
-# 直接运行（默认监听 :8080，配置、密钥与日志保存在 ./data）
+# 直接运行（首次启动默认监听 :8080，配置、密钥与日志保存在 ./data）
 go run .
 
 # 或编译后运行
 go build -o ssh-console-x .
-./ssh-console-x -addr :8080 -data ./data
+./ssh-console-x -data ./data
 ```
 
-启动后访问 <http://localhost:8080>：
+启动后访问 <http://localhost:8080>（端口可在 `data/config.yaml` 的 `server.port` 中修改）：
 
 1. 首次启动会自动跳转到初始化页面，填写首个项目名称与管理员账号密码。
 2. 初始化完成后使用管理员账号登录，进入项目列表首页。
@@ -86,7 +87,7 @@ go build -o ssh-console-x .
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `-addr` | `:8080` | HTTP 监听地址，例如 `:8080`、`127.0.0.1:8080` |
+| `-addr` | 空（使用 `config.yaml` 的 `server.port`） | 可选，临时覆盖 HTTP 监听地址，例如 `-addr 127.0.0.1:8080` |
 | `-data` | `./data` | 数据目录，保存 `config.yaml` 与 `secret.key`；默认日志目录为与数据目录同级的 `./logs` |
 
 ## 使用说明
@@ -134,21 +135,31 @@ go build -o ssh-console-x .
 
 | 路径 | 说明 |
 | --- | --- |
-| `data/config.yaml` | YAML 格式配置（版本 2 结构：`version`、`log`、`users`、`projects`）。服务器密码、私钥与私钥口令字段使用 `enc:v1:` 前缀的加密文本保存。 |
+| `data/config.yaml` | YAML 格式配置（版本 2 结构：`version`、`server`、`log`、`users`、`projects`）。服务器密码、私钥与私钥口令字段使用 `enc:v1:` 前缀的加密文本保存。 |
 | `data/secret.key` | 32 字节 AES-256-GCM 加密密钥，首次启动自动生成。 |
 | `logs/` | 与数据目录同级的日志目录，默认保存按天生成的 `app-YYYY-MM-DD.log` 日志文件。 |
 
-#### 日志配置
+#### 服务端口配置
 
-`config.yaml` 中的 `log` 段可以手动修改，重启服务后生效：
+`config.yaml` 中的 `server.port` 用于指定 HTTP 服务监听端口，修改后重启服务生效：
 
 ```yaml
 version: 2
+server:
+  port: 8080         # HTTP 服务监听端口，范围 1-65535，未填写或为 0 时默认 8080
 log:
   dir: logs          # 日志目录；相对路径基于数据目录的上一级目录解析，也可以填写绝对路径
   retention_days: 90 # 按天生成的日志文件最多保留的天数（含当天），默认 90
 # users 与 projects 由系统自动维护
 ```
+
+- `server.port` 未填写或为 `0` 时默认 `8080`；填写负数或大于 `65535` 会导致服务拒绝启动并提示配置错误。
+- 服务会监听所有网卡的 `server.port` 端口；如需指定监听地址，可在启动时用 `-addr` 临时覆盖，例如 `./ssh-console-x -addr 127.0.0.1:9000`。
+- 在界面中修改项目、用户或服务器配置时，系统会保留 `config.yaml` 中手动设置的 `server.port`。
+
+#### 日志配置
+
+`config.yaml` 中的 `log` 段可以手动修改，重启服务后生效：
 
 - `log.dir` 留空或未填写时默认使用 `logs`。相对路径基于数据目录的上一级目录解析：默认数据目录为 `./data` 时，日志写入 `./logs`；数据目录为 `/opt/sm/data` 时，日志写入 `/opt/sm/logs`，始终与数据目录同级。也可以直接填写绝对路径。
 - `log.retention_days` 未填写或为 `0` 时默认 `90`，最小值为 `1`；填写负数会导致服务拒绝启动并提示配置错误。
@@ -167,7 +178,7 @@ log:
 ## 安全建议
 
 - 本工具默认以 HTTP 提供本地访问。部署到公网或不可信网络时，请在前面加一层 HTTPS 反向代理（Nginx、Caddy 等），并确保代理传递 `X-Forwarded-Proto: https`。
-- 建议使用 `-addr 127.0.0.1:8080` 仅监听本机，再通过反向代理对外提供服务。
+- 建议使用 `-addr 127.0.0.1:<端口>` 仅监听本机，再通过反向代理对外提供服务。
 - 请妥善保护数据目录与备份文件，任何拿到 `config.yaml` 和 `secret.key` 的人都可能还原服务器凭据。
 - 首次初始化后请及时登录并添加所需成员；系统初始化入口在初始化完成后会自动关闭。
 
