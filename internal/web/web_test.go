@@ -512,7 +512,7 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("访问多标签终端页失败：%d %s", resp.StatusCode, body)
 	}
-	for _, want := range []string{servers[0].Name, servers[1].Name, servers[2].Name, "xterm.js", `id="terminal-sync-toggle"`, `id="terminal-tabs"`, "同步输入"} {
+	for _, want := range []string{servers[0].Name, servers[1].Name, servers[2].Name, "xterm.js", `id="terminal-sync-toggle"`, `id="terminal-tabs"`, "同步输入", "文件传输"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("多标签终端页缺少 %q", want)
 		}
