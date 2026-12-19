@@ -77,6 +77,10 @@
   var transferSeq = 0;
   var dragDepth = 0;
 
+  // 目录与文件图标：内联 SVG，文件夹使用醒目的黄色，便于与普通文件区分。
+  var FOLDER_ICON = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 6.8c0-.9.7-1.6 1.6-1.6h4l1.8 1.9h7.9c.9 0 1.6.7 1.6 1.6v8.7c0 .9-.7 1.6-1.6 1.6H5.1c-.9 0-1.6-.7-1.6-1.6V6.8Z" fill="#fcd34d" stroke="#f59e0b" stroke-width="1.2" stroke-linejoin="round"/><path d="M3.5 9.7h17" stroke="#f59e0b" stroke-width="1.1" opacity=".65"/></svg>';
+  var FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6.2 4.2c0-.6.5-1.1 1.1-1.1h6.6l4.9 4.9v11.8c0 .6-.5 1.1-1.1 1.1H7.3c-.6 0-1.1-.5-1.1-1.1V4.2Z" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" stroke-linejoin="round"/><path d="M13.9 3.4v4.6h4.7" stroke="#94a3b8" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+
   function setStatus(state, text) {
     if (statusEl) {
       statusEl.setAttribute('data-state', state);
@@ -738,7 +742,7 @@
       var icon = document.createElement('span');
       icon.className = 'file-icon ' + (entry.isDir ? 'file-icon-dir' : 'file-icon-file');
       icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = entry.isDir ? '▸' : '·';
+      icon.innerHTML = entry.isDir ? FOLDER_ICON : FILE_ICON;
       row.appendChild(icon);
 
       var info = document.createElement('span');
