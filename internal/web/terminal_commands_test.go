@@ -188,6 +188,7 @@ func TestTerminalCommandLoggedWithServer(t *testing.T) {
 		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
 		"&server=" + url.QueryEscape(server.ID)
 	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
 	if err != nil {

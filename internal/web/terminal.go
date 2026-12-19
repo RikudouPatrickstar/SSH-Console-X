@@ -161,9 +161,9 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		ReadBufferSize:   4096,
 		WriteBufferSize:  4096,
 		CheckOrigin: func(req *http.Request) bool {
-			origin := req.Header.Get("Origin")
+			origin := strings.TrimSpace(req.Header.Get("Origin"))
 			if origin == "" {
-				return true
+				return false
 			}
 			parsed, err := url.Parse(origin)
 			if err != nil {

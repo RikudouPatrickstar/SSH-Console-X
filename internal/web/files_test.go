@@ -127,6 +127,7 @@ func newFileTestEnv(t *testing.T) *fileTestEnv {
 		"&server=" + url.QueryEscape(server.ID) +
 		"&session=" + url.QueryEscape(token)
 	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	ws, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
 	if err != nil {

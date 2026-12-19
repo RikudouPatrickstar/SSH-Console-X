@@ -294,6 +294,7 @@ func TestSSHTerminalBridge(t *testing.T) {
 
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
 	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
 	if err != nil {
@@ -353,6 +354,7 @@ func TestSSHTerminalFingerprintMismatch(t *testing.T) {
 	session, _ := webServer.sessions.Create(user.ID)
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
 	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
 	if err != nil {
@@ -401,6 +403,7 @@ func TestSSHTerminalFailedAuthDoesNotTrustHost(t *testing.T) {
 	session, _ := webServer.sessions.Create(user.ID)
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
 	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
 	if err != nil {
@@ -439,6 +442,52 @@ func TestTerminalWebSocketRequiresAuth(t *testing.T) {
 			code = resp.StatusCode
 		}
 		t.Fatalf("未登录时应返回 401，实际：%d", code)
+	}
+}
+
+func TestTerminalWebSocketRequiresSameOrigin(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
+		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
+		"&server=" + url.QueryEscape(server.ID)
+
+	for name, origin := range map[string]string{
+		"空Origin":   "",
+		"跨站Origin":  "https://evil.example.com",
+		"非法Origin":  "://bad-origin",
+	} {
+		t.Run(name, func(t *testing.T) {
+			header := http.Header{}
+			header.Set("Cookie", sessionCookieName+"="+session.ID)
+			if origin != "" {
+				header.Set("Origin", origin)
+			}
+			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
+			if err == nil {
+				conn.Close()
+				t.Fatalf("%s 不应允许连接终端", name)
+			}
+			if resp == nil || resp.StatusCode != http.StatusForbidden {
+				code := 0
+				if resp != nil {
+					code = resp.StatusCode
+				}
+				t.Fatalf("%s 应返回 403，实际：%d", name, code)
+			}
+		})
 	}
 }
 
@@ -905,6 +954,7 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		"/ws/terminal?project=" + url.QueryEscape(projectB.ID) +
 		"&server=" + url.QueryEscape(serverB.ID)
 	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+memberSess.ID)
 	deniedConn, deniedResp, deniedErr := websocket.DefaultDialer.Dial(wsURL, header)
 	if deniedErr == nil {

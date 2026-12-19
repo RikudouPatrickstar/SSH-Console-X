@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -74,4 +75,32 @@ func TestConcurrentSessions(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestStartCleanupRemovesExpiredSessions(t *testing.T) {
+	manager := NewManager(20 * time.Millisecond)
+	current := time.Now().UTC()
+	manager.now = func() time.Time { return current }
+
+	session, err := manager.Create("user-1")
+	if err != nil {
+		t.Fatalf("创建会话失败：%v", err)
+	}
+	stop := manager.StartCleanup(context.Background(), 10*time.Millisecond)
+	defer stop()
+
+	current = current.Add(time.Minute)
+	deadline := time.Now().Add(time.Second)
+	for {
+		manager.mu.Lock()
+		_, exists := manager.sessions[session.ID]
+		manager.mu.Unlock()
+		if !exists {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("后台定时清理未移除过期会话")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
@@ -35,6 +36,8 @@ const (
 	csrfCookieName = "sm_csrf"
 	// sessionTTL 为登录会话有效期。
 	sessionTTL = 12 * time.Hour
+	// sessionCleanupInterval 为后台清理过期会话的周期。
+	sessionCleanupInterval = 10 * time.Minute
 	// maxFormBytes 限制表单请求体大小，防止超大私钥等数据耗尽内存。
 	maxFormBytes = 1 << 20
 	// contentSecurityPolicy 限制页面可加载的资源，降低 XSS 风险。
@@ -43,12 +46,13 @@ const (
 
 // Server 提供 Web 管理界面与 WebSocket SSH 终端。
 type Server struct {
-	store        *config.Store
-	sessions     *auth.Manager
-	templates    map[string]*template.Template
-	static       http.Handler
-	assetVersion string
-	terminals    *terminalRegistry
+	store          *config.Store
+	sessions       *auth.Manager
+	stopCleanup    func()
+	templates      map[string]*template.Template
+	static         http.Handler
+	assetVersion   string
+	terminals      *terminalRegistry
 }
 
 // pageData 是所有页面模板共用的数据结构。
@@ -99,14 +103,24 @@ func New(store *config.Store) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	sessions := auth.NewManager(sessionTTL)
 	return &Server{
 		store:        store,
-		sessions:     auth.NewManager(sessionTTL),
+		sessions:     sessions,
+		stopCleanup:  sessions.StartCleanup(context.Background(), sessionCleanupInterval),
 		templates:    templates,
 		static:       http.FileServer(http.FS(staticRoot)),
 		assetVersion: assetVersion,
 		terminals:    newTerminalRegistry(),
 	}, nil
+}
+
+// Close 释放 Web 服务持有的后台资源（例如会话定时清理协程）。
+func (s *Server) Close() {
+	if s.stopCleanup != nil {
+		s.stopCleanup()
+		s.stopCleanup = nil
+	}
 }
 
 // Handler 返回带安全响应头与访问日志的 HTTP 处理器。

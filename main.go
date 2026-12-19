@@ -48,6 +48,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化 Web 服务失败：%v", err)
 	}
+	defer handler.Close()
 
 	httpServer := &http.Server{
 		Addr:              listenAddr,

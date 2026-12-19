@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"sync"
@@ -107,6 +108,33 @@ func (m *Manager) Cleanup() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cleanupLocked(m.now().UTC())
+}
+
+// StartCleanup 启动后台定时清理过期会话的协程，返回停止函数。
+// 当传入的 ctx 取消或调用停止函数后，清理协程会安全退出。
+func (m *Manager) StartCleanup(ctx context.Context, interval time.Duration) func() {
+	if interval <= 0 {
+		interval = 10 * time.Minute
+	}
+	cleanupCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-cleanupCtx.Done():
+				return
+			case <-ticker.C:
+				m.Cleanup()
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // cleanupLocked 清理过期会话，调用方必须持有锁。
