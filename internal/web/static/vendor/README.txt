@@ -14,3 +14,4 @@
    - 文件：addon-canvas.js
    - 来源：https://www.npmjs.com/package/@xterm/addon-canvas
    - 许可证：MIT
+   - 本地修正：忽略移动设备模拟环境中 devicePixelContentBoxSize 返回 CSS 像素而非常规设备像素时对 canvas 分辨率尺寸的覆盖。
