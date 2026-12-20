@@ -12,9 +12,6 @@ import (
 	"path/filepath"
 )
 
-// secretPrefix 用于标记经过加密的字段，便于后续识别与升级。
-const secretPrefix = "enc:v1:"
-
 // loadOrCreateKey 读取本地加密密钥；密钥不存在时自动生成。
 // 密钥文件与配置文件分离保存，权限固定为 0600。
 func loadOrCreateKey(path string) ([]byte, error) {
@@ -77,18 +74,15 @@ func encryptSecret(key []byte, plaintext string) (string, error) {
 	}
 	sealed := gcm.Seal(nil, nonce, []byte(plaintext), nil)
 	payload := append(nonce, sealed...)
-	return secretPrefix + base64.StdEncoding.EncodeToString(payload), nil
+	return base64.StdEncoding.EncodeToString(payload), nil
 }
 
-// decryptSecret 解密敏感字段；未加密的历史数据会原样返回。
+// decryptSecret 解密敏感字段。
 func decryptSecret(key []byte, encoded string) (string, error) {
 	if encoded == "" {
 		return "", nil
 	}
-	if len(encoded) < len(secretPrefix) || encoded[:len(secretPrefix)] != secretPrefix {
-		return encoded, nil
-	}
-	payload, err := base64.StdEncoding.DecodeString(encoded[len(secretPrefix):])
+	payload, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return "", fmt.Errorf("解析密文失败：%w", err)
 	}

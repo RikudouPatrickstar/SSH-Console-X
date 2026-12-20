@@ -67,7 +67,7 @@ const configFileHeader = `# SSH控制台-X 配置文件
 // dataFileHeader 是写入 data.yaml 时的说明注释。
 const dataFileHeader = `# SSH控制台-X 业务数据文件
 # 由系统自动维护，建议通过网页管理用户、项目与服务器配置。
-# 服务器各登录账号的密码、私钥与私钥口令均使用 enc:v1: 前缀的加密文本保存，请与 secret.key 一起备份。
+# 服务器各登录账号的密码、私钥与私钥口令均加密保存，请与 secret.key 一起备份。
 `
 
 // 用于在用户名不存在时执行一次哈希比较，降低时序差异带来的信息泄露。

@@ -208,7 +208,7 @@ projects:
 | 路径 | 说明 |
 | --- | --- |
 | `data/config.yaml` | YAML 格式静态配置文件，包含 `server`、`log`、`terminal` 配置，可手动查看与修改；服务会在启动时校验并补齐默认值。 |
-| `data/data.yaml` | YAML 格式业务数据文件，包含 `users` 与 `projects` 配置，由系统自动维护；每个项目的 `allowed_users` 保存允许访问的普通成员用户 ID，服务器的 `group` 保存可选分组名称，`accounts` 保存登录账号列表，`default_account_id` 指向默认登录账号；各账号的密码、私钥与私钥口令字段使用 `enc:v1:` 前缀的加密文本保存。 |
+| `data/data.yaml` | YAML 格式业务数据文件，包含 `users` 与 `projects` 配置，由系统自动维护；每个项目的 `allowed_users` 保存允许访问的普通成员用户 ID，服务器的 `group` 保存可选分组名称，`accounts` 保存登录账号列表，`default_account_id` 指向默认登录账号；各账号的密码、私钥与私钥口令字段使用 AES-256-GCM 加密后以 Base64 文本保存。 |
 | `data/secret.key` | 32 字节 AES-256-GCM 加密密钥，首次启动自动生成；与 `data.yaml` 中的服务器凭据密文配对使用。 |
 | `logs/` | 与数据目录同级的日志目录，默认保存按天生成的 `app-YYYY-MM-DD.log` 日志文件。 |
 

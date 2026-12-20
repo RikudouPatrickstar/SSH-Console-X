@@ -165,9 +165,6 @@ func TestImportProjectAtomicAndReencrypt(t *testing.T) {
 			t.Fatalf("目标 data.yaml 不应保存明文凭据 %q：%s", plaintext, dataText)
 		}
 	}
-	if !strings.Contains(dataText, secretPrefix) {
-		t.Fatal("目标 data.yaml 应包含重新加密的凭据密文")
-	}
 	targetConfigAfter, err := os.ReadFile(targetStore.ConfigPath())
 	if err != nil {
 		t.Fatalf("读取导入后的目标 config.yaml 失败：%v", err)

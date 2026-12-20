@@ -354,9 +354,6 @@ func TestProjectExportImportWeb(t *testing.T) {
 			t.Fatalf("目标 data.yaml 不应保存明文凭据 %q：%s", plaintext, string(targetData))
 		}
 	}
-	if !strings.Contains(string(targetData), "enc:v1:") {
-		t.Fatal("目标 data.yaml 应保存使用目标密钥加密的凭据")
-	}
 	reopened, err := config.Open(targetStore.DataDir())
 	if err != nil {
 		t.Fatalf("重新打开目标服务失败：%v", err)

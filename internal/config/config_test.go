@@ -229,9 +229,6 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 			t.Fatalf("业务数据文件中不应出现明文敏感信息：%s", plaintext)
 		}
 	}
-	if !strings.Contains(text, secretPrefix) {
-		t.Fatal("业务数据文件中应包含加密标记")
-	}
 	if !strings.Contains(text, "group: 生产环境") {
 		t.Fatalf("业务数据文件中应保存服务器的分组信息：%s", text)
 	}
