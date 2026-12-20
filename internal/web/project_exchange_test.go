@@ -152,6 +152,8 @@ func TestProjectExportImportWeb(t *testing.T) {
 	resp, body := doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodGet, "/projects", nil)
 	if resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte("导入项目")) ||
 		!bytes.Contains(body, []byte("project-import-dialog")) ||
+		!bytes.Contains(body, []byte("data-file-dropzone")) ||
+		!bytes.Contains(body, []byte("file-dropzone-filename")) ||
 		!bytes.Contains(body, []byte("data-export-project")) {
 		t.Fatalf("管理员项目页应展示项目导入导出入口：状态 %d，内容：%s", resp.StatusCode, string(body))
 	}

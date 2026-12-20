@@ -241,6 +241,111 @@
     });
     bindCardSearch('project-search', '#project-grid .project-card', 'project-empty-search', 'project-count', '个项目');
 
+    // 项目导入文件选择：隐藏原生文件控件，支持点击选择与拖拽放入 .scx-proj 文件
+    var formatFileSize = function (bytes) {
+      if (typeof bytes !== 'number' || !isFinite(bytes) || bytes < 0) {
+        return '';
+      }
+      if (bytes < 1024) {
+        return bytes + ' B';
+      }
+      if (bytes < 1024 * 1024) {
+        return (bytes / 1024).toFixed(1).replace(/\.0$/, '') + ' KB';
+      }
+      return (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MB';
+    };
+    var syncFileDropzone = function (dropzone) {
+      var input = dropzone.querySelector('input[type="file"]');
+      var label = dropzone.querySelector('.file-dropzone-filename');
+      var file = input && input.files && input.files.length > 0 ? input.files[0] : null;
+      dropzone.classList.toggle('has-file', Boolean(file));
+      if (label) {
+        label.textContent = file
+          ? file.name + '（' + formatFileSize(file.size) + '）'
+          : (input ? '尚未选择文件' : '');
+      }
+    };
+    var assignDroppedFile = function (input, dataTransfer, file) {
+      try {
+        if (typeof DataTransfer === 'function') {
+          var transfer = new DataTransfer();
+          transfer.items.add(file);
+          input.files = transfer.files;
+          if (input.files.length === 1 && input.files[0].name === file.name && input.files[0].size === file.size) {
+            return true;
+          }
+        }
+      } catch (error) {
+        // 继续尝试直接使用拖放事件的 FileList，兼容不支持构造 DataTransfer 的浏览器。
+      }
+      try {
+        if (dataTransfer && dataTransfer.files && dataTransfer.files.length > 0) {
+          input.files = dataTransfer.files;
+          return input.files.length > 0;
+        }
+      } catch (error) {
+        return false;
+      }
+      return false;
+    };
+    document.querySelectorAll('[data-file-dropzone]').forEach(function (dropzone) {
+      var input = dropzone.querySelector('input[type="file"]');
+      if (!input) {
+        return;
+      }
+      var dragDepth = 0;
+      syncFileDropzone(dropzone);
+      input.addEventListener('change', function () {
+        syncFileDropzone(dropzone);
+      });
+      var hasFilePayload = function (event) {
+        if (!event.dataTransfer) {
+          return false;
+        }
+        var types = event.dataTransfer.types || [];
+        return Array.prototype.indexOf.call(types, 'Files') !== -1 || (event.dataTransfer.files && event.dataTransfer.files.length > 0);
+      };
+      dropzone.addEventListener('dragenter', function (event) {
+        if (!hasFilePayload(event)) {
+          return;
+        }
+        event.preventDefault();
+        dragDepth += 1;
+        dropzone.classList.add('is-dragover');
+      });
+      dropzone.addEventListener('dragover', function (event) {
+        if (!hasFilePayload(event)) {
+          return;
+        }
+        event.preventDefault();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = 'copy';
+        }
+        dropzone.classList.add('is-dragover');
+      });
+      dropzone.addEventListener('dragleave', function () {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) {
+          dropzone.classList.remove('is-dragover');
+        }
+      });
+      dropzone.addEventListener('drop', function (event) {
+        if (!event.dataTransfer || !event.dataTransfer.files || event.dataTransfer.files.length === 0) {
+          return;
+        }
+        event.preventDefault();
+        dragDepth = 0;
+        dropzone.classList.remove('is-dragover');
+        var file = event.dataTransfer.files[0];
+        if (!assignDroppedFile(input, event.dataTransfer, file)) {
+          syncFileDropzone(dropzone);
+          window.alert('当前浏览器无法接收拖入的文件，请点击选择文件。');
+          return;
+        }
+        syncFileDropzone(dropzone);
+      });
+    });
+
     // 项目导入与导出弹窗：打开对应对话框、关闭弹窗并填充选中项目的导出地址
     document.querySelectorAll('dialog.modal').forEach(function (dialog) {
       dialog.querySelectorAll('[data-close-dialog]').forEach(function (button) {
@@ -257,9 +362,18 @@
     document.querySelectorAll('[data-open-dialog]').forEach(function (button) {
       button.addEventListener('click', function () {
         var dialog = document.getElementById(button.getAttribute('data-open-dialog') || '');
-        if (dialog && typeof dialog.showModal === 'function') {
-          dialog.showModal();
+        if (!dialog || typeof dialog.showModal !== 'function') {
+          return;
         }
+        // 每次打开导入弹窗时重置文件选择状态，避免上次失败的选择残留。
+        if (dialog.id === 'project-import-dialog') {
+          var importForm = dialog.querySelector('form');
+          if (importForm) {
+            importForm.reset();
+          }
+          dialog.querySelectorAll('[data-file-dropzone]').forEach(syncFileDropzone);
+        }
+        dialog.showModal();
       });
     });
     var exportDialog = document.getElementById('project-export-dialog');
