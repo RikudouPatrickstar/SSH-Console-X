@@ -187,7 +187,7 @@ func ParseExternalServerCSV(data []byte) (*ExternalCSVImport, error) {
 		if problems.err() != nil {
 			return nil, problems.err()
 		}
-		return nil, &ExternalCSVError{problems: []string{"文件没有数据行，至少需要配置一个 SSH 账号"}}
+		return nil, &ExternalCSVError{problems: []string{"文件没有数据行，至少需要一个账号"}}
 	}
 
 	servers, defaultedAccounts := groupExternalCSVRows(rows, problems)
@@ -348,7 +348,7 @@ func groupExternalCSVRows(rows []externalCSVRow, problems *externalCSVProblems) 
 			}
 			lowerName := strings.ToLower(row.account.Username)
 			if firstLine, exists := builder.usernames[lowerName]; exists {
-				problems.add("第 %d 行与第 %d 行在同一服务器下使用了相同 SSH 用户名“%s”，但配置不一致", row.line, firstLine, row.account.Username)
+				problems.add("第 %d 行与第 %d 行的用户名“%s”重复，但配置不同", row.line, firstLine, row.account.Username)
 				continue
 			}
 		} else {

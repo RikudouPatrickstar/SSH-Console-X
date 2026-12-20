@@ -43,7 +43,7 @@ func TestParseExternalServerCSVNormalizesBeforeDedup(t *testing.T) {
 
 	// 显式的默认标记属于配置差异，不能被当作重复行静默删除。
 	data = "名称,主机,用户名,默认\nweb,host,root,\nweb,host,root,是"
-	if _, err := ParseExternalServerCSV([]byte(data)); err == nil || !strings.Contains(err.Error(), "相同 SSH 用户名") {
+	if _, err := ParseExternalServerCSV([]byte(data)); err == nil || !strings.Contains(err.Error(), "用户名“root”重复") {
 		t.Fatalf("默认标记不同应报用户名冲突，实际：%v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestParseExternalServerCSVRejectsInvalidInput(t *testing.T) {
 		{"端口为零", "名称,主机,用户名,端口\nweb,host,root,0\n", "1 到 65535"},
 		{"多个默认账号", "名称,主机,用户名,默认\nweb,host,a,是\nweb,host,b,是\n", "多个账号标记为默认"},
 		{"服务器字段冲突", "名称,主机,用户名\nweb,host1,a\nweb,host2,b\n", "主机、端口或服务器备注不一致"},
-		{"用户名冲突", "名称,主机,用户名,密码\nweb,host,a,one\nweb,host,a,two\n", "相同 SSH 用户名"},
+		{"用户名冲突", "名称,主机,用户名,密码\nweb,host,a,one\nweb,host,a,two\n", "用户名“a”重复"},
 		{"缺少用户名", "名称,主机,用户名\nweb,host,\n", "SSH 登录用户名不能为空"},
 		{"单元格换行", "名称,主机,用户名\nweb,host,\"a\nb\"\n", "不能包含换行"},
 		{"非 UTF-8", "名称,主机,用户名\nweb,host,\xff\n", "UTF-8"},

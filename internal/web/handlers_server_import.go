@@ -31,27 +31,27 @@ func (s *Server) handleExternalServerCSVImport(w http.ResponseWriter, r *http.Re
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		renderError("请选择有效的 CSV 服务器清单文件。", http.StatusUnprocessableEntity)
+		renderError("请选择 CSV 文件。", http.StatusUnprocessableEntity)
 		return
 	}
 	defer file.Close()
 	maxMB := serverCSVMaxBytes >> 20
 	if header.Size > serverCSVMaxBytes {
-		renderError(fmt.Sprintf("服务器清单超过 %d MiB 的大小限制。", maxMB), http.StatusRequestEntityTooLarge)
+		renderError(fmt.Sprintf("CSV 文件不能超过 %d MiB。", maxMB), http.StatusRequestEntityTooLarge)
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(file, serverCSVMaxBytes+1))
 	if err != nil {
 		log.Printf("读取上传的服务器清单失败：%v", err)
-		renderError("读取服务器清单失败，请重试。", http.StatusBadRequest)
+		renderError("读取 CSV 文件失败，请重试。", http.StatusBadRequest)
 		return
 	}
 	if len(data) == 0 {
-		renderError("上传的服务器清单为空，请重新选择文件。", http.StatusUnprocessableEntity)
+		renderError("CSV 文件为空。", http.StatusUnprocessableEntity)
 		return
 	}
 	if len(data) > serverCSVMaxBytes {
-		renderError(fmt.Sprintf("服务器清单超过 %d MiB 的大小限制。", maxMB), http.StatusRequestEntityTooLarge)
+		renderError(fmt.Sprintf("CSV 文件不能超过 %d MiB。", maxMB), http.StatusRequestEntityTooLarge)
 		return
 	}
 	parsed, err := config.ParseExternalServerCSV(data)
@@ -64,19 +64,30 @@ func (s *Server) handleExternalServerCSVImport(w http.ResponseWriter, r *http.Re
 		renderError("导入失败："+err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	accountCount := 0
-	for _, server := range created.Servers {
-		accountCount += len(server.Accounts)
-	}
+	accountCount := lenImportedAccounts(created)
 	log.Printf("管理员 %s 通过服务器清单导入了项目：%s（%d 台服务器，%d 个账号，忽略 %d 行重复内容）",
 		user.Username, sanitizeLogField(created.Name), len(created.Servers), accountCount, parsed.DuplicateRows)
-	message := fmt.Sprintf("项目“%s”已导入（%d 台服务器、%d 个账号）", created.Name, len(created.Servers), accountCount)
+	message := fmt.Sprintf("项目“%s”已导入：%s。默认仅管理员可访问。", created.Name, externalImportSummary(created, parsed))
+	http.Redirect(w, r, "/projects/"+url.PathEscape(created.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)
+}
+
+// lenImportedAccounts 统计项目下全部服务器的登录账号数量。
+func lenImportedAccounts(project *config.Project) int {
+	count := 0
+	for _, server := range project.Servers {
+		count += len(server.Accounts)
+	}
+	return count
+}
+
+// externalImportSummary 生成简洁的导入结果说明，按需补充重复行与默认密码数量。
+func externalImportSummary(project *config.Project, parsed *config.ExternalCSVImport) string {
+	summary := fmt.Sprintf("%d 台服务器、%d 个账号", len(project.Servers), lenImportedAccounts(project))
 	if parsed.DuplicateRows > 0 {
-		message += fmt.Sprintf("，已忽略 %d 行重复内容", parsed.DuplicateRows)
+		summary += fmt.Sprintf("；忽略 %d 行重复内容", parsed.DuplicateRows)
 	}
 	if parsed.DefaultPasswordAccounts > 0 {
-		message += fmt.Sprintf("，其中 %d 个账号使用默认密码 %s", parsed.DefaultPasswordAccounts, config.ExternalServerImportPassword)
+		summary += fmt.Sprintf("；%d 个账号使用默认密码 %s", parsed.DefaultPasswordAccounts, config.ExternalServerImportPassword)
 	}
-	message += "。默认仅管理员可访问，请按需在项目编辑页配置成员授权。"
-	http.Redirect(w, r, "/projects/"+url.PathEscape(created.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)
+	return summary
 }

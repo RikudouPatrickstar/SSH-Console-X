@@ -139,7 +139,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 			}
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				s.renderSetupError(w, r, map[string]string{}, http.StatusRequestEntityTooLarge, fmt.Sprintf("上传的服务器清单超过 %d MiB 的大小限制。", serverCSVMaxBytes>>20))
+				s.renderSetupError(w, r, map[string]string{}, http.StatusRequestEntityTooLarge, fmt.Sprintf("CSV 文件不能超过 %d MiB。", serverCSVMaxBytes>>20))
 				return
 			}
 			s.renderSetupError(w, r, map[string]string{}, http.StatusBadRequest, "表单数据无法解析，请返回重试。")
@@ -208,27 +208,27 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 	if projectMode == "import" {
 		file, header, err := r.FormFile("file")
 		if err != nil {
-			s.renderSetupError(w, r, form, http.StatusUnprocessableEntity, "请选择有效的 CSV 服务器清单文件。")
+			s.renderSetupError(w, r, form, http.StatusUnprocessableEntity, "请选择 CSV 文件。")
 			return
 		}
 		defer file.Close()
 		maxMB := serverCSVMaxBytes >> 20
 		if header.Size > serverCSVMaxBytes {
-			s.renderSetupError(w, r, form, http.StatusRequestEntityTooLarge, fmt.Sprintf("服务器清单超过 %d MiB 的大小限制。", maxMB))
+			s.renderSetupError(w, r, form, http.StatusRequestEntityTooLarge, fmt.Sprintf("CSV 文件不能超过 %d MiB。", maxMB))
 			return
 		}
 		data, err := io.ReadAll(io.LimitReader(file, serverCSVMaxBytes+1))
 		if err != nil {
 			log.Printf("读取初始化服务器清单失败：%v", err)
-			s.renderSetupError(w, r, form, http.StatusBadRequest, "读取服务器清单失败，请重新选择文件。")
+			s.renderSetupError(w, r, form, http.StatusBadRequest, "读取 CSV 文件失败，请重试。")
 			return
 		}
 		if len(data) == 0 {
-			s.renderSetupError(w, r, form, http.StatusUnprocessableEntity, "上传的服务器清单为空，请重新选择文件。")
+			s.renderSetupError(w, r, form, http.StatusUnprocessableEntity, "CSV 文件为空。")
 			return
 		}
 		if len(data) > serverCSVMaxBytes {
-			s.renderSetupError(w, r, form, http.StatusRequestEntityTooLarge, fmt.Sprintf("服务器清单超过 %d MiB 的大小限制。", maxMB))
+			s.renderSetupError(w, r, form, http.StatusRequestEntityTooLarge, fmt.Sprintf("CSV 文件不能超过 %d MiB。", maxMB))
 			return
 		}
 		parsed, err := config.ParseExternalServerCSV(data)
@@ -245,20 +245,9 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 			s.renderSetupError(w, r, form, http.StatusBadRequest, err.Error())
 			return
 		}
-		accountCount := 0
-		for _, server := range created.Servers {
-			accountCount += len(server.Accounts)
-		}
 		log.Printf("系统初始化完成，首个项目由服务器清单导入：%s（%d 台服务器，%d 个账号，忽略 %d 行重复内容），管理员：%s",
-			sanitizeLogField(created.Name), len(created.Servers), accountCount, parsed.DuplicateRows, username)
-		message := fmt.Sprintf("初始化完成，项目“%s”已创建（%d 台服务器、%d 个账号）", created.Name, len(created.Servers), accountCount)
-		if parsed.DuplicateRows > 0 {
-			message += fmt.Sprintf("，已忽略 %d 行重复内容", parsed.DuplicateRows)
-		}
-		if parsed.DefaultPasswordAccounts > 0 {
-			message += fmt.Sprintf("，其中 %d 个账号使用默认密码 %s", parsed.DefaultPasswordAccounts, config.ExternalServerImportPassword)
-		}
-		message += "，请使用管理员账号登录"
+			sanitizeLogField(created.Name), len(created.Servers), lenImportedAccounts(created), parsed.DuplicateRows, username)
+		message := fmt.Sprintf("初始化完成，项目“%s”已创建：%s。请登录。", created.Name, externalImportSummary(created, parsed))
 		http.Redirect(w, r, "/login?msg="+url.QueryEscape(message), http.StatusSeeOther)
 		return
 	}

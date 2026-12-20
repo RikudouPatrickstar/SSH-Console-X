@@ -339,7 +339,7 @@ func (s *Server) wrapAdminPostMultipart(h authedHandler) http.HandlerFunc {
 		if r.URL.Query().Get("import_type") == "servers" {
 			maxBodyBytes = serverCSVMaxBytes + projectImportMultipartOverhead
 			maxMemoryBytes = maxBodyBytes
-			overflowMessage = fmt.Sprintf("上传的服务器清单超过 %d MiB 的大小限制。", serverCSVMaxBytes>>20)
+			overflowMessage = fmt.Sprintf("CSV 文件不能超过 %d MiB。", serverCSVMaxBytes>>20)
 		} else {
 			maxMB, maxPackageBytes := s.projectExchangeLimit()
 			maxBodyBytes = maxPackageBytes + projectImportMultipartOverhead
