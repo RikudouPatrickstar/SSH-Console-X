@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -129,7 +130,25 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	if !s.parsePostForm(w, r) {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		maxBody := int64(serverCSVMaxBytes + projectImportMultipartOverhead)
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		if err := r.ParseMultipartForm(maxBody); err != nil {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				s.renderSetupError(w, r, map[string]string{}, http.StatusRequestEntityTooLarge, fmt.Sprintf("上传的服务器清单超过 %d MiB 的大小限制。", serverCSVMaxBytes>>20))
+				return
+			}
+			s.renderSetupError(w, r, map[string]string{}, http.StatusBadRequest, "表单数据无法解析，请返回重试。")
+			return
+		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
+		}
+	} else if !s.parsePostForm(w, r) {
 		s.renderError(w, r, http.StatusBadRequest, "请求无效", "表单数据无法解析，请返回重试。")
 		return
 	}
@@ -138,8 +157,20 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	projectMode := strings.TrimSpace(r.PostFormValue("project_mode"))
+	if projectMode == "" {
+		projectMode = "manual"
+	}
+	if projectMode != "manual" && projectMode != "import" {
+		s.renderSetupError(w, r, map[string]string{"project_mode": projectMode}, http.StatusBadRequest, "首个项目来源无效，请重新选择。")
+		return
+	}
 	projectName := strings.TrimSpace(r.PostFormValue("project_name"))
 	description := strings.TrimSpace(r.PostFormValue("description"))
+	if projectMode == "import" {
+		projectName = ""
+		description = ""
+	}
 	username := strings.TrimSpace(r.PostFormValue("username"))
 	password := r.PostFormValue("password")
 	passwordConfirm := r.PostFormValue("password_confirm")
@@ -148,6 +179,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		"project_name": projectName,
 		"description":  description,
 		"username":     username,
+		"project_mode": projectMode,
 	}
 	// 必须提供启动日志中打印的一次性初始化令牌，避免服务暴露后他人抢先初始化。
 	ip := s.clientIP(r)
@@ -170,6 +202,64 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 	s.setupLimiter.RecordSuccess(ip, "setup")
 	if password != passwordConfirm {
 		s.renderSetupError(w, r, form, http.StatusBadRequest, "两次输入的密码不一致。")
+		return
+	}
+
+	if projectMode == "import" {
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			s.renderSetupError(w, r, form, http.StatusUnprocessableEntity, "请选择有效的 CSV 服务器清单文件。")
+			return
+		}
+		defer file.Close()
+		maxMB := serverCSVMaxBytes >> 20
+		if header.Size > serverCSVMaxBytes {
+			s.renderSetupError(w, r, form, http.StatusRequestEntityTooLarge, fmt.Sprintf("服务器清单超过 %d MiB 的大小限制。", maxMB))
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(file, serverCSVMaxBytes+1))
+		if err != nil {
+			log.Printf("读取初始化服务器清单失败：%v", err)
+			s.renderSetupError(w, r, form, http.StatusBadRequest, "读取服务器清单失败，请重新选择文件。")
+			return
+		}
+		if len(data) == 0 {
+			s.renderSetupError(w, r, form, http.StatusUnprocessableEntity, "上传的服务器清单为空，请重新选择文件。")
+			return
+		}
+		if len(data) > serverCSVMaxBytes {
+			s.renderSetupError(w, r, form, http.StatusRequestEntityTooLarge, fmt.Sprintf("服务器清单超过 %d MiB 的大小限制。", maxMB))
+			return
+		}
+		parsed, err := config.ParseExternalServerCSV(data)
+		if err != nil {
+			s.renderSetupError(w, r, form, http.StatusUnprocessableEntity, "导入失败："+err.Error())
+			return
+		}
+		created, err := s.store.InitializeWithImportedProject(parsed.Servers, username, password)
+		if err != nil {
+			if errors.Is(err, config.ErrAlreadyInitialized) {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
+			s.renderSetupError(w, r, form, http.StatusBadRequest, err.Error())
+			return
+		}
+		accountCount := 0
+		for _, server := range created.Servers {
+			accountCount += len(server.Accounts)
+		}
+		log.Printf("系统初始化完成，首个项目由服务器清单导入：%s（%d 台服务器，%d 个账号，忽略 %d 行重复内容），管理员：%s",
+			sanitizeLogField(created.Name), len(created.Servers), accountCount, parsed.DuplicateRows, username)
+		message := fmt.Sprintf("初始化完成，项目“%s”已创建（%d 台服务器、%d 个账号）", created.Name, len(created.Servers), accountCount)
+		if parsed.DuplicateRows > 0 {
+			message += fmt.Sprintf("，已忽略 %d 行重复内容", parsed.DuplicateRows)
+		}
+		if parsed.DefaultPasswordAccounts > 0 {
+			message += fmt.Sprintf("，其中 %d 个账号使用默认密码 %s", parsed.DefaultPasswordAccounts, config.ExternalServerImportPassword)
+		}
+		message += "，请使用管理员账号登录"
+		http.Redirect(w, r, "/login?msg="+url.QueryEscape(message), http.StatusSeeOther)
 		return
 	}
 	if err := s.store.Initialize(projectName, description, username, password); err != nil {

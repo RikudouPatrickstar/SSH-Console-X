@@ -7,6 +7,7 @@
   {{if .User.IsAdmin}}
   <div class="page-actions">
     <button type="button" class="btn btn-secondary" data-open-dialog="project-import-dialog">导入项目</button>
+    <button type="button" class="btn btn-secondary" data-open-dialog="server-import-dialog">导入服务器</button>
     <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
   </div>
   {{end}}
@@ -126,6 +127,32 @@
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
       <button type="submit" class="btn btn-primary">导入项目</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="server-import-dialog" aria-labelledby="server-import-title">
+  <form method="post" action="/projects/import?import_type=servers" enctype="multipart/form-data" class="modal-body form-stack" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head">
+      <h2 id="server-import-title">导入服务器清单</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <p class="hint">从 CSV 清单创建一个新项目，不修改现有项目，默认<strong>仅管理员可访问</strong>。</p>
+    <div class="field">
+      <span class="field-label">CSV 文件（最大 5 MiB） <em>*</em></span>
+      <label class="file-dropzone" for="server-import-file" data-file-dropzone>
+        <input class="file-dropzone-input" id="server-import-file" type="file" name="file" accept=".csv,text/csv" required aria-label="服务器清单 CSV 文件">
+        <span class="file-dropzone-icon" aria-hidden="true">↑</span>
+        <span class="file-dropzone-title">拖拽 CSV 文件到此处</span>
+        <span class="file-dropzone-sub">或直接点击此区域选择文件</span>
+        <span class="file-dropzone-filename" aria-live="polite">尚未选择文件</span>
+      </label>
+      <p class="hint">表头必须包含“名称、主机、用户名”；可选“分组、端口、密码、默认、服务器备注、账号备注”。端口留空为 22，密码留空或未提供密码列时为 123456。</p>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">导入并创建项目</button>
     </div>
   </form>
 </dialog>

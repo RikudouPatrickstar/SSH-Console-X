@@ -38,9 +38,37 @@ func (s *Store) ImportProject(input ImportedProject) (*Project, error) {
 	if err := validateProjectDescription(description); err != nil {
 		return nil, err
 	}
+	servers, err := prepareImportedServers(input.Servers)
+	if err != nil {
+		return nil, err
+	}
 
-	servers := make([]ImportedServer, 0, len(input.Servers))
-	for i, item := range input.Servers {
+	var created *Project
+	err = s.update(func(c *Config) error {
+		now := time.Now().UTC()
+		project := buildImportedProject(uniqueImportedProjectName(c.Projects, name), description, servers, now)
+		c.Projects = append(c.Projects, project)
+		created = project
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cloneProject(created), nil
+}
+
+// preparedImportedServer 是已完成规范化与校验、可直接写入存储的导入服务器。
+type preparedImportedServer struct {
+	Input               ServerInput
+	Accounts            []ServerAccountInput
+	DefaultAccountIndex int
+	HostKeyFingerprint  string
+}
+
+// prepareImportedServers 校验导入服务器并复用页面新增时的全部字段规则。
+func prepareImportedServers(items []ImportedServer) ([]preparedImportedServer, error) {
+	servers := make([]preparedImportedServer, 0, len(items))
+	for i, item := range items {
 		normalized, err := normalizeServerInput(item.Input)
 		if err != nil {
 			return nil, fmt.Errorf("第 %d 台服务器配置无效：%w", i+1, err)
@@ -72,62 +100,57 @@ func (s *Store) ImportProject(input ImportedProject) (*Project, error) {
 			seenUsernames[key] = true
 			accounts = append(accounts, account)
 		}
-		servers = append(servers, ImportedServer{
+		servers = append(servers, preparedImportedServer{
 			Input:               normalized,
 			Accounts:            accounts,
 			DefaultAccountIndex: item.DefaultAccountIndex,
 			HostKeyFingerprint:  fingerprint,
 		})
 	}
+	return servers, nil
+}
 
-	var created *Project
-	err := s.update(func(c *Config) error {
-		now := time.Now().UTC()
-		project := &Project{
-			ID:          newID(),
-			Name:        uniqueImportedProjectName(c.Projects, name),
-			Description: description,
-			CreatedAt:   now,
-			Servers:     make([]*Server, 0, len(servers)),
-		}
-		for _, item := range servers {
-			normalized := item.Input
-			accounts := make([]*ServerAccount, 0, len(item.Accounts))
-			for _, accountInput := range item.Accounts {
-				accounts = append(accounts, &ServerAccount{
-					ID:          newID(),
-					Username:    accountInput.Username,
-					AuthType:    accountInput.AuthType,
-					Password:    accountInput.Password,
-					PrivateKey:  accountInput.PrivateKey,
-					Passphrase:  accountInput.Passphrase,
-					Description: accountInput.Description,
-					CreatedAt:   now,
-					UpdatedAt:   now,
-				})
-			}
-			project.Servers = append(project.Servers, &Server{
-				ID:                 newID(),
-				Name:               normalized.Name,
-				Group:              normalized.Group,
-				Host:               normalized.Host,
-				Port:               normalized.Port,
-				HostKeyFingerprint: item.HostKeyFingerprint,
-				Description:        normalized.Description,
-				Accounts:           accounts,
-				DefaultAccountID:   accounts[item.DefaultAccountIndex].ID,
-				CreatedAt:          now,
-				UpdatedAt:          now,
+// buildImportedProject 根据已校验服务器创建项目及服务器、账号实体。
+// 凭据此时保持明文，写入磁盘时由 saveData 统一使用当前服务的密钥加密。
+func buildImportedProject(name, description string, servers []preparedImportedServer, now time.Time) *Project {
+	project := &Project{
+		ID:          newID(),
+		Name:        name,
+		Description: description,
+		CreatedAt:   now,
+		Servers:     make([]*Server, 0, len(servers)),
+	}
+	for _, item := range servers {
+		normalized := item.Input
+		accounts := make([]*ServerAccount, 0, len(item.Accounts))
+		for _, accountInput := range item.Accounts {
+			accounts = append(accounts, &ServerAccount{
+				ID:          newID(),
+				Username:    accountInput.Username,
+				AuthType:    accountInput.AuthType,
+				Password:    accountInput.Password,
+				PrivateKey:  accountInput.PrivateKey,
+				Passphrase:  accountInput.Passphrase,
+				Description: accountInput.Description,
+				CreatedAt:   now,
+				UpdatedAt:   now,
 			})
 		}
-		c.Projects = append(c.Projects, project)
-		created = project
-		return nil
-	})
-	if err != nil {
-		return nil, err
+		project.Servers = append(project.Servers, &Server{
+			ID:                 newID(),
+			Name:               normalized.Name,
+			Group:              normalized.Group,
+			Host:               normalized.Host,
+			Port:               normalized.Port,
+			HostKeyFingerprint: item.HostKeyFingerprint,
+			Description:        normalized.Description,
+			Accounts:           accounts,
+			DefaultAccountID:   accounts[item.DefaultAccountIndex].ID,
+			CreatedAt:          now,
+			UpdatedAt:          now,
+		})
 	}
-	return cloneProject(created), nil
+	return project
 }
 
 // uniqueImportedProjectName 为导入项目生成不与其他项目重名的名称。

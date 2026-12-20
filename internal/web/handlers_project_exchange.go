@@ -112,8 +112,8 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 	log.Printf("管理员 %s 导出了项目：%s（%d 台服务器）", user.Username, sanitizeLogField(project.Name), len(project.Servers))
 }
 
-// handleProjectImport 解密并导入项目迁移包，仅管理员可用。
-func (s *Server) handleProjectImport(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+// handleEncryptedProjectImport 解密并导入项目迁移包，仅管理员可用。
+func (s *Server) handleEncryptedProjectImport(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	renderError := func(message string, status int) {
 		s.renderProjectsPageWithError(w, r, sess, user, s.store.ListProjectsForUser(user), message, status)
 	}

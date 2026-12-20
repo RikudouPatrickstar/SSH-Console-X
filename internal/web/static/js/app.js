@@ -741,7 +741,7 @@
           return;
         }
         // 每次打开导入弹窗时重置文件选择状态，避免上次失败的选择残留。
-        if (dialog.id === 'project-import-dialog') {
+        if (dialog.id === 'project-import-dialog' || dialog.id === 'server-import-dialog') {
           var importForm = dialog.querySelector('form');
           if (importForm) {
             importForm.reset();
@@ -1000,5 +1000,32 @@
         });
       });
     }
+
+  // 首次初始化：根据“手动创建 / 导入 CSV”切换项目输入区域及必填状态。
+  var setupModeInputs = document.querySelectorAll('input[name="project_mode"]');
+  if (setupModeInputs.length) {
+    var syncSetupMode = function () {
+      var mode = 'manual';
+      setupModeInputs.forEach(function (input) {
+        if (input.checked) {
+          mode = input.value;
+        }
+      });
+      document.querySelectorAll('[data-setup-mode]').forEach(function (section) {
+        var active = section.getAttribute('data-setup-mode') === mode;
+        section.hidden = !active;
+        section.querySelectorAll('input, select, textarea').forEach(function (field) {
+          var shouldRequire = active && (field.type === 'file' || field.name === 'project_name');
+          field.required = shouldRequire;
+          field.disabled = !active;
+        });
+      });
+    };
+    setupModeInputs.forEach(function (input) {
+      input.addEventListener('change', syncSetupMode);
+    });
+    syncSetupMode();
+  }
+
   });
 })();

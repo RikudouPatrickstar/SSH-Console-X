@@ -329,15 +329,25 @@ func (s *Server) wrapAdminPost(h authedHandler) http.HandlerFunc {
 	})
 }
 
-// wrapAdminPostMultipart 仅允许管理员提交 multipart 表单，并按配置限制项目迁移包大小。
-// 超过内存阈值的文件部分由标准库暂存并自动清理。
+// wrapAdminPostMultipart 仅允许管理员提交 multipart 表单，并按导入类型限制请求体大小。
+// 项目迁移包沿用配置中的大小限制；服务器清单 CSV 限制为 serverCSVMaxBytes，且整个请求留在内存中解析，避免明文凭据落到临时文件。
 func (s *Server) wrapAdminPostMultipart(h authedHandler) http.HandlerFunc {
 	return s.wrapAdmin(func(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-		maxMB, maxPackageBytes := s.projectExchangeLimit()
-		maxBodyBytes := maxPackageBytes + projectImportMultipartOverhead
-		maxMemoryBytes := maxBodyBytes
-		if maxMemoryBytes > projectImportMaxMemoryBytes {
-			maxMemoryBytes = projectImportMaxMemoryBytes
+		var maxBodyBytes int64
+		var maxMemoryBytes int64
+		var overflowMessage string
+		if r.URL.Query().Get("import_type") == "servers" {
+			maxBodyBytes = serverCSVMaxBytes + projectImportMultipartOverhead
+			maxMemoryBytes = maxBodyBytes
+			overflowMessage = fmt.Sprintf("上传的服务器清单超过 %d MiB 的大小限制。", serverCSVMaxBytes>>20)
+		} else {
+			maxMB, maxPackageBytes := s.projectExchangeLimit()
+			maxBodyBytes = maxPackageBytes + projectImportMultipartOverhead
+			maxMemoryBytes = maxBodyBytes
+			if maxMemoryBytes > projectImportMaxMemoryBytes {
+				maxMemoryBytes = projectImportMaxMemoryBytes
+			}
+			overflowMessage = fmt.Sprintf("上传的项目迁移包超过 %d MiB 的大小限制。", maxMB)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		if err := r.ParseMultipartForm(maxMemoryBytes); err != nil {
@@ -346,10 +356,10 @@ func (s *Server) wrapAdminPostMultipart(h authedHandler) http.HandlerFunc {
 			}
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				s.renderError(w, r, http.StatusRequestEntityTooLarge, "文件过大", fmt.Sprintf("上传的项目迁移包超过 %d MiB 的大小限制。", maxMB))
+				s.renderError(w, r, http.StatusRequestEntityTooLarge, "文件过大", overflowMessage)
 				return
 			}
-			s.renderError(w, r, http.StatusBadRequest, "请求无效", "上传内容无法解析，请选择有效的 .scx-proj 项目迁移包。")
+			s.renderError(w, r, http.StatusBadRequest, "请求无效", "上传内容无法解析，请检查文件后重试。")
 			return
 		}
 		if r.MultipartForm != nil {
