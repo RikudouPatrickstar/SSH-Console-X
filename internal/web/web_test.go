@@ -2491,3 +2491,92 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 		t.Fatalf("删除非默认账号后状态不正确：%+v", after)
 	}
 }
+
+func TestProjectCloneWeb(t *testing.T) {
+	store, _, project, _ := newTestStore(t, false)
+	server, err := store.CreateServer(project.ID, config.ServerInput{
+		Name: "克隆测试节点", Group: "测试分组", Host: "192.0.2.60", Port: 22,
+	}, config.ServerAccountInput{
+		Username: "root", AuthType: config.AuthPassword, Password: "clone-password",
+	})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	member, err := store.AddUser("member", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("新增成员失败：%v", err)
+	}
+	if err := store.UpdateProjectWithAccess(project.ID, project.Name, project.Description, []string{member.ID}); err != nil {
+		t.Fatalf("设置项目授权失败：%v", err)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+	admin := store.UserByUsername("admin")
+	adminSession, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	memberSession, err := webServer.sessions.Create(member.ID)
+	if err != nil {
+		t.Fatalf("创建成员会话失败：%v", err)
+	}
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	do := func(sessionID, method, requestPath string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, _ := http.NewRequest(method, httpServer.URL+requestPath, body)
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionID})
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			t.Fatalf("请求失败：%v", reqErr)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp, string(data)
+	}
+
+	resp, body := do(adminSession.ID, http.MethodGet, "/projects", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "/projects/"+project.ID+"/clone") {
+		t.Fatalf("项目管理页应提供克隆按钮：%d %s", resp.StatusCode, body)
+	}
+	// 普通成员不能克隆项目。
+	resp, body = do(memberSession.ID, http.MethodPost, "/projects/"+project.ID+"/clone", url.Values{"_csrf": {memberSession.CSRF}})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("普通成员不应能克隆项目：%d %s", resp.StatusCode, body)
+	}
+	resp, body = do(adminSession.ID, http.MethodPost, "/projects/"+project.ID+"/clone", url.Values{"_csrf": {adminSession.CSRF}})
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/projects?msg=") {
+		t.Fatalf("管理员克隆项目应成功并返回项目管理页：%d %s", resp.StatusCode, body)
+	}
+	projects := store.ListProjects()
+	if len(projects) != 2 {
+		t.Fatalf("克隆后应有两个项目，实际 %d 个", len(projects))
+	}
+	var cloned *config.Project
+	for _, item := range projects {
+		if item.ID != project.ID {
+			cloned = item
+		}
+	}
+	if cloned == nil || cloned.Name != project.Name+"（副本）" || len(cloned.Servers) != 1 ||
+		cloned.Servers[0].ID == server.ID || cloned.Servers[0].DefaultAccountID == server.DefaultAccountID ||
+		len(cloned.Servers[0].Accounts) != 1 || len(cloned.AllowedUsers) != 1 || cloned.AllowedUsers[0] != member.ID {
+		t.Fatalf("克隆项目内容不正确：%+v", cloned)
+	}
+	resp, body = do(adminSession.ID, http.MethodGet, "/projects", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, project.Name+"（副本）") {
+		t.Fatalf("克隆项目应显示在项目管理页：%d %s", resp.StatusCode, body)
+	}
+}

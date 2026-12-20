@@ -39,6 +39,10 @@
       {{if $.User.IsAdmin}}
       <div class="project-admin-actions">
         <a class="btn btn-sm btn-secondary" href="/projects/{{.ID}}/edit">编辑</a>
+        <form method="post" action="/projects/{{.ID}}/clone" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+          <button type="submit" class="btn btn-sm btn-secondary" title="克隆项目及其全部服务器配置">克隆</button>
+        </form>
         <button type="button" class="btn btn-sm btn-secondary" data-export-project data-project-name="{{.Name}}" data-export-action="/projects/{{.ID}}/export">导出</button>
         <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除项目“{{.Name}}”吗？项目下的 {{len .Servers}} 台服务器配置也会一并删除，此操作不可恢复。" data-confirm-title="删除项目" data-confirm-ok="删除" data-confirm-danger>
           <input type="hidden" name="_csrf" value="{{$.CSRF}}">

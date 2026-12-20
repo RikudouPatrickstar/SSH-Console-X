@@ -103,6 +103,23 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request, ses
 	http.Redirect(w, r, "/projects/"+url.PathEscape(projectID)+"?msg="+url.QueryEscape("项目信息已保存"), http.StatusSeeOther)
 }
 
+// handleProjectClone 克隆指定项目及其服务器配置，仅管理员可用。
+func (s *Server) handleProjectClone(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	projectID := r.PathValue("id")
+	cloned, err := s.store.CloneProject(projectID)
+	if err != nil {
+		if errors.Is(err, config.ErrProjectNotFound) {
+			s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
+			return
+		}
+		log.Printf("克隆项目失败：%v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "克隆失败", "克隆项目时发生错误，请稍后重试。")
+		return
+	}
+	log.Printf("管理员 %s 克隆了项目：%s（新项目 %s，含 %d 台服务器）", user.Username, sanitizeLogField(projectID), sanitizeLogField(cloned.ID), len(cloned.Servers))
+	http.Redirect(w, r, "/projects?msg="+url.QueryEscape("已克隆项目："+cloned.Name), http.StatusSeeOther)
+}
+
 // handleProjectDelete 删除项目及其服务器配置，仅管理员可用。
 func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	projectID := r.PathValue("id")

@@ -684,6 +684,100 @@ func (s *Store) DeleteProject(projectID string) error {
 	})
 }
 
+// CloneProject 克隆一个项目及其全部服务器、登录账号与访问授权，返回新项目。
+// 新项目会生成新的项目、服务器与登录账号 ID，名称自动追加不重复的副本后缀。
+func (s *Store) CloneProject(projectID string) (*Project, error) {
+	var cloned *Project
+	err := s.update(func(c *Config) error {
+		source := findProject(c, projectID)
+		if source == nil {
+			return ErrProjectNotFound
+		}
+		now := time.Now().UTC()
+		cloned = &Project{
+			ID:          newID(),
+			Name:        uniqueClonedProjectName(c.Projects, source.Name),
+			Description: source.Description,
+			CreatedAt:   now,
+		}
+		if source.AllowedUsers != nil {
+			cloned.AllowedUsers = append([]string(nil), source.AllowedUsers...)
+		}
+		cloned.Servers = make([]*Server, 0, len(source.Servers))
+		for _, server := range source.Servers {
+			if server == nil {
+				continue
+			}
+			accounts := make([]*ServerAccount, 0, len(server.Accounts))
+			defaultAccountID := ""
+			for _, account := range server.Accounts {
+				if account == nil {
+					continue
+				}
+				newAccountID := newID()
+				if account.ID == server.DefaultAccountID {
+					defaultAccountID = newAccountID
+				}
+				accounts = append(accounts, &ServerAccount{
+					ID:          newAccountID,
+					Username:    account.Username,
+					AuthType:    account.AuthType,
+					Password:    account.Password,
+					PrivateKey:  account.PrivateKey,
+					Passphrase:  account.Passphrase,
+					Description: account.Description,
+					CreatedAt:   now,
+					UpdatedAt:   now,
+				})
+			}
+			if len(accounts) > 0 && defaultAccountID == "" {
+				defaultAccountID = accounts[0].ID
+			}
+			cloned.Servers = append(cloned.Servers, &Server{
+				ID:                 newID(),
+				Name:               server.Name,
+				Group:              server.Group,
+				Host:               server.Host,
+				Port:               server.Port,
+				HostKeyFingerprint: server.HostKeyFingerprint,
+				Description:        server.Description,
+				Accounts:           accounts,
+				DefaultAccountID:   defaultAccountID,
+				CreatedAt:          now,
+				UpdatedAt:          now,
+			})
+		}
+		c.Projects = append(c.Projects, cloned)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cloneProject(cloned), nil
+}
+
+// uniqueClonedProjectName 为克隆项目生成不重名且不超过长度限制的名称。
+func uniqueClonedProjectName(projects []*Project, base string) string {
+	exists := func(name string) bool {
+		for _, project := range projects {
+			if project != nil && strings.EqualFold(project.Name, name) {
+				return true
+			}
+		}
+		return false
+	}
+	for seq := 1; ; seq++ {
+		suffix := "（副本）"
+		if seq > 1 {
+			suffix = fmt.Sprintf("（副本 %d）", seq)
+		}
+		candidate := appendProjectNameSuffix(base, suffix)
+		if !exists(candidate) {
+			return candidate
+		}
+	}
+}
+
 // ===== 用户管理 =====
 
 // Authenticate 校验用户名与密码。

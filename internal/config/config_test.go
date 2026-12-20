@@ -1795,3 +1795,79 @@ func TestCloneServerCopiesAccountsWithinGroup(t *testing.T) {
 		t.Fatalf("克隆账号凭据未正确持久化：%+v", got)
 	}
 }
+
+func TestCloneProjectCopiesServersAccountsAndAccess(t *testing.T) {
+	store, dir, project := initializedStore(t)
+	member, err := store.AddUser("member", "member1234", RoleMember)
+	if err != nil {
+		t.Fatalf("新增成员失败：%v", err)
+	}
+	if err := store.UpdateProjectWithAccess(project.ID, "源项目", "源项目描述", []string{member.ID}); err != nil {
+		t.Fatalf("更新项目失败：%v", err)
+	}
+	server, err := store.CreateServer(project.ID, ServerInput{
+		Name: "业务节点", Group: "生产环境", Host: "192.0.2.50", Port: 22, Description: "主节点",
+	}, ServerAccountInput{
+		Username: "root", AuthType: AuthPassword, Password: "root-password", Description: "运维",
+	})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	if _, err := store.CreateServerAccount(project.ID, server.ID, ServerAccountInput{
+		Username: "deploy", AuthType: AuthPassword, Password: "deploy-password",
+	}); err != nil {
+		t.Fatalf("新增账号失败：%v", err)
+	}
+	if err := store.SetHostKeyFingerprint(project.ID, server.ID, "SHA256:project-clone"); err != nil {
+		t.Fatalf("设置指纹失败：%v", err)
+	}
+
+	clone, err := store.CloneProject(project.ID)
+	if err != nil {
+		t.Fatalf("克隆项目失败：%v", err)
+	}
+	if clone.ID == project.ID || clone.Name != "源项目（副本）" || clone.Description != "源项目描述" {
+		t.Fatalf("克隆项目基本信息不正确：%+v", clone)
+	}
+	if len(clone.AllowedUsers) != 1 || clone.AllowedUsers[0] != member.ID {
+		t.Fatalf("克隆项目应保留成员授权：%+v", clone.AllowedUsers)
+	}
+	if len(clone.Servers) != 1 {
+		t.Fatalf("克隆项目应包含全部服务器：%+v", clone.Servers)
+	}
+	clonedServer := clone.Servers[0]
+	if clonedServer.ID == server.ID || clonedServer.Name != "业务节点" || clonedServer.Group != "生产环境" ||
+		clonedServer.HostKeyFingerprint != "SHA256:project-clone" || len(clonedServer.Accounts) != 2 ||
+		clonedServer.DefaultAccount() == nil || clonedServer.DefaultAccount().Username != "root" ||
+		clonedServer.DefaultAccount().Password != "root-password" {
+		t.Fatalf("克隆项目中的服务器配置不正确：%+v", clonedServer)
+	}
+	original, _ := store.GetProject(project.ID)
+	if original == nil || original.Name != "源项目" || len(original.Servers) != 1 {
+		t.Fatalf("原项目不应被克隆修改：%+v", original)
+	}
+	for _, account := range clonedServer.Accounts {
+		for _, sourceAccount := range original.Servers[0].Accounts {
+			if account.ID == sourceAccount.ID {
+				t.Fatalf("克隆项目应生成新的账号 ID：%+v", account)
+			}
+		}
+	}
+
+	secondClone, err := store.CloneProject(project.ID)
+	if err != nil || secondClone.Name != "源项目（副本 2）" || secondClone.ID == clone.ID {
+		t.Fatalf("重复克隆项目名称或 ID 不正确：%+v，错误：%v", secondClone, err)
+	}
+	if _, err := store.CloneProject("not-exists"); err != ErrProjectNotFound {
+		t.Fatalf("克隆不存在项目应返回 ErrProjectNotFound，实际：%v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开存储失败：%v", err)
+	}
+	reloaded, err := reopened.GetProject(clone.ID)
+	if err != nil || len(reloaded.Servers) != 1 || len(reloaded.Servers[0].Accounts) != 2 ||
+		reloaded.Servers[0].DefaultAccount() == nil || reloaded.Servers[0].DefaultAccount().Password != "root-password" {
+		t.Fatalf("克隆项目持久化还原失败：%+v，错误：%v", reloaded, err)
+	}
+}
