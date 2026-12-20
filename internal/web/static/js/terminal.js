@@ -563,18 +563,36 @@
     }
   }
 
+  function enableSyncInput() {
+    app.syncInputEnabled = true;
+    app.tabs.forEach(function (tab) {
+      tab.syncEnabled = true;
+    });
+    updateSyncUI();
+    if (app.activeTab) {
+      app.activeTab.terminal.focus();
+    }
+  }
+
   function toggleSyncInput() {
     if (!app.syncInputEnabled) {
-      if (!window.confirm('开启同步输入后，在任意参与同步的终端中输入的按键都会同时发送到所有参与同步的已连接终端，请确认是否继续。')) {
-        return;
+      var message = '开启同步输入后，在任意参与同步的终端中输入的按键都会同时发送到所有参与同步的已连接终端，请确认是否继续。';
+      if (global.SSHConsoleModal) {
+        global.SSHConsoleModal.confirm({
+          title: '开启同步输入',
+          message: message,
+          confirmText: '开启'
+        }).then(function (confirmed) {
+          if (confirmed) {
+            enableSyncInput();
+          }
+        });
+      } else if (window.confirm(message)) {
+        enableSyncInput();
       }
-      app.syncInputEnabled = true;
-      app.tabs.forEach(function (tab) {
-        tab.syncEnabled = true;
-      });
-    } else {
-      app.syncInputEnabled = false;
+      return;
     }
+    app.syncInputEnabled = false;
     updateSyncUI();
     if (app.activeTab) {
       app.activeTab.terminal.focus();

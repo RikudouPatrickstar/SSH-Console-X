@@ -99,7 +99,7 @@
     <p class="hint">首次连接时自动记录并信任该指纹，后续连接会校验是否一致。</p>
   </div>
 </div>
-<form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="确定要清除已信任的主机密钥指纹吗？下次连接时将重新信任新的主机密钥。">
+<form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="确定要清除已信任的主机密钥指纹吗？下次连接时将重新信任新的主机密钥。" data-confirm-title="重置主机密钥指纹" data-confirm-ok="清除指纹">
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
   <div>
     <h2>重置主机密钥指纹</h2>

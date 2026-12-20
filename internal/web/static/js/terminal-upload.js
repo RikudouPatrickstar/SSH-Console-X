@@ -12,6 +12,18 @@
     var dragDepth = 0;
     var maxConcurrentUploads = 2;
 
+    var confirmOverwrite = function (fileName) {
+      var message = '目标目录中已存在同名文件“' + fileName + '”，是否覆盖？';
+      if (global.SSHConsoleModal) {
+        return global.SSHConsoleModal.confirm({
+          title: '文件已存在',
+          message: message,
+          confirmText: '覆盖'
+        });
+      }
+      return Promise.resolve(window.confirm(message));
+    };
+
     function updateTransferTrayVisibility() {
       if (!els.transferTray) {
         return;
@@ -206,12 +218,14 @@
               throw error;
             }
             setTransferProgress(task.item, 0, '同名文件已存在，等待确认…');
-            if (window.confirm('目标目录中已存在同名文件“' + task.file.name + '”，是否覆盖？')) {
-              return attempt(true);
-            }
-            var cancelledError = new Error('已取消，未覆盖同名文件');
-            cancelledError.cancelled = true;
-            throw cancelledError;
+            return confirmOverwrite(task.file.name).then(function (confirmed) {
+              if (confirmed) {
+                return attempt(true);
+              }
+              var cancelledError = new Error('已取消，未覆盖同名文件');
+              cancelledError.cancelled = true;
+              throw cancelledError;
+            });
           }
           throw error;
         });

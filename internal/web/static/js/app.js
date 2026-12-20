@@ -40,13 +40,37 @@
       });
     }
 
-    // 删除等危险操作前弹出确认提示
+    // 统一风格的提示模态框（无统一组件时回退到浏览器原生提示）
+    var showAlert = function (message) {
+      if (window.SSHConsoleModal) {
+        window.SSHConsoleModal.alert({ message: message });
+      } else {
+        window.alert(message);
+      }
+    };
+
+    // 删除等危险操作前弹出统一风格的确认弹窗
     document.querySelectorAll('form[data-confirm]').forEach(function (form) {
       form.addEventListener('submit', function (event) {
+        event.preventDefault();
         var message = form.getAttribute('data-confirm') || '确定要执行此操作吗？';
-        if (!window.confirm(message)) {
-          event.preventDefault();
+        var title = form.getAttribute('data-confirm-title') || '确认操作';
+        var confirmText = form.getAttribute('data-confirm-ok') || '确定';
+        if (!window.SSHConsoleModal) {
+          if (window.confirm(message)) {
+            form.submit();
+          }
+          return;
         }
+        window.SSHConsoleModal.confirm({
+          title: title,
+          message: message,
+          confirmText: confirmText
+        }).then(function (confirmed) {
+          if (confirmed) {
+            form.submit();
+          }
+        });
       });
     });
 
@@ -140,7 +164,7 @@
         }).length;
         if (checkbox.checked && checkedCount > maxBatchTabs) {
           checkbox.checked = false;
-          window.alert('最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端。');
+          showAlert('最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端。');
         }
         updateBatchSelection();
       });
@@ -165,7 +189,7 @@
             checkedCount += 1;
           });
           if (truncated) {
-            window.alert('最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端，已选择当前搜索结果中的前 ' + maxBatchTabs + ' 台。');
+            showAlert('最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端，已选择当前搜索结果中的前 ' + maxBatchTabs + ' 台。');
           }
         } else {
           visibleCheckboxes.forEach(function (checkbox) {
@@ -182,7 +206,7 @@
         }).length;
         if (checkedCount === 0 || checkedCount > maxBatchTabs) {
           event.preventDefault();
-          window.alert(checkedCount === 0
+          showAlert(checkedCount === 0
             ? '请先勾选要打开的服务器。'
             : '一次最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端。');
         }
@@ -339,7 +363,7 @@
         var file = event.dataTransfer.files[0];
         if (!assignDroppedFile(input, event.dataTransfer, file)) {
           syncFileDropzone(dropzone);
-          window.alert('当前浏览器无法接收拖入的文件，请点击选择文件。');
+          showAlert('当前浏览器无法接收拖入的文件，请点击选择文件。');
           return;
         }
         syncFileDropzone(dropzone);
