@@ -664,15 +664,19 @@
     return result;
   }
 
-  // 根据当前修饰键生成快捷键对应的终端转义序列。
-  function buildSpecialKeySequence(key, modifiers) {
+  // 根据当前修饰键与终端光标键模式生成快捷键对应的转义序列。
+  function buildSpecialKeySequence(key, modifiers, applicationCursorKeys) {
     modifiers = modifiers || {};
     var shift = Boolean(modifiers.shift);
     var alt = Boolean(modifiers.alt);
     var ctrl = Boolean(modifiers.ctrl);
     var modCode = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
     var cursorKey = function (letter) {
-      return modCode > 1 ? '\x1b[1;' + modCode + letter : '\x1b[' + letter;
+      if (modCode > 1) {
+        return '\x1b[1;' + modCode + letter;
+      }
+      // 远端程序启用 application cursor keys 模式时使用 SS3 序列，否则使用 CSI 序列。
+      return (applicationCursorKeys ? '\x1bO' : '\x1b[') + letter;
     };
     var tildeKey = function (number) {
       return modCode > 1 ? '\x1b[' + number + ';' + modCode + '~' : '\x1b[' + number + '~';
@@ -723,7 +727,8 @@
       resetTabModifiers(tab);
       return;
     }
-    var sequence = buildSpecialKeySequence(key, tab.modifiers);
+    var applicationCursorKeys = Boolean(tab.terminal && tab.terminal.modes && tab.terminal.modes.applicationCursorKeysMode);
+    var sequence = buildSpecialKeySequence(key, tab.modifiers, applicationCursorKeys);
     resetTabModifiers(tab);
     if (sequence) {
       handleTabInput(tab, sequence);
