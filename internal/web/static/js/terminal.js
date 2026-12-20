@@ -1129,7 +1129,7 @@
     setTerminalHeaderHidden(target);
   }
 
-  // 监听当前活动终端视口的滚动方向：向下滚动收起标题栏，向上滚动展开。
+  // 监听当前活动终端视口的滚动方向：仅在标题栏显示时向下滚动自动收起，不再自动展开。
   if (els.panesEl) {
     var scheduleScrollRaf = window.requestAnimationFrame || function (callback) {
       return window.setTimeout(callback, 16);
@@ -1179,18 +1179,16 @@
         }
         var delta = top - (lastTerminalScrollTop || 0);
         lastTerminalScrollTop = top;
-        if (top <= 1) {
+        if (headerHidden) {
           headerScrollAccum = 0;
-          toggleTerminalHeaderForScroll(false);
           return;
         }
         headerScrollAccum += delta;
         if (headerScrollAccum >= 24) {
           headerScrollAccum = 0;
           toggleTerminalHeaderForScroll(true);
-        } else if (headerScrollAccum <= -24) {
+        } else if (headerScrollAccum < 0) {
           headerScrollAccum = 0;
-          toggleTerminalHeaderForScroll(false);
         }
       });
     }, { capture: true, passive: true });
@@ -1217,7 +1215,7 @@
       }
       var currentY = event.touches[0].clientY;
       var currentX = event.touches[0].clientX;
-      if (Date.now() < headerScrollLockUntil) {
+      if (headerHidden || Date.now() < headerScrollLockUntil) {
         lastTouchY = currentY;
         lastTouchX = currentX;
         return;
@@ -1235,8 +1233,10 @@
       }
       lastTouchY = currentY;
       lastTouchX = currentX;
-      // 手指向上滑动表示内容向下滚动，收起标题栏；手指向下滑动则展开。
-      toggleTerminalHeaderForScroll(deltaY < 0);
+      // 仅在标题栏可见时，手指向上滑动（内容向下滚动）自动收起；展开需在标签栏下滑。
+      if (deltaY < 0) {
+        toggleTerminalHeaderForScroll(true);
+      }
     }, { passive: true });
     els.panesEl.addEventListener('touchend', function () {
       lastTouchY = null;
@@ -1248,6 +1248,47 @@
       lastTouchX = null;
       touchCanScroll = false;
     }, { passive: true });
+  }
+
+  // 标题栏收起后，仅在标签栏上手动向下滑动才重新展开标题栏。
+  if (els.tabbar) {
+    var tabbarTouchStartY = null;
+    var tabbarTouchStartX = null;
+    var resetTabbarTouch = function () {
+      tabbarTouchStartY = null;
+      tabbarTouchStartX = null;
+    };
+    els.tabbar.addEventListener('touchstart', function (event) {
+      if (!isMobileTerminalLayout() || event.touches.length !== 1) {
+        resetTabbarTouch();
+        return;
+      }
+      var target = event.target;
+      if (target && target.closest && target.closest('.terminal-tab-menu-panel')) {
+        resetTabbarTouch();
+        return;
+      }
+      tabbarTouchStartY = event.touches[0].clientY;
+      tabbarTouchStartX = event.touches[0].clientX;
+    }, { passive: true });
+    els.tabbar.addEventListener('touchmove', function (event) {
+      if (!isMobileTerminalLayout() || event.touches.length !== 1 || tabbarTouchStartY === null) {
+        return;
+      }
+      var currentY = event.touches[0].clientY;
+      var currentX = event.touches[0].clientX;
+      var deltaY = currentY - tabbarTouchStartY;
+      var deltaX = currentX - tabbarTouchStartX;
+      if (deltaY >= 32 && Math.abs(deltaY) > Math.abs(deltaX) * 1.2) {
+        resetTabbarTouch();
+        if (headerHidden) {
+          lastHeaderToggleAt = 0;
+          setTerminalHeaderHidden(false);
+        }
+      }
+    }, { passive: true });
+    els.tabbar.addEventListener('touchend', resetTabbarTouch, { passive: true });
+    els.tabbar.addEventListener('touchcancel', resetTabbarTouch, { passive: true });
   }
 
   if (mobileHeaderQuery) {
