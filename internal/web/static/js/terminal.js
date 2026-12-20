@@ -1295,13 +1295,15 @@
     els.panesEl.addEventListener('touchcancel', finishTerminalTouchScroll, { passive: true });
   }
 
-  // 标题栏收起后，仅在标签栏上手动向下滑动才重新展开标题栏。
+  // 标签栏纵向手势：上滑折叠标题栏，下滑展开标题栏；横向滑动标签不受影响。
   if (els.tabbar) {
     var tabbarTouchStartY = null;
     var tabbarTouchStartX = null;
+    var tabbarGestureAxis = null;
     var resetTabbarTouch = function () {
       tabbarTouchStartY = null;
       tabbarTouchStartX = null;
+      tabbarGestureAxis = null;
     };
     els.tabbar.addEventListener('touchstart', function (event) {
       if (!isMobileTerminalLayout() || event.touches.length !== 1) {
@@ -1315,6 +1317,7 @@
       }
       tabbarTouchStartY = event.touches[0].clientY;
       tabbarTouchStartX = event.touches[0].clientX;
+      tabbarGestureAxis = null;
     }, { passive: true });
     els.tabbar.addEventListener('touchmove', function (event) {
       if (!isMobileTerminalLayout() || event.touches.length !== 1 || tabbarTouchStartY === null) {
@@ -1324,7 +1327,33 @@
       var currentX = event.touches[0].clientX;
       var deltaY = currentY - tabbarTouchStartY;
       var deltaX = currentX - tabbarTouchStartX;
-      if (deltaY >= 32 && Math.abs(deltaY) > Math.abs(deltaX) * 1.2) {
+      if (tabbarGestureAxis === null) {
+        var absY = Math.abs(deltaY);
+        var absX = Math.abs(deltaX);
+        if (absY < 8 && absX < 8) {
+          return;
+        }
+        if (absX >= absY * 1.2) {
+          // 判定为横向滚动标签，不再响应本次手势的折叠/展开。
+          tabbarGestureAxis = 'horizontal';
+          return;
+        }
+        if (absY >= absX * 1.2) {
+          tabbarGestureAxis = 'vertical';
+        } else {
+          return;
+        }
+      }
+      if (tabbarGestureAxis !== 'vertical') {
+        return;
+      }
+      if (deltaY <= -32) {
+        resetTabbarTouch();
+        if (!headerHidden) {
+          lastHeaderToggleAt = 0;
+          setTerminalHeaderHidden(true);
+        }
+      } else if (deltaY >= 32) {
         resetTabbarTouch();
         if (headerHidden) {
           lastHeaderToggleAt = 0;
