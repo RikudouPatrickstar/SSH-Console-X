@@ -76,7 +76,7 @@
       <h2 id="project-export-title">导出项目</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint" id="project-export-intro">将项目“<strong id="project-export-name"></strong>”导出为 <code>.scx-proj</code> 迁移包。<br>导出后自动生成 <strong>6 位数字密码</strong>。</p>
+    <p class="hint" id="project-export-intro">确认导出项目“<strong id="project-export-name"></strong>”为 <code>.scx-proj</code> 迁移包？</p>
     <p class="hint" id="project-export-result-intro" hidden>已将项目“<strong id="project-export-result-name"></strong>”导出为 <code>.scx-proj</code> 迁移包，以下是自动生成的数字密码。</p>
     <div class="field" id="project-export-password-box" hidden>
       <div class="password-wrap">
@@ -103,7 +103,7 @@
       <h2 id="project-import-title">导入项目</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint">导入 <code>.scx-proj</code> 迁移包为新项目。<br>新项目默认<strong>仅管理员可访问</strong>。</p>
+    <p class="hint">导入 <code>.scx-proj</code> 迁移包为新项目，新项目默认<strong>仅管理员可访问</strong>。</p>
     <div class="field">
       <span class="field-label">迁移包（最大 {{.ProjectPackageMaxMB}} MiB） <em>*</em></span>
       <label class="file-dropzone" id="project-import-dropzone" for="project-import-file" data-file-dropzone>
@@ -115,7 +115,7 @@
       </label>
     </div>
     <div class="field">
-      <label for="project-import-password">导出密码 <em>*</em></label>
+      <label for="project-import-password">密码 <em>*</em></label>
       <div class="password-wrap">
         <input id="project-import-password" type="password" name="password" required maxlength="128" autocomplete="off" placeholder="请输入 6 位数字密码">
         <button type="button" class="password-toggle" data-toggle-password>显示</button>
