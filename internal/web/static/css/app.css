@@ -351,6 +351,17 @@ h3 {
   border-color: #94a3b8;
 }
 
+/* 批量连接按钮使用绿色与导出、新增等操作区分 */
+.btn-connect {
+  background: var(--success);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -12px rgba(22, 163, 74, 0.9);
+}
+
+.btn-connect:hover {
+  background: #15803d;
+}
+
 .btn-danger {
   background: var(--danger);
   color: #ffffff;

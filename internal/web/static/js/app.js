@@ -143,7 +143,7 @@
       }).length;
       if (batchButton) {
         batchButton.disabled = checkedCount === 0;
-        batchButton.textContent = checkedCount > 0 ? '批量打开（' + checkedCount + '）' : '批量打开';
+        batchButton.textContent = checkedCount > 0 ? '批量连接（' + checkedCount + '）' : '批量连接';
       }
       if (batchExportButton) {
         batchExportButton.disabled = checkedCount === 0;
@@ -374,7 +374,7 @@
         }
         header.hidden = !group.querySelector('tr.server-row:not([hidden])');
       });
-      // 搜索过滤后取消隐藏服务器的勾选，确保批量打开只作用于当前搜索结果。
+      // 搜索过滤后取消隐藏服务器的勾选，确保批量连接只作用于当前搜索结果。
       uncheckHiddenServers();
       updateBatchSelection();
     });

@@ -555,14 +555,14 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	}
 	tokenPattern := regexp.MustCompile(`data-terminal-session="([^"]+)"`)
 
-	// 项目服务器列表提供批量选择与“批量打开”入口。
+	// 项目服务器列表提供批量选择与“批量连接”入口。
 	resp, body := get("/projects/" + project.ID)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("访问项目页失败：%d", resp.StatusCode)
 	}
-	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `class="server-select"`, `id="batch-account-dialog"`, `data-max-tabs="8"`, "批量打开"} {
+	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `class="server-select"`, `id="batch-account-dialog"`, `data-max-tabs="8"`, "批量连接"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("项目页缺少批量打开相关元素 %q", want)
+			t.Fatalf("项目页缺少批量连接相关元素 %q", want)
 		}
 	}
 

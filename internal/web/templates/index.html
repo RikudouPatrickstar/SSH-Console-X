@@ -9,7 +9,7 @@
   </div>
   <div class="page-actions">
     {{if and .User.IsAdmin .Projects}}<button type="button" id="batch-export-button" class="btn btn-secondary" disabled>批量导出</button>{{end}}
-    <button type="button" id="batch-open-button" class="btn btn-secondary" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量打开</button>
+    <button type="button" id="batch-open-button" class="btn btn-connect" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量连接</button>
     <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
   </div>
 </div>
