@@ -468,6 +468,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   flex-shrink: 0;
 }
 
@@ -915,6 +916,7 @@ h3 {
 .project-admin-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-left: auto;
 }
@@ -1379,6 +1381,7 @@ label .hint,
 .form-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 18px 28px;
   background: var(--surface-muted);
@@ -2640,6 +2643,7 @@ body.terminal-body {
 .files-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 9px;
   padding: 0 14px 10px;
   border-bottom: 1px solid #e8edf5;
@@ -2968,6 +2972,13 @@ body.terminal-body {
   }
 
   .page-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .project-admin-actions {
+    width: 100%;
+    margin-left: 0;
     justify-content: flex-start;
   }
 
@@ -3114,6 +3125,7 @@ body.terminal-body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 14px;
   margin-bottom: 12px;
 }
