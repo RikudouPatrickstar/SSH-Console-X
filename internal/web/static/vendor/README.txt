@@ -9,3 +9,8 @@
    - 文件：addon-fit.js
    - 来源：https://www.npmjs.com/package/@xterm/addon-fit
    - 许可证：MIT
+
+3. @xterm/addon-canvas 0.7.0
+   - 文件：addon-canvas.js
+   - 来源：https://www.npmjs.com/package/@xterm/addon-canvas
+   - 许可证：MIT

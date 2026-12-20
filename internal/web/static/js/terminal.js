@@ -30,10 +30,11 @@
   var reconnectMaxAttempts = 5;
   // 终端缓冲区与输出批处理参数：移动端降低缓冲区并缩小单次写入量，减少主线程阻塞。
   var DESKTOP_SCROLLBACK = 5000;
-  var MOBILE_SCROLLBACK = 1500;
+  var MOBILE_SCROLLBACK = 1000;
   var OUTPUT_FLUSH_INTERVAL_MS = 16;
   var MOBILE_WRITE_BATCH_BYTES = 16 * 1024;
   var DESKTOP_WRITE_BATCH_BYTES = 64 * 1024;
+  var activeTouchScrolling = false;
 
   // 全局界面元素
   var els = {
@@ -442,9 +443,22 @@
     }, OUTPUT_FLUSH_INTERVAL_MS);
   }
 
+  // 触摸滚动结束后恢复所有标签积压输出的写入。
+  function resumeTerminalOutputAfterScroll() {
+    app.tabs.forEach(function (tab) {
+      if (tab && !tab.closed && tab.outputQueue.length > 0) {
+        scheduleTerminalOutputFlush(tab);
+      }
+    });
+  }
+
   // 按批次合并输出并写入 xterm，写入完成后向对应连接发送 ACK。
   function flushTerminalOutput(tab) {
     if (!tab || tab.closed || tab.outputWriting || tab.outputQueue.length === 0) {
+      return;
+    }
+    // 手指正在滚动终端时暂缓写入 xterm，把主线程让给滚动渲染，松手后再继续追平输出。
+    if (activeTouchScrolling) {
       return;
     }
     var maxBatch = isMobileTerminalLayout() ? MOBILE_WRITE_BATCH_BYTES : DESKTOP_WRITE_BATCH_BYTES;
@@ -964,6 +978,14 @@
     });
     var fitAddon = new FitAddon.FitAddon();
     terminal.loadAddon(fitAddon);
+    // 使用 Canvas 渲染器替代默认 DOM 渲染器，显著降低移动端滚动时的大量 DOM 更新开销。
+    if (typeof CanvasAddon !== 'undefined') {
+      try {
+        terminal.loadAddon(new CanvasAddon.CanvasAddon());
+      } catch (error) {
+        // Canvas 渲染器不可用时退回 xterm 默认渲染器。
+      }
+    }
     terminal.open(paneEl);
 
     var tab = {
@@ -1206,6 +1228,7 @@
       }
       var viewport = app.activeTab && app.activeTab.paneEl ? app.activeTab.paneEl.querySelector('.xterm-viewport') : null;
       touchCanScroll = Boolean(viewport && viewport.scrollHeight > viewport.clientHeight + 1);
+      activeTouchScrolling = touchCanScroll;
       lastTouchY = event.touches[0].clientY;
       lastTouchX = event.touches[0].clientX;
     }, { passive: true });
@@ -1238,16 +1261,17 @@
         toggleTerminalHeaderForScroll(true);
       }
     }, { passive: true });
-    els.panesEl.addEventListener('touchend', function () {
+    var finishTerminalTouchScroll = function () {
       lastTouchY = null;
       lastTouchX = null;
       touchCanScroll = false;
-    }, { passive: true });
-    els.panesEl.addEventListener('touchcancel', function () {
-      lastTouchY = null;
-      lastTouchX = null;
-      touchCanScroll = false;
-    }, { passive: true });
+      if (activeTouchScrolling) {
+        activeTouchScrolling = false;
+        resumeTerminalOutputAfterScroll();
+      }
+    };
+    els.panesEl.addEventListener('touchend', finishTerminalTouchScroll, { passive: true });
+    els.panesEl.addEventListener('touchcancel', finishTerminalTouchScroll, { passive: true });
   }
 
   // 标题栏收起后，仅在标签栏上手动向下滑动才重新展开标题栏。
