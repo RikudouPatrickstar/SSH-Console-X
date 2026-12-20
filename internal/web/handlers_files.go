@@ -404,13 +404,13 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	written, copyErr := file.WriteTo(w)
 	safePath := sanitizeLogField(remotePath)
 	if copyErr != nil {
-		log.Printf("用户 %s 从服务器 %s 下载文件 %s 失败：%v", user.Username, ctx.serverID, safePath, copyErr)
+		log.Printf("用户 %s 从服务器 %s（登录账号 %s）下载文件 %s 失败：%v", user.Username, ctx.serverID, ctx.accountUsername, safePath, copyErr)
 		return
 	}
 	if written != info.Size() {
-		log.Printf("用户 %s 从服务器 %s 下载文件 %s 时大小发生变化（预期 %d，实际 %d）", user.Username, ctx.serverID, safePath, info.Size(), written)
+		log.Printf("用户 %s 从服务器 %s（登录账号 %s）下载文件 %s 时大小发生变化（预期 %d，实际 %d）", user.Username, ctx.serverID, ctx.accountUsername, safePath, info.Size(), written)
 	}
-	log.Printf("用户 %s 从服务器 %s 下载文件 %s（%d 字节）", user.Username, ctx.serverID, safePath, written)
+	log.Printf("用户 %s 从服务器 %s（登录账号 %s）下载文件 %s（%d 字节）", user.Username, ctx.serverID, ctx.accountUsername, safePath, written)
 }
 
 // handleFileUpload 接收流式上传请求并写入终端当前目录或指定目录。
@@ -494,24 +494,24 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	if copyErr != nil || (r.ContentLength >= 0 && written != r.ContentLength) {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(copyErr, &maxBytesErr) {
-			log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：超过大小限制（%d MB）", user.Username, ctx.serverID, safeFinalPath, maxMB)
+			log.Printf("用户 %s 向服务器 %s（登录账号 %s）上传文件 %s 失败：超过大小限制（%d MB）", user.Username, ctx.serverID, ctx.accountUsername, safeFinalPath, maxMB)
 			writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MB）。", maxMB), "file_too_large")
 			return
 		}
 		if errors.Is(copyErr, errUploadAccessRevoked) {
-			log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, safeFinalPath)
+			log.Printf("用户 %s 向服务器 %s（登录账号 %s）上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, ctx.accountUsername, safeFinalPath)
 			writeJSONError(w, http.StatusForbidden, "项目访问权限已被撤销，上传已中止。", "forbidden")
 			return
 		}
 		if copyErr == nil {
 			copyErr = io.ErrUnexpectedEOF
 		}
-		log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：%v", user.Username, ctx.serverID, safeFinalPath, copyErr)
+		log.Printf("用户 %s 向服务器 %s（登录账号 %s）上传文件 %s 失败：%v", user.Username, ctx.serverID, ctx.accountUsername, safeFinalPath, copyErr)
 		writeJSONError(w, http.StatusBadRequest, "上传失败，文件传输未完成："+copyErr.Error(), "upload_failed")
 		return
 	}
 	if !s.store.CanAccessProjectByUserID(user.ID, projectID) {
-		log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, safeFinalPath)
+		log.Printf("用户 %s 向服务器 %s（登录账号 %s）上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, ctx.accountUsername, safeFinalPath)
 		writeJSONError(w, http.StatusForbidden, "项目访问权限已被撤销，上传已中止。", "forbidden")
 		return
 	}
@@ -528,7 +528,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	committed = true
-	log.Printf("用户 %s 向服务器 %s 上传文件 %s（%d 字节）", user.Username, ctx.serverID, safeFinalPath, written)
+	log.Printf("用户 %s 向服务器 %s（登录账号 %s）上传文件 %s（%d 字节）", user.Username, ctx.serverID, ctx.accountUsername, safeFinalPath, written)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
 		"name": name,

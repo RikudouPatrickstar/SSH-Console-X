@@ -80,6 +80,7 @@ type pageData struct {
 	Servers         []*config.Server
 	ServerGroups    []serverGroup
 	Server          *config.Server
+	ServerAccount   *config.ServerAccount
 	Users           []*config.User
 	Target          *config.User
 	IsEdit          bool
@@ -236,6 +237,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}", s.wrapAuthedPost(s.handleServerUpdate))
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/delete", s.wrapAuthedPost(s.handleServerDelete))
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/reset-hostkey", s.wrapAuthedPost(s.handleServerResetHostKey))
+	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/accounts/new", s.wrapAuthed(s.handleServerAccountNew))
+	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/accounts", s.wrapAuthedPost(s.handleServerAccountCreate))
+	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/accounts/{accountID}/edit", s.wrapAuthed(s.handleServerAccountEdit))
+	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/accounts/{accountID}", s.wrapAuthedPost(s.handleServerAccountUpdate))
+	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/accounts/{accountID}/delete", s.wrapAuthedPost(s.handleServerAccountDelete))
 	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/terminal", s.wrapAuthed(s.handleTerminalPage))
 	mux.HandleFunc("GET /projects/{id}/terminals", s.wrapAuthed(s.handleTerminalsPage))
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
@@ -554,17 +560,18 @@ func computeAssetVersion(root fs.FS) (string, error) {
 // parseTemplates 解析各页面的模板集合。
 func parseTemplates(assetVersion string) (map[string]*template.Template, error) {
 	pages := map[string][]string{
-		"login":            {"auth_layout.html", "login.html"},
-		"setup":            {"auth_layout.html", "setup.html"},
-		"error":            {"auth_layout.html", "error.html"},
-		"index":            {"layout.html", "index.html"},
-		"projects":         {"layout.html", "projects.html"},
-		"project_form":     {"layout.html", "project_form.html"},
-		"server_form":      {"layout.html", "server_form.html"},
-		"users":            {"layout.html", "users.html"},
-		"user_detail":      {"layout.html", "user_detail.html"},
-		"account_password": {"layout.html", "account_password.html"},
-		"terminal":         {"terminal.html"},
+		"login":               {"auth_layout.html", "login.html"},
+		"setup":               {"auth_layout.html", "setup.html"},
+		"error":               {"auth_layout.html", "error.html"},
+		"index":               {"layout.html", "index.html"},
+		"projects":            {"layout.html", "projects.html"},
+		"project_form":        {"layout.html", "project_form.html"},
+		"server_form":         {"layout.html", "server_form.html"},
+		"server_account_form": {"layout.html", "server_account_form.html"},
+		"users":               {"layout.html", "users.html"},
+		"user_detail":         {"layout.html", "user_detail.html"},
+		"account_password":    {"layout.html", "account_password.html"},
+		"terminal":            {"terminal.html"},
 	}
 	funcs := template.FuncMap{
 		"formatTime": func(t time.Time) string {

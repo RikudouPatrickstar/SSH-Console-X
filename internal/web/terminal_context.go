@@ -40,7 +40,7 @@ func newTerminalRegistry() *terminalRegistry {
 func (r *terminalRegistry) register(ctx *terminalContext) error {
 	r.mu.Lock()
 	old, exists := r.byToken[ctx.token]
-	if exists && (old.userID != ctx.userID || old.projectID != ctx.projectID || old.serverID != ctx.serverID) {
+	if exists && (old.userID != ctx.userID || old.projectID != ctx.projectID || old.serverID != ctx.serverID || old.accountID != ctx.accountID) {
 		r.mu.Unlock()
 		return errors.New("终端会话标识已被占用，请刷新终端页面后重试")
 	}
@@ -100,10 +100,12 @@ func (r *terminalRegistry) waitEmpty(timeout time.Duration) {
 
 // terminalContext 保存一次终端连接的 SSH 客户端、SFTP 客户端与 Shell 进程号。
 type terminalContext struct {
-	token     string
-	userID    string
-	projectID string
-	serverID  string
+	token           string
+	userID          string
+	projectID       string
+	serverID        string
+	accountID       string
+	accountUsername string
 
 	mu          sync.Mutex
 	client      *ssh.Client

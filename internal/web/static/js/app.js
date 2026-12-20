@@ -93,13 +93,12 @@
       });
     });
 
-    // 服务器表单根据认证方式切换密码与私钥面板
-    var serverForm = document.getElementById('server-form');
-    if (serverForm) {
-      var panels = serverForm.querySelectorAll('[data-auth-panel]');
-      var radios = serverForm.querySelectorAll('input[name="auth_type"]');
+    // 服务器与登录账号表单根据认证方式切换密码与私钥面板
+    document.querySelectorAll('form[data-auth-form]').forEach(function (authForm) {
+      var panels = authForm.querySelectorAll('[data-auth-panel]');
+      var radios = authForm.querySelectorAll('input[name="auth_type"]');
       var syncAuthPanels = function () {
-        var selected = serverForm.querySelector('input[name="auth_type"]:checked');
+        var selected = authForm.querySelector('input[name="auth_type"]:checked');
         var value = selected ? selected.value : 'password';
         panels.forEach(function (panel) {
           var active = panel.getAttribute('data-auth-panel') === value;
@@ -114,7 +113,7 @@
         radio.addEventListener('change', syncAuthPanels);
       });
       syncAuthPanels();
-    }
+    });
 
     // 服务器批量选择：支持多选、全选当前搜索结果并按配置限制最大终端数
     var batchButton = document.getElementById('batch-open-button');
@@ -200,16 +199,91 @@
         updateBatchSelection();
       });
     }
-    if (batchForm) {
-      batchForm.addEventListener('submit', function (event) {
-        var checkedCount = serverCheckboxes.filter(function (checkbox) {
+    // 批量连接前先统一选择每台服务器的登录账号
+    var batchDialog = document.getElementById('batch-account-dialog');
+    var batchAccountForm = document.getElementById('batch-account-form');
+    var batchAccountList = document.getElementById('batch-account-list');
+    if (batchButton && batchDialog && batchAccountForm && batchAccountList) {
+      batchButton.addEventListener('click', function () {
+        var checkedBoxes = serverCheckboxes.filter(function (checkbox) {
           return checkbox.checked;
-        }).length;
-        if (checkedCount === 0 || checkedCount > maxBatchTabs) {
-          event.preventDefault();
-          showAlert(checkedCount === 0
-            ? '请先勾选要打开的服务器。'
-            : '一次最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端。');
+        });
+        if (checkedBoxes.length === 0) {
+          showAlert('请先勾选要打开的服务器。');
+          return;
+        }
+        if (checkedBoxes.length > maxBatchTabs) {
+          showAlert('一次最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端。');
+          return;
+        }
+        batchAccountList.textContent = '';
+        // 清理上一次打开弹窗时生成的隐藏目标参数
+        batchAccountForm.querySelectorAll('input[name="target"]').forEach(function (input) {
+          input.remove();
+        });
+        checkedBoxes.forEach(function (checkbox) {
+          var row = checkbox.closest('tr.server-row');
+          if (!row) {
+            return;
+          }
+          var serverId = checkbox.value;
+          var nameEl = row.querySelector('.cell-title');
+          var serverName = nameEl ? nameEl.textContent.trim() : serverId;
+          var addressEl = row.querySelector('td:nth-child(3) .mono');
+          var address = addressEl ? addressEl.textContent.trim() : '';
+
+          var item = document.createElement('div');
+          item.className = 'batch-account-item';
+          var info = document.createElement('div');
+          info.className = 'batch-account-info';
+          var title = document.createElement('div');
+          title.className = 'cell-title';
+          title.textContent = serverName;
+          var desc = document.createElement('div');
+          desc.className = 'cell-desc mono';
+          desc.textContent = address;
+          info.appendChild(title);
+          info.appendChild(desc);
+
+          var select = document.createElement('select');
+          select.className = 'batch-account-select';
+          select.setAttribute('data-server-id', serverId);
+          select.setAttribute('aria-label', '选择 ' + serverName + ' 的登录账号');
+          var optionsTemplate = row.querySelector('template.server-account-options');
+          if (optionsTemplate && optionsTemplate.content) {
+            Array.prototype.slice.call(optionsTemplate.content.querySelectorAll('option')).forEach(function (option) {
+              select.appendChild(option.cloneNode(true));
+            });
+          }
+          var defaultAccountId = row.getAttribute('data-default-account-id') || '';
+          if (defaultAccountId) {
+            select.value = defaultAccountId;
+          }
+          item.appendChild(info);
+          item.appendChild(select);
+          batchAccountList.appendChild(item);
+        });
+        if (typeof batchDialog.showModal === 'function') {
+          batchDialog.showModal();
+        }
+      });
+      batchAccountForm.addEventListener('submit', function () {
+        batchAccountForm.querySelectorAll('input[name="target"]').forEach(function (input) {
+          input.remove();
+        });
+        var selects = batchAccountList.querySelectorAll('select.batch-account-select');
+        if (selects.length === 0) {
+          return;
+        }
+        selects.forEach(function (select) {
+          var input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = 'target';
+          input.value = select.getAttribute('data-server-id') + ':' + select.value;
+          batchAccountForm.appendChild(input);
+        });
+        if (batchDialog.open) {
+          batchDialog.close();
         }
       });
     }

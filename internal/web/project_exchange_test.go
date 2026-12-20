@@ -102,22 +102,35 @@ func TestProjectExportImportWeb(t *testing.T) {
 		Group:       "生产环境",
 		Host:        "192.0.2.10",
 		Port:        2222,
-		Username:    "root",
-		AuthType:    config.AuthPassword,
-		Password:    "web-export-password",
 		Description: "用于导出测试",
+	}, config.ServerAccountInput{
+		Username: "root",
+		AuthType: config.AuthPassword,
+		Password: "web-export-password",
 	})
 	if err != nil {
 		t.Fatalf("创建密码服务器失败：%v", err)
+	}
+	secondAccount, err := sourceStore.CreateServerAccount(sourceProject.ID, passwordServer.ID, config.ServerAccountInput{
+		Label: "部署账号", Username: "deploy", AuthType: config.AuthPassword, Password: "web-export-deploy-password",
+	})
+	if err != nil {
+		t.Fatalf("创建第二个登录账号失败：%v", err)
+	}
+	if _, err := sourceStore.UpdateServer(sourceProject.ID, passwordServer.ID, config.ServerInput{
+		Name: "导出密码节点", Group: "生产环境", Host: "192.0.2.10", Port: 2222, Description: "用于导出测试",
+	}, secondAccount.ID); err != nil {
+		t.Fatalf("切换默认账号失败：%v", err)
 	}
 	if err := sourceStore.SetHostKeyFingerprint(sourceProject.ID, passwordServer.ID, "SHA256:web-password-node"); err != nil {
 		t.Fatalf("设置主机指纹失败：%v", err)
 	}
 	keyServer, err := sourceStore.CreateServer(sourceProject.ID, config.ServerInput{
-		Name:       "导出私钥节点",
-		Group:      "数据库",
-		Host:       "192.0.2.11",
-		Port:       22,
+		Name:  "导出私钥节点",
+		Group: "数据库",
+		Host:  "192.0.2.11",
+		Port:  22,
+	}, config.ServerAccountInput{
 		Username:   "deploy",
 		AuthType:   config.AuthPrivateKey,
 		PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nweb-export-key-material\n-----END OPENSSH PRIVATE KEY-----",
@@ -294,15 +307,28 @@ func TestProjectExportImportWeb(t *testing.T) {
 		importedByName[server.Name] = server
 	}
 	importedPassword := importedByName["导出密码节点"]
-	if importedPassword == nil || importedPassword.Password != "web-export-password" ||
+	if importedPassword == nil || importedPassword.DefaultAccount() == nil ||
+		importedPassword.DefaultAccount().Username != "deploy" ||
+		importedPassword.DefaultAccount().Password != "web-export-deploy-password" ||
+		len(importedPassword.Accounts) != 2 ||
 		importedPassword.Group != "生产环境" || importedPassword.Port != 2222 ||
 		importedPassword.HostKeyFingerprint != "SHA256:web-password-node" ||
 		importedPassword.ID == passwordServer.ID {
 		t.Fatalf("导入的密码服务器不正确：%+v", importedPassword)
 	}
+	var importedRoot *config.ServerAccount
+	for _, account := range importedPassword.Accounts {
+		if account.Username == "root" {
+			importedRoot = account
+		}
+	}
+	if importedRoot == nil || importedRoot.Password != "web-export-password" {
+		t.Fatalf("导入服务器应保留全部登录账号及凭据：%+v", importedPassword.Accounts)
+	}
 	importedKey := importedByName["导出私钥节点"]
-	if importedKey == nil || !strings.Contains(importedKey.PrivateKey, "web-export-key-material") ||
-		importedKey.Passphrase != "web-export-passphrase" ||
+	if importedKey == nil || importedKey.DefaultAccount() == nil ||
+		!strings.Contains(importedKey.DefaultAccount().PrivateKey, "web-export-key-material") ||
+		importedKey.DefaultAccount().Passphrase != "web-export-passphrase" ||
 		importedKey.HostKeyFingerprint != "SHA256:web-key-node" ||
 		importedKey.ID == keyServer.ID {
 		t.Fatalf("导入的私钥服务器不正确：%+v", importedKey)
@@ -323,7 +349,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取目标服务 data.yaml 失败：%v", err)
 	}
-	for _, plaintext := range []string{"web-export-password", "web-export-key-material", "web-export-passphrase"} {
+	for _, plaintext := range []string{"web-export-password", "web-export-deploy-password", "web-export-key-material", "web-export-passphrase"} {
 		if strings.Contains(string(targetData), plaintext) {
 			t.Fatalf("目标 data.yaml 不应保存明文凭据 %q：%s", plaintext, string(targetData))
 		}
@@ -336,7 +362,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 		t.Fatalf("重新打开目标服务失败：%v", err)
 	}
 	reopenedServer, err := reopened.GetServer(imported.ID, importedPassword.ID)
-	if err != nil || reopenedServer.Password != "web-export-password" {
+	if err != nil || reopenedServer.DefaultAccount() == nil || reopenedServer.DefaultAccount().Password != "web-export-deploy-password" {
 		t.Fatalf("目标服务重新打开后无法还原服务器密码：%+v，错误：%v", reopenedServer, err)
 	}
 

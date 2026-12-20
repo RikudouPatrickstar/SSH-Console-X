@@ -62,18 +62,31 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 		Servers:     make([]projectexchange.Server, 0, len(project.Servers)),
 	}
 	for _, server := range project.Servers {
+		accounts := make([]projectexchange.Account, 0, len(server.Accounts))
+		defaultIndex := 0
+		for i, account := range server.Accounts {
+			if account.ID == server.DefaultAccountID {
+				defaultIndex = i
+			}
+			accounts = append(accounts, projectexchange.Account{
+				Label:       account.Label,
+				Username:    account.Username,
+				AuthType:    string(account.AuthType),
+				Password:    account.Password,
+				PrivateKey:  account.PrivateKey,
+				Passphrase:  account.Passphrase,
+				Description: account.Description,
+			})
+		}
 		payload.Servers = append(payload.Servers, projectexchange.Server{
-			Name:               server.Name,
-			Group:              server.Group,
-			Host:               server.Host,
-			Port:               server.Port,
-			Username:           server.Username,
-			AuthType:           string(server.AuthType),
-			Password:           server.Password,
-			PrivateKey:         server.PrivateKey,
-			Passphrase:         server.Passphrase,
-			HostKeyFingerprint: server.HostKeyFingerprint,
-			Description:        server.Description,
+			Name:                server.Name,
+			Group:               server.Group,
+			Host:                server.Host,
+			Port:                server.Port,
+			HostKeyFingerprint:  server.HostKeyFingerprint,
+			Description:         server.Description,
+			Accounts:            accounts,
+			DefaultAccountIndex: defaultIndex,
 		})
 	}
 	data, err := projectexchange.Encode(payload, password)
@@ -157,20 +170,29 @@ func (s *Server) handleProjectImport(w http.ResponseWriter, r *http.Request, ses
 func importedProjectFromDocument(document *projectexchange.Document) config.ImportedProject {
 	servers := make([]config.ImportedServer, 0, len(document.Project.Servers))
 	for _, server := range document.Project.Servers {
+		accounts := make([]config.ServerAccountInput, 0, len(server.Accounts))
+		for _, account := range server.Accounts {
+			accounts = append(accounts, config.ServerAccountInput{
+				Label:       account.Label,
+				Username:    account.Username,
+				AuthType:    config.AuthType(account.AuthType),
+				Password:    account.Password,
+				PrivateKey:  account.PrivateKey,
+				Passphrase:  account.Passphrase,
+				Description: account.Description,
+			})
+		}
 		servers = append(servers, config.ImportedServer{
 			Input: config.ServerInput{
 				Name:        server.Name,
 				Group:       server.Group,
 				Host:        server.Host,
 				Port:        server.Port,
-				Username:    server.Username,
-				AuthType:    config.AuthType(server.AuthType),
-				Password:    server.Password,
-				PrivateKey:  server.PrivateKey,
-				Passphrase:  server.Passphrase,
 				Description: server.Description,
 			},
-			HostKeyFingerprint: server.HostKeyFingerprint,
+			Accounts:            accounts,
+			DefaultAccountIndex: server.DefaultAccountIndex,
+			HostKeyFingerprint:  server.HostKeyFingerprint,
 		})
 	}
 	return config.ImportedProject{

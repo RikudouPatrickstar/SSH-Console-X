@@ -1,0 +1,74 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <a class="back-link" href="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/edit">← 返回服务器编辑</a>
+    <h1>{{if .IsEdit}}编辑登录账号{{else}}新增登录账号{{end}}</h1>
+    <p class="page-subtitle">
+      服务器：{{.Server.Name}}（{{.Server.HostAddress}}）{{if .IsEdit}}；登录密码、私钥与口令留空时保持原值。{{else}}；保存后默认账号保持不变，如需调整请返回服务器编辑页选择。{{end}}
+    </p>
+  </div>
+</div>
+
+{{if .Error}}<div class="form-error" role="alert">{{.Error}}</div>{{end}}
+
+<form method="post" action="{{if .IsEdit}}/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts/{{.ServerAccount.ID}}{{else}}/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts{{end}}" class="form-card card" autocomplete="off" id="account-form" data-auth-form>
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+
+  <section class="form-section">
+    <h2>账号信息</h2>
+    <div class="form-grid">
+      <div class="field">
+        <label for="account-label">账号标签</label>
+        <input id="account-label" name="label" value="{{.FormValue "label"}}" maxlength="64" autofocus placeholder="可选，例如：运维 root">
+      </div>
+      <div class="field">
+        <label for="account-username">SSH 用户名 <em>*</em></label>
+        <input id="account-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" placeholder="例如：deploy">
+      </div>
+      <div class="field">
+        <span class="field-label">认证方式 <em>*</em></span>
+        <div class="auth-options">
+          <label class="auth-option">
+            <input type="radio" name="auth_type" value="password" {{if eq (.FormValue "auth_type") "password"}}checked{{end}}>
+            <span>密码认证</span>
+          </label>
+          <label class="auth-option">
+            <input type="radio" name="auth_type" value="key" {{if eq (.FormValue "auth_type") "key"}}checked{{end}}>
+            <span>私钥认证</span>
+          </label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="account-description">账号备注</label>
+        <input id="account-description" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
+      </div>
+
+      <div class="field field-full auth-panel" data-auth-panel="password" {{if ne (.FormValue "auth_type") "password"}}hidden{{end}}>
+        <label for="account-password">登录密码
+          {{if .IsEdit}}<small class="hint">留空表示保持已保存的密码</small>{{else}}<em>*</em>{{end}}
+        </label>
+        <div class="password-wrap">
+          <input id="account-password" type="password" name="password" autocomplete="new-password" maxlength="256" {{if not .IsEdit}}required{{end}} {{if ne (.FormValue "auth_type") "password"}}disabled{{end}} placeholder="{{if .IsEdit}}不修改请留空{{else}}请输入 SSH 登录密码{{end}}">
+          <button type="button" class="password-toggle" data-toggle-password>显示</button>
+        </div>
+      </div>
+
+      <div class="field field-full auth-panel" data-auth-panel="key" {{if ne (.FormValue "auth_type") "key"}}hidden{{end}}>
+        <label for="account-private-key">私钥内容
+          {{if .IsEdit}}<small class="hint">留空表示保持已保存的私钥</small>{{else}}<em>*</em>{{end}}
+        </label>
+        <textarea id="account-private-key" name="private_key" class="mono textarea-key" rows="7" spellcheck="false" autocomplete="off" placeholder="{{if .IsEdit}}不修改请留空{{else}}-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----{{end}}" {{if not .IsEdit}}required{{end}} {{if ne (.FormValue "auth_type") "key"}}disabled{{end}}></textarea>
+        <div class="sub-field">
+          <label for="account-passphrase">私钥口令 <small class="hint">{{if .IsEdit}}留空保持已保存的口令{{else}}私钥未加密时留空{{end}}</small></label>
+          <input id="account-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}} placeholder="{{if .IsEdit}}不修改请留空{{else}}可选{{end}}">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{if .IsEdit}}保存修改{{else}}保存账号{{end}}</button>
+    <a class="btn btn-secondary" href="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/edit">取消</a>
+  </div>
+</form>
+{{end}}

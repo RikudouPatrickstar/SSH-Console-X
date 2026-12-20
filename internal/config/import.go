@@ -18,8 +18,10 @@ type ImportedProject struct {
 
 // ImportedServer 是导入项目中的单台服务器配置。
 type ImportedServer struct {
-	Input              ServerInput
-	HostKeyFingerprint string
+	Input               ServerInput
+	Accounts            []ServerAccountInput
+	DefaultAccountIndex int
+	HostKeyFingerprint  string
 }
 
 // ImportProject 将一个项目及其全部服务器一次性导入当前服务。
@@ -47,9 +49,34 @@ func (s *Store) ImportProject(input ImportedProject) (*Project, error) {
 		if len([]rune(fingerprint)) > 256 {
 			return nil, fmt.Errorf("第 %d 台服务器配置无效：主机密钥指纹不能超过 256 个字符", i+1)
 		}
+		if len(item.Accounts) == 0 {
+			return nil, fmt.Errorf("第 %d 台服务器配置无效：至少需要配置一个登录账号", i+1)
+		}
+		if len(item.Accounts) > MaxServerAccounts {
+			return nil, fmt.Errorf("第 %d 台服务器配置无效：登录账号不能超过 %d 个", i+1, MaxServerAccounts)
+		}
+		if item.DefaultAccountIndex < 0 || item.DefaultAccountIndex >= len(item.Accounts) {
+			return nil, fmt.Errorf("第 %d 台服务器配置无效：默认登录账号索引不合法", i+1)
+		}
+		accounts := make([]ServerAccountInput, 0, len(item.Accounts))
+		seenUsernames := make(map[string]bool, len(item.Accounts))
+		for j, rawAccount := range item.Accounts {
+			account, err := normalizeServerAccountInput(rawAccount)
+			if err != nil {
+				return nil, fmt.Errorf("第 %d 台服务器第 %d 个登录账号无效：%w", i+1, j+1, err)
+			}
+			key := strings.ToLower(account.Username)
+			if seenUsernames[key] {
+				return nil, fmt.Errorf("第 %d 台服务器配置无效：存在重复的 SSH 用户名 %q", i+1, account.Username)
+			}
+			seenUsernames[key] = true
+			accounts = append(accounts, account)
+		}
 		servers = append(servers, ImportedServer{
-			Input:              normalized,
-			HostKeyFingerprint: fingerprint,
+			Input:               normalized,
+			Accounts:            accounts,
+			DefaultAccountIndex: item.DefaultAccountIndex,
+			HostKeyFingerprint:  fingerprint,
 		})
 	}
 
@@ -65,19 +92,31 @@ func (s *Store) ImportProject(input ImportedProject) (*Project, error) {
 		}
 		for _, item := range servers {
 			normalized := item.Input
+			accounts := make([]*ServerAccount, 0, len(item.Accounts))
+			for _, accountInput := range item.Accounts {
+				accounts = append(accounts, &ServerAccount{
+					ID:          newID(),
+					Label:       accountInput.Label,
+					Username:    accountInput.Username,
+					AuthType:    accountInput.AuthType,
+					Password:    accountInput.Password,
+					PrivateKey:  accountInput.PrivateKey,
+					Passphrase:  accountInput.Passphrase,
+					Description: accountInput.Description,
+					CreatedAt:   now,
+					UpdatedAt:   now,
+				})
+			}
 			project.Servers = append(project.Servers, &Server{
 				ID:                 newID(),
 				Name:               normalized.Name,
 				Group:              normalized.Group,
 				Host:               normalized.Host,
 				Port:               normalized.Port,
-				Username:           normalized.Username,
-				AuthType:           normalized.AuthType,
-				Password:           normalized.Password,
-				PrivateKey:         normalized.PrivateKey,
-				Passphrase:         normalized.Passphrase,
 				HostKeyFingerprint: item.HostKeyFingerprint,
 				Description:        normalized.Description,
+				Accounts:           accounts,
+				DefaultAccountID:   accounts[item.DefaultAccountIndex].ID,
 				CreatedAt:          now,
 				UpdatedAt:          now,
 			})

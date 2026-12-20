@@ -97,25 +97,27 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *a
 	s.renderPage(w, "index", "layout", data, http.StatusOK)
 }
 
-// handleServerNew 展示新增服务器表单。
+// handleServerNew 展示新增服务器表单，同时填写首个登录账号。
 func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
 	form := map[string]string{
-		"name":        "",
-		"group":       "",
-		"host":        "",
-		"port":        "22",
-		"username":    "",
-		"auth_type":   string(config.AuthPassword),
-		"description": "",
+		"name":                "",
+		"group":               "",
+		"host":                "",
+		"port":                "22",
+		"description":         "",
+		"account_label":       "",
+		"username":            "",
+		"auth_type":           string(config.AuthPassword),
+		"account_description": "",
 	}
 	s.renderServerForm(w, r, sess, user, project, nil, false, form, "", http.StatusOK)
 }
 
-// handleServerCreate 保存新增的服务器配置。
+// handleServerCreate 保存新增的服务器配置及其首个登录账号。
 func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
@@ -124,7 +126,11 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess
 	form := serverFormFromRequest(r)
 	input, err := serverInputFromRequest(r)
 	if err == nil {
-		_, err = s.store.CreateServer(project.ID, input)
+		var accountInput config.ServerAccountInput
+		accountInput, err = serverFirstAccountInputFromRequest(r)
+		if err == nil {
+			_, err = s.store.CreateServer(project.ID, input, accountInput)
+		}
 	}
 	if err != nil {
 		s.renderServerForm(w, r, sess, user, project, nil, false, form, friendlyServerError(err), http.StatusUnprocessableEntity)
@@ -134,7 +140,7 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("服务器配置已创建"), http.StatusSeeOther)
 }
 
-// handleServerEdit 展示编辑服务器表单。
+// handleServerEdit 展示编辑服务器表单，包含主机信息与登录账号默认项选择。
 func (s *Server) handleServerEdit(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
@@ -148,7 +154,7 @@ func (s *Server) handleServerEdit(w http.ResponseWriter, r *http.Request, sess *
 	s.renderServerForm(w, r, sess, user, project, server, true, serverFormValues(server), "", http.StatusOK)
 }
 
-// handleServerUpdate 保存服务器配置修改。
+// handleServerUpdate 保存服务器主机信息与默认登录账号。
 func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
@@ -163,9 +169,8 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess
 	form := serverFormFromRequest(r)
 	input, err := serverInputFromRequest(r)
 	if err == nil {
-		input = mergeServerSecrets(input, existing)
 		var updated *config.Server
-		updated, err = s.store.UpdateServer(project.ID, serverID, input)
+		updated, err = s.store.UpdateServer(project.ID, serverID, input, form["default_account_id"])
 		if err == nil {
 			// 主机地址或端口变化时，UpdateServer 已在同一事务中自动清除旧的主机密钥指纹。
 			fingerprintCleared := (existing.Host != updated.Host || existing.Port != updated.Port) && existing.HostKeyFingerprint != ""
@@ -181,7 +186,7 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess
 	s.renderServerForm(w, r, sess, user, project, existing, true, form, friendlyServerError(err), http.StatusUnprocessableEntity)
 }
 
-// handleServerDelete 删除服务器配置。
+// handleServerDelete 删除服务器配置及其全部登录账号。
 func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
@@ -201,7 +206,7 @@ func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("服务器配置已删除"), http.StatusSeeOther)
 }
 
-// handleServerResetHostKey 清除已信任的主机密钥指纹。
+// handleServerResetHostKey 清除已信任的主机密钥指纹，所有登录账号共享该指纹。
 func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
@@ -221,6 +226,127 @@ func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("已清除主机密钥指纹，下次连接时将重新信任新的主机密钥"), http.StatusSeeOther)
 }
 
+// handleServerAccountNew 展示新增服务器登录账号表单。
+func (s *Server) handleServerAccountNew(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue("serverID")
+	server, err := s.store.GetServer(project.ID, serverID)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+		return
+	}
+	form := map[string]string{
+		"label":       "",
+		"username":    "",
+		"auth_type":   string(config.AuthPassword),
+		"description": "",
+	}
+	s.renderServerAccountForm(w, r, sess, user, project, server, nil, false, form, "", http.StatusOK)
+}
+
+// handleServerAccountCreate 在指定服务器下新增登录账号。
+func (s *Server) handleServerAccountCreate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue("serverID")
+	server, err := s.store.GetServer(project.ID, serverID)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+		return
+	}
+	form := serverAccountFormFromRequest(r)
+	input, err := serverAccountInputFromRequest(r)
+	if err == nil {
+		_, err = s.store.CreateServerAccount(project.ID, serverID, input)
+	}
+	if err != nil {
+		s.renderServerAccountForm(w, r, sess, user, project, server, nil, false, form, friendlyServerError(err), http.StatusUnprocessableEntity)
+		return
+	}
+	log.Printf("用户 %s 在项目“%s”的服务器 %s 中新增了登录账号：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(serverID), sanitizeLogField(input.Username))
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("登录账号已创建"), http.StatusSeeOther)
+}
+
+// handleServerAccountEdit 展示编辑服务器登录账号表单。
+func (s *Server) handleServerAccountEdit(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	server, account, ok := s.loadServerAccount(w, r, user, project)
+	if !ok {
+		return
+	}
+	s.renderServerAccountForm(w, r, sess, user, project, server, account, true, serverAccountFormValues(account), "", http.StatusOK)
+}
+
+// handleServerAccountUpdate 保存服务器登录账号修改。
+func (s *Server) handleServerAccountUpdate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	server, existing, ok := s.loadServerAccount(w, r, user, project)
+	if !ok {
+		return
+	}
+	form := serverAccountFormFromRequest(r)
+	input, err := serverAccountInputFromRequest(r)
+	if err == nil {
+		input = mergeServerAccountSecrets(input, existing)
+		if _, err = s.store.UpdateServerAccount(project.ID, server.ID, existing.ID, input); err == nil {
+			log.Printf("用户 %s 修改了项目“%s”中服务器 %s 的登录账号：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(server.ID), sanitizeLogField(input.Username))
+			http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(server.ID)+"/edit?msg="+url.QueryEscape("登录账号已更新"), http.StatusSeeOther)
+			return
+		}
+	}
+	s.renderServerAccountForm(w, r, sess, user, project, server, existing, true, form, friendlyServerError(err), http.StatusUnprocessableEntity)
+}
+
+// handleServerAccountDelete 删除服务器登录账号；默认账号与最后一个账号不能删除。
+func (s *Server) handleServerAccountDelete(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue("serverID")
+	accountID := r.PathValue("accountID")
+	if err := s.store.DeleteServerAccount(project.ID, serverID, accountID); err != nil {
+		switch {
+		case errors.Is(err, config.ErrServerNotFound), errors.Is(err, config.ErrAccountNotFound):
+			s.renderError(w, r, http.StatusNotFound, "登录账号不存在", "该登录账号不存在或已被删除。")
+		case errors.Is(err, config.ErrLastAccount), errors.Is(err, config.ErrDeleteDefaultAccount):
+			http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape(friendlyServerError(err)), http.StatusSeeOther)
+		default:
+			log.Printf("删除服务器登录账号失败：%v", err)
+			s.renderError(w, r, http.StatusInternalServerError, "删除失败", "删除登录账号时发生错误，请稍后重试。")
+		}
+		return
+	}
+	log.Printf("用户 %s 删除了项目“%s”中服务器 %s 的登录账号 %s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(serverID), sanitizeLogField(accountID))
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("登录账号已删除"), http.StatusSeeOther)
+}
+
+// loadServerAccount 加载路径参数中的服务器及其登录账号并校验归属。
+func (s *Server) loadServerAccount(w http.ResponseWriter, r *http.Request, user *config.User, project *config.Project) (*config.Server, *config.ServerAccount, bool) {
+	server, err := s.store.GetServer(project.ID, r.PathValue("serverID"))
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+		return nil, nil, false
+	}
+	account := server.AccountByID(r.PathValue("accountID"))
+	if account == nil {
+		s.renderError(w, r, http.StatusNotFound, "登录账号不存在", "该登录账号不存在或已被删除。")
+		return nil, nil, false
+	}
+	return server, account, true
+}
+
 // renderServerForm 渲染服务器新增或编辑表单。
 func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, server *config.Server, isEdit bool, form map[string]string, errorMessage string, status int) {
 	data := s.newPageData(r, sess, user)
@@ -237,42 +363,109 @@ func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *
 	s.renderPage(w, "server_form", "layout", data, status)
 }
 
-// serverFormValues 将服务器配置转换为表单回填值（不包含敏感信息）。
+// renderServerAccountForm 渲染服务器登录账号新增或编辑表单。
+func (s *Server) renderServerAccountForm(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, server *config.Server, account *config.ServerAccount, isEdit bool, form map[string]string, errorMessage string, status int) {
+	data := s.newPageData(r, sess, user)
+	data.Title = "新增登录账号"
+	if isEdit {
+		data.Title = "编辑登录账号"
+	}
+	data.Active = "servers"
+	data.Project = project
+	data.Server = server
+	data.ServerAccount = account
+	data.IsEdit = isEdit
+	data.Form = form
+	data.Error = errorMessage
+	s.renderPage(w, "server_account_form", "layout", data, status)
+}
+
+// serverFormValues 将服务器配置转换为表单回填值。
 func serverFormValues(server *config.Server) map[string]string {
 	return map[string]string{
-		"name":        server.Name,
-		"group":       server.Group,
-		"host":        server.Host,
-		"port":        strconv.Itoa(server.Port),
-		"username":    server.Username,
-		"auth_type":   string(server.AuthType),
-		"description": server.Description,
+		"name":               server.Name,
+		"group":              server.Group,
+		"host":               server.Host,
+		"port":               strconv.Itoa(server.Port),
+		"description":        server.Description,
+		"default_account_id": server.DefaultAccountID,
 	}
 }
 
-// serverFormFromRequest 读取表单原始值用于校验失败后的回填。
+// serverAccountFormValues 将服务器登录账号转换为表单回填值（不包含敏感信息）。
+func serverAccountFormValues(account *config.ServerAccount) map[string]string {
+	return map[string]string{
+		"label":       account.Label,
+		"username":    account.Username,
+		"auth_type":   string(account.AuthType),
+		"description": account.Description,
+	}
+}
+
+// serverFormFromRequest 读取服务器表单原始值用于校验失败后的回填。
+// 新增服务器时同时包含首个登录账号的字段。
 func serverFormFromRequest(r *http.Request) map[string]string {
 	authType := strings.TrimSpace(r.PostFormValue("auth_type"))
 	if authType == "" {
 		authType = string(config.AuthPassword)
 	}
 	return map[string]string{
-		"name":        strings.TrimSpace(r.PostFormValue("name")),
-		"group":       strings.TrimSpace(r.PostFormValue("group")),
-		"host":        strings.TrimSpace(r.PostFormValue("host")),
-		"port":        strings.TrimSpace(r.PostFormValue("port")),
+		"name":                strings.TrimSpace(r.PostFormValue("name")),
+		"group":               strings.TrimSpace(r.PostFormValue("group")),
+		"host":                strings.TrimSpace(r.PostFormValue("host")),
+		"port":                strings.TrimSpace(r.PostFormValue("port")),
+		"description":         strings.TrimSpace(r.PostFormValue("description")),
+		"default_account_id":  strings.TrimSpace(r.PostFormValue("default_account_id")),
+		"account_label":       strings.TrimSpace(r.PostFormValue("account_label")),
+		"username":            strings.TrimSpace(r.PostFormValue("username")),
+		"auth_type":           authType,
+		"account_description": strings.TrimSpace(r.PostFormValue("account_description")),
+	}
+}
+
+// serverAccountFormFromRequest 读取服务器登录账号表单原始值用于校验失败后的回填。
+func serverAccountFormFromRequest(r *http.Request) map[string]string {
+	authType := strings.TrimSpace(r.PostFormValue("auth_type"))
+	if authType == "" {
+		authType = string(config.AuthPassword)
+	}
+	return map[string]string{
+		"label":       strings.TrimSpace(r.PostFormValue("label")),
 		"username":    strings.TrimSpace(r.PostFormValue("username")),
 		"auth_type":   authType,
 		"description": strings.TrimSpace(r.PostFormValue("description")),
 	}
 }
 
-// serverInputFromRequest 解析并校验表单中的服务器配置。
+// serverInputFromRequest 解析并校验表单中的服务器主机信息。
 func serverInputFromRequest(r *http.Request) (config.ServerInput, error) {
 	port, err := parsePort(r.PostFormValue("port"))
 	if err != nil {
 		return config.ServerInput{}, err
 	}
+	return config.ServerInput{
+		Name:        strings.TrimSpace(r.PostFormValue("name")),
+		Group:       strings.TrimSpace(r.PostFormValue("group")),
+		Host:        strings.TrimSpace(r.PostFormValue("host")),
+		Port:        port,
+		Description: strings.TrimSpace(r.PostFormValue("description")),
+	}, nil
+}
+
+// serverFirstAccountInputFromRequest 解析新增服务器表单中的首个登录账号字段。
+// 新增服务器与服务器基本信息共用同一个表单，因此账号标签与备注使用带前缀的字段名避免冲突。
+func serverFirstAccountInputFromRequest(r *http.Request) (config.ServerAccountInput, error) {
+	input, err := serverAccountInputFromRequest(r)
+	if err != nil {
+		return input, err
+	}
+	input.Label = strings.TrimSpace(r.PostFormValue("account_label"))
+	input.Description = strings.TrimSpace(r.PostFormValue("account_description"))
+	return input, nil
+}
+
+// serverAccountInputFromRequest 解析并校验表单中的服务器登录账号信息。
+func serverAccountInputFromRequest(r *http.Request) (config.ServerAccountInput, error) {
 	authType := config.AuthType(strings.TrimSpace(r.PostFormValue("auth_type")))
 	if authType == "" {
 		authType = config.AuthPassword
@@ -283,11 +476,8 @@ func serverInputFromRequest(r *http.Request) (config.ServerInput, error) {
 	} else {
 		privateKey = strings.TrimRight(strings.ReplaceAll(privateKey, "\r\n", "\n"), "\n") + "\n"
 	}
-	return config.ServerInput{
-		Name:        strings.TrimSpace(r.PostFormValue("name")),
-		Group:       strings.TrimSpace(r.PostFormValue("group")),
-		Host:        strings.TrimSpace(r.PostFormValue("host")),
-		Port:        port,
+	return config.ServerAccountInput{
+		Label:       strings.TrimSpace(r.PostFormValue("label")),
 		Username:    strings.TrimSpace(r.PostFormValue("username")),
 		AuthType:    authType,
 		Password:    r.PostFormValue("password"),
@@ -297,8 +487,8 @@ func serverInputFromRequest(r *http.Request) (config.ServerInput, error) {
 	}, nil
 }
 
-// mergeServerSecrets 合并编辑时留空的敏感字段，并清理与当前认证方式无关的字段。
-func mergeServerSecrets(input config.ServerInput, existing *config.Server) config.ServerInput {
+// mergeServerAccountSecrets 合并编辑账号时留空的敏感字段，并清理与当前认证方式无关的字段。
+func mergeServerAccountSecrets(input config.ServerAccountInput, existing *config.ServerAccount) config.ServerAccountInput {
 	if input.AuthType == config.AuthPassword {
 		if input.Password == "" {
 			input.Password = existing.Password
@@ -329,6 +519,14 @@ func friendlyServerError(err error) string {
 		return "所属项目不存在或已被删除。"
 	case errors.Is(err, config.ErrServerNotFound):
 		return "该服务器配置不存在或已被删除。"
+	case errors.Is(err, config.ErrAccountNotFound):
+		return "该登录账号不存在或已被删除。"
+	case errors.Is(err, config.ErrAccountUsernameExists):
+		return "该服务器下已存在相同 SSH 用户名的登录账号。"
+	case errors.Is(err, config.ErrLastAccount):
+		return "服务器至少需要保留一个登录账号。"
+	case errors.Is(err, config.ErrDeleteDefaultAccount):
+		return "不能删除当前默认账号，请先将其他账号设为默认并保存。"
 	default:
 		return err.Error()
 	}

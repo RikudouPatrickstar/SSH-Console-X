@@ -125,6 +125,7 @@ func newFileTestEnv(t *testing.T) *fileTestEnv {
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
 		"&server=" + url.QueryEscape(server.ID) +
+		"&account=" + url.QueryEscape(server.DefaultAccountID) +
 		"&session=" + url.QueryEscape(token)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)

@@ -27,7 +27,7 @@ const (
 	// FormatVersion 是外层信封格式版本。
 	FormatVersion = 1
 	// PayloadSchema 是解密后项目载荷的结构版本。
-	PayloadSchema = 1
+	PayloadSchema = 2
 	// MinPasswordRunes 是设置导出密码时的最小字符数。
 	MinPasswordRunes = 6
 	// MaxPasswordRunes 是导出密码允许的最大字符数。
@@ -86,19 +86,27 @@ type Project struct {
 	Servers     []Server `yaml:"servers"`
 }
 
-// Server 是项目迁移包中的服务器连接配置，敏感字段仅存在于加密载荷内。
+// Server 是项目迁移包中的服务器配置，敏感字段仅存在于加密载荷内。
 type Server struct {
-	Name               string `yaml:"name"`
-	Group              string `yaml:"group,omitempty"`
-	Host               string `yaml:"host"`
-	Port               int    `yaml:"port"`
-	Username           string `yaml:"username"`
-	AuthType           string `yaml:"auth_type"`
-	Password           string `yaml:"password,omitempty"`
-	PrivateKey         string `yaml:"private_key,omitempty"`
-	Passphrase         string `yaml:"passphrase,omitempty"`
-	HostKeyFingerprint string `yaml:"host_key_fingerprint,omitempty"`
-	Description        string `yaml:"description,omitempty"`
+	Name                string    `yaml:"name"`
+	Group               string    `yaml:"group,omitempty"`
+	Host                string    `yaml:"host"`
+	Port                int       `yaml:"port"`
+	HostKeyFingerprint  string    `yaml:"host_key_fingerprint,omitempty"`
+	Description         string    `yaml:"description,omitempty"`
+	Accounts            []Account `yaml:"accounts"`
+	DefaultAccountIndex int       `yaml:"default_account_index"`
+}
+
+// Account 是项目迁移包中服务器的一个 SSH 登录账号配置。
+type Account struct {
+	Label       string `yaml:"label,omitempty"`
+	Username    string `yaml:"username"`
+	AuthType    string `yaml:"auth_type"`
+	Password    string `yaml:"password,omitempty"`
+	PrivateKey  string `yaml:"private_key,omitempty"`
+	Passphrase  string `yaml:"passphrase,omitempty"`
+	Description string `yaml:"description,omitempty"`
 }
 
 // packageEnvelope 是项目迁移包的外层 YAML 信封。

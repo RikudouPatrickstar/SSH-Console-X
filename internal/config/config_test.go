@@ -195,18 +195,20 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 		Group:       " 生产环境 ",
 		Host:        "192.0.2.10",
 		Port:        2222,
-		Username:    "root",
-		AuthType:    AuthPassword,
-		Password:    "super-secret-password",
 		Description: "示例服务器",
+	}, ServerAccountInput{
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "super-secret-password",
 	})
 	if err != nil {
 		t.Fatalf("创建服务器失败：%v", err)
 	}
 	keyServer, err := store.CreateServer(project.ID, ServerInput{
-		Name:       "密钥服务器",
-		Host:       "192.0.2.11",
-		Port:       22,
+		Name: "密钥服务器",
+		Host: "192.0.2.11",
+		Port: 22,
+	}, ServerAccountInput{
 		Username:   "deploy",
 		AuthType:   AuthPrivateKey,
 		PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END OPENSSH PRIVATE KEY-----",
@@ -288,14 +290,16 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取服务器失败：%v", err)
 	}
-	if server.Password != "super-secret-password" || server.Port != 2222 || server.Group != "生产环境" {
+	account := server.DefaultAccount()
+	if account == nil || account.Password != "super-secret-password" || server.Port != 2222 || server.Group != "生产环境" {
 		t.Fatalf("服务器配置还原不正确：%+v", server)
 	}
 	restoredKeyServer, err := reopened.GetServer(project.ID, keyServer.ID)
 	if err != nil {
 		t.Fatalf("读取密钥服务器失败：%v", err)
 	}
-	if !strings.Contains(restoredKeyServer.PrivateKey, "secret-key-material") || restoredKeyServer.Passphrase != "key-passphrase" {
+	restoredKeyAccount := restoredKeyServer.DefaultAccount()
+	if restoredKeyAccount == nil || !strings.Contains(restoredKeyAccount.PrivateKey, "secret-key-material") || restoredKeyAccount.Passphrase != "key-passphrase" {
 		t.Fatalf("私钥配置还原不正确：%+v", restoredKeyServer)
 	}
 }
@@ -769,10 +773,11 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 	}
 
 	created, err := store.CreateServer(project.ID, ServerInput{
-		Name:     "节点一",
-		Group:    " 数据库 ",
-		Host:     "192.0.2.1",
-		Port:     22,
+		Name:  "节点一",
+		Group: " 数据库 ",
+		Host:  "192.0.2.1",
+		Port:  22,
+	}, ServerAccountInput{
 		Username: "root",
 		AuthType: AuthPassword,
 		Password: "password-1",
@@ -787,9 +792,10 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 		t.Fatalf("不应能跨项目读取服务器，实际错误：%v", err)
 	}
 	if _, err := store.CreateServer("不存在的项目", ServerInput{
-		Name:     "节点",
-		Host:     "192.0.2.1",
-		Port:     22,
+		Name: "节点",
+		Host: "192.0.2.1",
+		Port: 22,
+	}, ServerAccountInput{
 		Username: "root",
 		AuthType: AuthPassword,
 		Password: "password",
@@ -802,16 +808,24 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 		Group:       " 核心服务 ",
 		Host:        "192.0.2.2",
 		Port:        2200,
-		Username:    "ops",
-		AuthType:    AuthPrivateKey,
-		PrivateKey:  "PRIVATE-KEY",
 		Description: "修改后的备注",
-	})
+	}, created.DefaultAccountID)
 	if err != nil {
 		t.Fatalf("修改失败：%v", err)
 	}
-	if updated.Name != "节点一（已修改）" || updated.Group != "核心服务" || updated.Host != "192.0.2.2" || updated.Password != "" || updated.PrivateKey != "PRIVATE-KEY" {
+	if updated.Name != "节点一（已修改）" || updated.Group != "核心服务" || updated.Host != "192.0.2.2" || updated.Description != "修改后的备注" {
 		t.Fatalf("修改结果不正确：%+v", updated)
+	}
+	updatedAccount, err := store.UpdateServerAccount(project.ID, created.ID, created.DefaultAccountID, ServerAccountInput{
+		Username:   "ops",
+		AuthType:   AuthPrivateKey,
+		PrivateKey: "PRIVATE-KEY",
+	})
+	if err != nil {
+		t.Fatalf("修改账号失败：%v", err)
+	}
+	if updatedAccount.Username != "ops" || updatedAccount.Password != "" || updatedAccount.PrivateKey != "PRIVATE-KEY" {
+		t.Fatalf("账号修改结果不正确：%+v", updatedAccount)
 	}
 
 	if err := store.SetHostKeyFingerprint(project.ID, created.ID, "SHA256:abc"); err != nil {
@@ -841,9 +855,10 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 
 	// 删除项目时应一并删除其服务器配置。
 	keep, err := store.CreateServer(otherProject.ID, ServerInput{
-		Name:     "保留检查",
-		Host:     "192.0.2.9",
-		Port:     22,
+		Name: "保留检查",
+		Host: "192.0.2.9",
+		Port: 22,
+	}, ServerAccountInput{
 		Username: "root",
 		AuthType: AuthPassword,
 		Password: "password",
@@ -861,40 +876,48 @@ func TestServerCRUDAndProjectIsolation(t *testing.T) {
 
 func TestServerValidation(t *testing.T) {
 	store, _, project := initializedStore(t)
-	base := ServerInput{Name: "节点", Host: "192.0.2.1", Port: 22, Username: "root", AuthType: AuthPassword, Password: "password"}
+	base := ServerInput{Name: "节点", Host: "192.0.2.1", Port: 22}
+	baseAccount := ServerAccountInput{Username: "root", AuthType: AuthPassword, Password: "password"}
 	cases := []struct {
-		name   string
-		modify func(*ServerInput)
+		name      string
+		modify    func(*ServerInput)
+		modifyAcc func(*ServerAccountInput)
 	}{
-		{"空名称", func(in *ServerInput) { in.Name = " " }},
-		{"空主机", func(in *ServerInput) { in.Host = "" }},
-		{"主机含空格", func(in *ServerInput) { in.Host = "192.0.2.1 x" }},
-		{"端口过小", func(in *ServerInput) { in.Port = -1 }},
-		{"端口过大", func(in *ServerInput) { in.Port = 70000 }},
-		{"空用户名", func(in *ServerInput) { in.Username = "" }},
-		{"非法认证方式", func(in *ServerInput) { in.AuthType = "unknown" }},
-		{"缺少密码", func(in *ServerInput) { in.Password = "" }},
-		{"缺少私钥", func(in *ServerInput) { in.AuthType = AuthPrivateKey; in.Password = "" }},
-		{"分组过长", func(in *ServerInput) { in.Group = strings.Repeat("组", 65) }},
+		{"空名称", func(in *ServerInput) { in.Name = " " }, nil},
+		{"空主机", func(in *ServerInput) { in.Host = "" }, nil},
+		{"主机含空格", func(in *ServerInput) { in.Host = "192.0.2.1 x" }, nil},
+		{"端口过小", func(in *ServerInput) { in.Port = -1 }, nil},
+		{"端口过大", func(in *ServerInput) { in.Port = 70000 }, nil},
+		{"空用户名", nil, func(in *ServerAccountInput) { in.Username = "" }},
+		{"非法认证方式", nil, func(in *ServerAccountInput) { in.AuthType = "unknown" }},
+		{"缺少密码", nil, func(in *ServerAccountInput) { in.Password = "" }},
+		{"缺少私钥", nil, func(in *ServerAccountInput) {
+			in.AuthType = AuthPrivateKey
+			in.Password = ""
+		}},
+		{"分组过长", func(in *ServerInput) { in.Group = strings.Repeat("组", 65) }, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			input := base
-			tc.modify(&input)
-			if _, err := store.CreateServer(project.ID, input); err == nil {
+			account := baseAccount
+			if tc.modify != nil {
+				tc.modify(&input)
+			}
+			if tc.modifyAcc != nil {
+				tc.modifyAcc(&account)
+			}
+			if _, err := store.CreateServer(project.ID, input, account); err == nil {
 				t.Fatal("期望校验失败，但创建成功")
 			}
 		})
 	}
 	if _, err := store.CreateServer(project.ID, ServerInput{
-		Name:     "分组过长节点",
-		Group:    strings.Repeat("组", 65),
-		Host:     "192.0.2.1",
-		Port:     22,
-		Username: "root",
-		AuthType: AuthPassword,
-		Password: "password",
-	}); err == nil || !strings.Contains(err.Error(), "分组名称不能超过 64 个字符") {
+		Name:  "分组过长节点",
+		Group: strings.Repeat("组", 65),
+		Host:  "192.0.2.1",
+		Port:  22,
+	}, baseAccount); err == nil || !strings.Contains(err.Error(), "分组名称不能超过 64 个字符") {
 		t.Fatalf("分组过长应提示中文校验错误，实际：%v", err)
 	}
 }
@@ -1109,9 +1132,10 @@ func TestConcurrentUpdates(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			_, _ = store.CreateServer(project.ID, ServerInput{
-				Name:     "并发节点",
-				Host:     "192.0.2.1",
-				Port:     22,
+				Name: "并发节点",
+				Host: "192.0.2.1",
+				Port: 22,
+			}, ServerAccountInput{
 				Username: "root",
 				AuthType: AuthPassword,
 				Password: "password",
@@ -1131,9 +1155,10 @@ func TestConcurrentUpdates(t *testing.T) {
 func TestUpdateServerClearsFingerprintAtomically(t *testing.T) {
 	store, _, project := initializedStore(t)
 	created, err := store.CreateServer(project.ID, ServerInput{
-		Name:     "业务节点",
-		Host:     "192.0.2.10",
-		Port:     22,
+		Name: "业务节点",
+		Host: "192.0.2.10",
+		Port: 22,
+	}, ServerAccountInput{
 		Username: "root",
 		AuthType: AuthPassword,
 		Password: "secret",
@@ -1151,11 +1176,8 @@ func TestUpdateServerClearsFingerprintAtomically(t *testing.T) {
 		Name:        "业务节点（重命名）",
 		Host:        "192.0.2.10",
 		Port:        22,
-		Username:    "root",
-		AuthType:    AuthPassword,
-		Password:    "secret",
 		Description: "仅修改备注",
-	})
+	}, created.DefaultAccountID)
 	if err != nil {
 		t.Fatalf("更新服务器失败：%v", err)
 	}
@@ -1165,13 +1187,10 @@ func TestUpdateServerClearsFingerprintAtomically(t *testing.T) {
 
 	// 修改端口时应在同一事务内自动清除指纹并持久化。
 	updated, err = store.UpdateServer(project.ID, created.ID, ServerInput{
-		Name:     "业务节点（改端口）",
-		Host:     "192.0.2.10",
-		Port:     2222,
-		Username: "root",
-		AuthType: AuthPassword,
-		Password: "secret",
-	})
+		Name: "业务节点（改端口）",
+		Host: "192.0.2.10",
+		Port: 2222,
+	}, created.DefaultAccountID)
 	if err != nil {
 		t.Fatalf("更新端口失败：%v", err)
 	}
@@ -1191,13 +1210,10 @@ func TestUpdateServerClearsFingerprintAtomically(t *testing.T) {
 		t.Fatalf("重新记录指纹失败：%v", err)
 	}
 	updated, err = store.UpdateServer(project.ID, created.ID, ServerInput{
-		Name:     "业务节点（改地址）",
-		Host:     "192.0.2.11",
-		Port:     2222,
-		Username: "root",
-		AuthType: AuthPassword,
-		Password: "secret",
-	})
+		Name: "业务节点（改地址）",
+		Host: "192.0.2.11",
+		Port: 2222,
+	}, created.DefaultAccountID)
 	if err != nil {
 		t.Fatalf("更新主机地址失败：%v", err)
 	}
@@ -1315,9 +1331,10 @@ func TestSplitFilesCreatedAndMutationsOnlyWriteData(t *testing.T) {
 		t.Fatalf("新增项目失败：%v", err)
 	}
 	if _, err := store.CreateServer(project.ID, ServerInput{
-		Name:     "业务节点",
-		Host:     "192.0.2.20",
-		Port:     22,
+		Name: "业务节点",
+		Host: "192.0.2.20",
+		Port: 22,
+	}, ServerAccountInput{
 		Username: "root",
 		AuthType: AuthPassword,
 		Password: "secret-password",
@@ -1463,37 +1480,42 @@ func TestUsernameCaseInsensitiveUniquenessAndLogin(t *testing.T) {
 
 func TestServerFieldValidationExtends(t *testing.T) {
 	store, _, project := initializedStore(t)
-	base := ServerInput{
-		Name: "节点", Host: "192.0.2.1", Port: 22, Username: "root",
-		AuthType: AuthPassword, Password: "password",
-	}
+	base := ServerInput{Name: "节点", Host: "192.0.2.1", Port: 22}
+	baseAccount := ServerAccountInput{Username: "root", AuthType: AuthPassword, Password: "password"}
 	cases := []struct {
-		name   string
-		modify func(*ServerInput)
+		name      string
+		modify    func(*ServerInput)
+		modifyAcc func(*ServerAccountInput)
 	}{
-		{"用户名过长", func(in *ServerInput) { in.Username = strings.Repeat("u", 129) }},
-		{"密码过长", func(in *ServerInput) { in.Password = strings.Repeat("p", 257) }},
-		{"私钥过大", func(in *ServerInput) {
+		{"用户名过长", nil, func(in *ServerAccountInput) { in.Username = strings.Repeat("u", 129) }},
+		{"密码过长", nil, func(in *ServerAccountInput) { in.Password = strings.Repeat("p", 257) }},
+		{"私钥过大", nil, func(in *ServerAccountInput) {
 			in.AuthType = AuthPrivateKey
 			in.Password = ""
 			in.PrivateKey = strings.Repeat("k", maxPrivateKeyBytes+1)
 		}},
-		{"口令过长", func(in *ServerInput) {
+		{"口令过长", nil, func(in *ServerAccountInput) {
 			in.AuthType = AuthPrivateKey
 			in.Password = ""
 			in.PrivateKey = "key"
 			in.Passphrase = strings.Repeat("x", 257)
 		}},
-		{"名称含控制字符", func(in *ServerInput) { in.Name = "节点\n伪造" }},
-		{"名称含行分隔符", func(in *ServerInput) { in.Name = "节点\u2028伪造" }},
-		{"主机含控制字符", func(in *ServerInput) { in.Host = "192.0.2.1\x1b" }},
-		{"备注含控制字符", func(in *ServerInput) { in.Description = "备注\r伪造" }},
+		{"名称含控制字符", func(in *ServerInput) { in.Name = "节点\n伪造" }, nil},
+		{"名称含行分隔符", func(in *ServerInput) { in.Name = "节点\u2028伪造" }, nil},
+		{"主机含控制字符", func(in *ServerInput) { in.Host = "192.0.2.1\x1b" }, nil},
+		{"备注含控制字符", func(in *ServerInput) { in.Description = "备注\r伪造" }, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			input := base
-			tc.modify(&input)
-			if _, err := store.CreateServer(project.ID, input); err == nil {
+			account := baseAccount
+			if tc.modify != nil {
+				tc.modify(&input)
+			}
+			if tc.modifyAcc != nil {
+				tc.modifyAcc(&account)
+			}
+			if _, err := store.CreateServer(project.ID, input, account); err == nil {
 				t.Fatal("期望校验失败，但创建成功")
 			}
 		})
@@ -1503,23 +1525,26 @@ func TestServerFieldValidationExtends(t *testing.T) {
 	}
 	// 密码认证时应清理表单附带的无关私钥与口令，避免无用凭据入库。
 	created, err := store.CreateServer(project.ID, ServerInput{
-		Name: "清理无关字段", Host: "192.0.2.60", Port: 22, Username: "root",
-		AuthType: AuthPassword, Password: "password",
+		Name: "清理无关字段", Host: "192.0.2.60", Port: 22,
+	}, ServerAccountInput{
+		Username: "root", AuthType: AuthPassword, Password: "password",
 		PrivateKey: "unused-key", Passphrase: "unused-passphrase",
 	})
 	if err != nil {
 		t.Fatalf("创建服务器失败：%v", err)
 	}
-	if created.PrivateKey != "" || created.Passphrase != "" {
-		t.Fatalf("密码认证不应保存私钥与口令：privateKey=%q passphrase=%q", created.PrivateKey, created.Passphrase)
+	account := created.DefaultAccount()
+	if account == nil || account.PrivateKey != "" || account.Passphrase != "" {
+		t.Fatalf("密码认证不应保存私钥与口令：%+v", account)
 	}
 }
 
 func TestRecordHostKeyFingerprintOnlyWritesWhenEmpty(t *testing.T) {
 	store, _, project := initializedStore(t)
 	server, err := store.CreateServer(project.ID, ServerInput{
-		Name: "节点", Host: "192.0.2.1", Port: 22, Username: "root",
-		AuthType: AuthPassword, Password: "password",
+		Name: "节点", Host: "192.0.2.1", Port: 22,
+	}, ServerAccountInput{
+		Username: "root", AuthType: AuthPassword, Password: "password",
 	})
 	if err != nil {
 		t.Fatalf("创建服务器失败：%v", err)
@@ -1594,5 +1619,97 @@ func TestSecretKeyPermissionsTightenedOnLoad(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("secret.key 权限应被收紧为 0600，实际：%o", info.Mode().Perm())
+	}
+}
+
+func TestServerAccountsAndDefaultSelection(t *testing.T) {
+	store, dir, project := initializedStore(t)
+	server, err := store.CreateServer(project.ID, ServerInput{
+		Name: "多账号节点", Host: "192.0.2.30", Port: 22,
+	}, ServerAccountInput{
+		Label: "运维 root", Username: "root", AuthType: AuthPassword, Password: "root-password",
+	})
+	if err != nil {
+		t.Fatalf("创建多账号服务器失败：%v", err)
+	}
+	if len(server.Accounts) != 1 || server.DefaultAccountID != server.Accounts[0].ID {
+		t.Fatalf("首个账号应自动成为默认账号：%+v", server)
+	}
+
+	second, err := store.CreateServerAccount(project.ID, server.ID, ServerAccountInput{
+		Label: "部署账号", Username: "Deploy", AuthType: AuthPrivateKey,
+		PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\ndeploy-key\n-----END OPENSSH PRIVATE KEY-----",
+	})
+	if err != nil {
+		t.Fatalf("新增第二个账号失败：%v", err)
+	}
+	if _, err := store.CreateServerAccount(project.ID, server.ID, ServerAccountInput{
+		Label: "重复账号", Username: "deploy", AuthType: AuthPassword, Password: "x",
+	}); err != ErrAccountUsernameExists {
+		t.Fatalf("同一服务器下重复 SSH 用户名应被拒绝，实际：%v", err)
+	}
+
+	// 通过服务器编辑同一次提交切换默认账号。
+	updated, err := store.UpdateServer(project.ID, server.ID, ServerInput{
+		Name: "多账号节点", Host: "192.0.2.30", Port: 22,
+	}, second.ID)
+	if err != nil {
+		t.Fatalf("切换默认账号失败：%v", err)
+	}
+	if updated.DefaultAccountID != second.ID {
+		t.Fatalf("默认账号切换未生效：%+v", updated)
+	}
+	if got := updated.DefaultAccount(); got == nil || got.Username != "Deploy" {
+		t.Fatalf("默认账号查询结果不正确：%+v", got)
+	}
+	if _, err := store.UpdateServer(project.ID, server.ID, ServerInput{
+		Name: "多账号节点", Host: "192.0.2.30", Port: 22,
+	}, "not-exists"); err != ErrAccountNotFound {
+		t.Fatalf("默认账号不属于该服务器时应拒绝保存，实际：%v", err)
+	}
+	if _, err := store.UpdateServer(project.ID, server.ID, ServerInput{
+		Name: "多账号节点", Host: "192.0.2.30", Port: 22,
+	}, ""); err == nil {
+		t.Fatal("未选择默认账号时应拒绝保存")
+	}
+
+	// 默认账号不能直接删除，需先切换默认账号并保存。
+	if err := store.DeleteServerAccount(project.ID, server.ID, second.ID); err != ErrDeleteDefaultAccount {
+		t.Fatalf("删除默认账号应返回明确错误，实际：%v", err)
+	}
+	if err := store.DeleteServerAccount(project.ID, server.ID, server.DefaultAccountID); err != nil {
+		t.Fatalf("删除非默认账号失败：%v", err)
+	}
+	if err := store.DeleteServerAccount(project.ID, server.ID, second.ID); err != ErrLastAccount {
+		t.Fatalf("删除最后一个账号应被拒绝，实际：%v", err)
+	}
+
+	// 重新新增一个账号并验证持久化后凭据加密与默认账号保持一致。
+	extra, err := store.CreateServerAccount(project.ID, server.ID, ServerAccountInput{
+		Username: "ops", AuthType: AuthPassword, Password: "ops-secret-password",
+	})
+	if err != nil {
+		t.Fatalf("新增账号失败：%v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "data.yaml"))
+	if err != nil {
+		t.Fatalf("读取数据文件失败：%v", err)
+	}
+	if strings.Contains(string(raw), "ops-secret-password") {
+		t.Fatal("账号密码不应以明文写入数据文件")
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开存储失败：%v", err)
+	}
+	reloaded, err := reopened.GetServer(project.ID, server.ID)
+	if err != nil {
+		t.Fatalf("重新读取服务器失败：%v", err)
+	}
+	if reloaded.DefaultAccountID != second.ID || len(reloaded.Accounts) != 2 {
+		t.Fatalf("账号列表或默认账号未正确持久化：%+v", reloaded)
+	}
+	if got := reloaded.AccountByID(extra.ID); got == nil || got.Password != "ops-secret-password" {
+		t.Fatalf("新增账号凭据未正确还原：%+v", got)
 	}
 }

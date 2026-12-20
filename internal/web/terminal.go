@@ -40,27 +40,57 @@ type wsClientMessage struct {
 	Rows int    `json:"rows"`
 }
 
-// terminalTab 表示多标签终端页面中的一个服务器终端标签。
+// terminalTarget 表示一次终端连接的目标：服务器与所选登录账号。
+type terminalTarget struct {
+	Server  *config.Server
+	Account *config.ServerAccount
+}
+
+// terminalTab 表示多标签终端页面中的一个终端标签，每个标签对应独立的服务器登录账号。
 type terminalTab struct {
 	Server  *config.Server
+	Account *config.ServerAccount
 	Session string
 }
 
-// handleTerminalPage 兼容旧的单服务器终端地址，渲染统一的多标签终端页面。
+// handleTerminalPage 展示单个服务器登录账号的终端页面，必须明确指定登录账号。
 func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
 		return
 	}
-	server, err := s.store.GetServer(project.ID, r.PathValue("serverID"))
+	serverID := r.PathValue("serverID")
+	accountID := strings.TrimSpace(r.URL.Query().Get("account"))
+	server, account, err := s.resolveTerminalTarget(w, r, project.ID, serverID, accountID)
 	if err != nil {
-		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
 	}
-	s.renderTerminalPage(w, r, sess, user, project, []*config.Server{server})
+	s.renderTerminalPage(w, r, sess, user, project, []terminalTarget{{Server: server, Account: account}})
 }
 
-// handleTerminalsPage 根据服务器列表勾选结果渲染多标签终端页面。
+// resolveTerminalTarget 按服务器与账号 ID 加载终端目标并返回中文错误页面。
+func (s *Server) resolveTerminalTarget(w http.ResponseWriter, r *http.Request, projectID, serverID, accountID string) (*config.Server, *config.ServerAccount, error) {
+	server, err := s.store.GetServer(projectID, serverID)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "所选服务器配置不存在或已被删除，请返回服务器列表重试。")
+		return nil, nil, err
+	}
+	if accountID == "" {
+		err = errors.New("缺少登录账号")
+		s.renderError(w, r, http.StatusBadRequest, "未选择登录账号", "请先在服务器列表中选择要使用的登录账号。")
+		return nil, nil, err
+	}
+	account := server.AccountByID(accountID)
+	if account == nil {
+		err = config.ErrAccountNotFound
+		s.renderError(w, r, http.StatusNotFound, "登录账号不存在", "所选登录账号不存在或已被删除，请返回服务器列表重试。")
+		return nil, nil, err
+	}
+	return server, account, nil
+}
+
+// handleTerminalsPage 根据批量连接目标列表渲染多标签终端页面。
+// 每个 target 参数格式为 serverID:accountID，一个目标对应一个终端标签。
 func (s *Server) handleTerminalsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
 	if !ok {
@@ -70,43 +100,58 @@ func (s *Server) handleTerminalsPage(w http.ResponseWriter, r *http.Request, ses
 	if maxTabs <= 0 {
 		maxTabs = config.DefaultTerminalMaxTabs
 	}
-	serverIDs := make([]string, 0)
-	seen := make(map[string]bool)
-	for _, rawID := range r.URL.Query()["servers"] {
-		serverID := strings.TrimSpace(rawID)
-		if serverID == "" || seen[serverID] {
-			continue
-		}
-		seen[serverID] = true
-		serverIDs = append(serverIDs, serverID)
-	}
-	if len(serverIDs) == 0 {
+	rawTargets := r.URL.Query()["target"]
+	if len(rawTargets) == 0 {
 		s.renderError(w, r, http.StatusBadRequest, "未选择服务器", "请先在服务器列表中勾选要打开的服务器。")
 		return
 	}
-	if len(serverIDs) > maxTabs {
+	type rawTarget struct {
+		serverID  string
+		accountID string
+	}
+	targets := make([]rawTarget, 0, len(rawTargets))
+	seen := make(map[string]bool)
+	for _, raw := range rawTargets {
+		serverID, accountID, found := strings.Cut(strings.TrimSpace(raw), ":")
+		serverID = strings.TrimSpace(serverID)
+		accountID = strings.TrimSpace(accountID)
+		if !found || serverID == "" || accountID == "" {
+			s.renderError(w, r, http.StatusBadRequest, "连接目标无效", "连接目标格式不正确，请返回服务器列表重新选择。")
+			return
+		}
+		key := serverID + "\x00" + accountID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		targets = append(targets, rawTarget{serverID: serverID, accountID: accountID})
+	}
+	if len(targets) == 0 {
+		s.renderError(w, r, http.StatusBadRequest, "未选择服务器", "请先在服务器列表中勾选要打开的服务器。")
+		return
+	}
+	if len(targets) > maxTabs {
 		s.renderError(w, r, http.StatusBadRequest, "终端数量超出限制", fmt.Sprintf("一次最多同时打开 %d 台服务器终端，请减少选择后重试。", maxTabs))
 		return
 	}
-	servers := make([]*config.Server, 0, len(serverIDs))
-	for _, serverID := range serverIDs {
-		server, err := s.store.GetServer(project.ID, serverID)
+	resolved := make([]terminalTarget, 0, len(targets))
+	for _, target := range targets {
+		server, account, err := s.resolveTerminalTarget(w, r, project.ID, target.serverID, target.accountID)
 		if err != nil {
-			s.renderError(w, r, http.StatusNotFound, "服务器不存在", "所选服务器配置不存在或已被删除，请返回服务器列表重试。")
 			return
 		}
-		servers = append(servers, server)
+		resolved = append(resolved, terminalTarget{Server: server, Account: account})
 	}
-	s.renderTerminalPage(w, r, sess, user, project, servers)
+	s.renderTerminalPage(w, r, sess, user, project, resolved)
 }
 
-// renderTerminalPage 为选中的服务器分别生成独立终端会话令牌并渲染多标签终端页面。
-func (s *Server) renderTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, servers []*config.Server) {
+// renderTerminalPage 为选中的终端目标分别生成独立会话令牌并渲染多标签终端页面。
+func (s *Server) renderTerminalPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, project *config.Project, targets []terminalTarget) {
 	data := s.newPageData(r, sess, user)
-	if len(servers) == 1 {
-		data.Title = servers[0].Name + " · SSH 终端"
+	if len(targets) == 1 {
+		data.Title = targets[0].Server.Name + " · " + targets[0].Account.Username + " · SSH 终端"
 	} else {
-		data.Title = fmt.Sprintf("%d 个终端 · %s", len(servers), project.Name)
+		data.Title = fmt.Sprintf("%d 个终端 · %s", len(targets), project.Name)
 	}
 	data.Active = "servers"
 	data.Project = project
@@ -119,16 +164,17 @@ func (s *Server) renderTerminalPage(w http.ResponseWriter, r *http.Request, sess
 	if data.MaxUploadSizeMB <= 0 {
 		data.MaxUploadSizeMB = config.DefaultTerminalMaxUploadSizeMB
 	}
-	for _, server := range servers {
+	for _, target := range targets {
 		token, err := auth.RandomToken(24)
 		if err != nil {
 			s.renderError(w, r, http.StatusInternalServerError, "页面加载失败", "生成终端会话标识失败，请稍后重试。")
 			return
 		}
-		data.TerminalTabs = append(data.TerminalTabs, terminalTab{Server: server, Session: token})
+		data.TerminalTabs = append(data.TerminalTabs, terminalTab{Server: target.Server, Account: target.Account, Session: token})
 	}
 	if len(data.TerminalTabs) > 0 {
 		data.Server = data.TerminalTabs[0].Server
+		data.ServerAccount = data.TerminalTabs[0].Account
 		data.TerminalSession = data.TerminalTabs[0].Session
 	}
 	s.renderPage(w, "terminal", "layout", data, http.StatusOK)
@@ -153,6 +199,16 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	server, err := s.store.GetServer(projectID, r.URL.Query().Get("server"))
 	if err != nil {
 		http.Error(w, "项目或服务器配置不存在或已被删除。", http.StatusNotFound)
+		return
+	}
+	accountID := strings.TrimSpace(r.URL.Query().Get("account"))
+	if accountID == "" {
+		http.Error(w, "缺少登录账号，请返回服务器列表重新选择。", http.StatusBadRequest)
+		return
+	}
+	account := server.AccountByID(accountID)
+	if account == nil {
+		http.Error(w, "所选登录账号不存在或已被删除。", http.StatusNotFound)
 		return
 	}
 
@@ -180,10 +236,10 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	conn.SetReadLimit(wsMaxMessageBytes)
 
-	log.Printf("用户 %s 打开服务器 %s 的终端", user.Username, server.ID)
+	log.Printf("用户 %s 打开服务器 %s 的终端（登录账号 %s）", user.Username, server.ID, sanitizeLogField(account.Username))
 	sessionToken := strings.TrimSpace(r.URL.Query().Get("session"))
-	if err := s.runSSHSession(r.Context(), conn, projectID, server, sessionToken, sess.ID, user.ID, user.Username); err != nil {
-		log.Printf("服务器 %s 的 SSH 会话结束：%v", server.ID, err)
+	if err := s.runSSHSession(r.Context(), conn, projectID, server, account, sessionToken, sess.ID, user.ID, user.Username); err != nil {
+		log.Printf("服务器 %s（登录账号 %s）的 SSH 会话结束：%v", server.ID, sanitizeLogField(account.Username), err)
 	}
 }
 
@@ -226,10 +282,10 @@ func (w *wsWriter) sendClosed(message string) {
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
 // 用户提交的命令行会连同所属服务器编号一并写入运行日志。
 // sessionID 用于在终端连接存续期间持续滑动续期登录会话，避免长时间挂机任务期间会话过期。
-func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, sessionToken, sessionID, userID, username string) error {
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, account *config.ServerAccount, sessionToken, sessionID, userID, username string) error {
 	writer := &wsWriter{conn: conn}
 
-	client, err := s.dialSSH(projectID, server)
+	client, err := s.dialSSH(projectID, server, account)
 	if err != nil {
 		writer.sendError(err.Error())
 		return err
@@ -289,12 +345,14 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 	var tctx *terminalContext
 	if sessionToken != "" {
 		tctx = &terminalContext{
-			token:       sessionToken,
-			userID:      userID,
-			projectID:   projectID,
-			serverID:    server.ID,
-			client:      client,
-			cwdFallback: cwdFallback,
+			token:           sessionToken,
+			userID:          userID,
+			projectID:       projectID,
+			serverID:        server.ID,
+			accountID:       account.ID,
+			accountUsername: account.Username,
+			client:          client,
+			cwdFallback:     cwdFallback,
 		}
 		if err := s.terminals.register(tctx); err != nil {
 			writer.sendError(err.Error())
@@ -393,7 +451,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 
 	// 记录用户在终端中提交的命令，日志中同时标注所属服务器编号。
 	commandTracker := newTerminalInputTracker(func(command string) {
-		log.Printf("用户 %s 在服务器 %s 执行命令：%s", username, server.ID, sanitizeLogField(command))
+		log.Printf("用户 %s 在服务器 %s（登录账号 %s）执行命令：%s", username, server.ID, sanitizeLogField(account.Username), sanitizeLogField(command))
 	})
 
 	// 读取浏览器发来的键盘输入与窗口尺寸变化。
@@ -483,15 +541,18 @@ func (s *Server) pushTerminalCwd(tctx *terminalContext, writer *wsWriter) {
 	}
 }
 
-// dialSSH 根据服务器配置建立 SSH 客户端连接。
-func (s *Server) dialSSH(projectID string, server *config.Server) (*ssh.Client, error) {
+// dialSSH 根据服务器与登录账号配置建立 SSH 客户端连接。
+func (s *Server) dialSSH(projectID string, server *config.Server, account *config.ServerAccount) (*ssh.Client, error) {
+	if account == nil {
+		return nil, config.ErrAccountNotFound
+	}
 	var authMethods []ssh.AuthMethod
-	switch server.AuthType {
+	switch account.AuthType {
 	case config.AuthPassword:
-		if server.Password == "" {
-			return nil, errors.New("该服务器尚未配置登录密码，请先在编辑页面填写")
+		if account.Password == "" {
+			return nil, errors.New("该登录账号尚未配置登录密码，请先在账号编辑页面填写")
 		}
-		password := server.Password
+		password := account.Password
 		authMethods = append(authMethods,
 			ssh.Password(password),
 			ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
@@ -503,7 +564,7 @@ func (s *Server) dialSSH(projectID string, server *config.Server) (*ssh.Client, 
 			}),
 		)
 	case config.AuthPrivateKey:
-		signer, err := parsePrivateKey([]byte(server.PrivateKey), server.Passphrase)
+		signer, err := parsePrivateKey([]byte(account.PrivateKey), account.Passphrase)
 		if err != nil {
 			return nil, fmt.Errorf("解析私钥失败：%w", err)
 		}
@@ -543,7 +604,7 @@ func (s *Server) dialSSH(projectID string, server *config.Server) (*ssh.Client, 
 		return nil, fmt.Errorf("无法连接到 %s：%w", address, err)
 	}
 	clientConfig := &ssh.ClientConfig{
-		User:            server.Username,
+		User:            account.Username,
 		Auth:            authMethods,
 		HostKeyCallback: hostKeyCallback,
 		Timeout:         sshDialTimeout,

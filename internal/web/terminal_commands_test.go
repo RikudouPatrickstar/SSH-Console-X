@@ -209,7 +209,8 @@ func TestTerminalCommandLoggedWithServer(t *testing.T) {
 	}
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
-		"&server=" + url.QueryEscape(server.ID)
+		"&server=" + url.QueryEscape(server.ID) +
+		"&account=" + url.QueryEscape(server.DefaultAccountID)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
@@ -225,7 +226,7 @@ func TestTerminalCommandLoggedWithServer(t *testing.T) {
 	}
 	readWSOutputUntil(t, conn, "echo:ls -la", 5*time.Second)
 
-	want := fmt.Sprintf("用户 admin 在服务器 %s 执行命令：ls -la", server.ID)
+	want := fmt.Sprintf("用户 admin 在服务器 %s（登录账号 root）执行命令：ls -la", server.ID)
 	waitForLog(t, &logs, want)
 }
 
@@ -255,6 +256,6 @@ func TestFileTransferLoggedWithServer(t *testing.T) {
 		t.Fatalf("上传文件不存在：%v", err)
 	}
 
-	waitForLog(t, &logs, fmt.Sprintf("用户 admin 向服务器 %s 上传文件 %s（%d 字节）", env.server.ID, uploadPath, len(content)))
-	waitForLog(t, &logs, fmt.Sprintf("用户 admin 从服务器 %s 下载文件 %s（%d 字节）", env.server.ID, uploadPath, len(content)))
+	waitForLog(t, &logs, fmt.Sprintf("用户 admin 向服务器 %s（登录账号 root）上传文件 %s（%d 字节）", env.server.ID, uploadPath, len(content)))
+	waitForLog(t, &logs, fmt.Sprintf("用户 admin 从服务器 %s（登录账号 root）下载文件 %s（%d 字节）", env.server.ID, uploadPath, len(content)))
 }

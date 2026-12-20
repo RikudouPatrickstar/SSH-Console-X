@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -221,35 +222,99 @@ func (u *User) IsAdmin() bool {
 	return u != nil && u.Role == RoleAdmin
 }
 
-// Server 表示一条 SSH 服务器连接配置。
+// MaxServerAccounts 是单台服务器允许配置的最大 SSH 登录账号数量。
+const MaxServerAccounts = 20
+
+// Server 表示一台 SSH 服务器及其可用的登录账号列表。
+// 主机密钥指纹属于服务器（host:port），所有登录账号共享；登录凭据保存在各自的 ServerAccount 中。
 type Server struct {
-	ID                 string    `yaml:"id"`
-	Name               string    `yaml:"name"`
-	Group              string    `yaml:"group,omitempty"`
-	Host               string    `yaml:"host"`
-	Port               int       `yaml:"port"`
-	Username           string    `yaml:"username"`
-	AuthType           AuthType  `yaml:"auth_type"`
-	Password           string    `yaml:"password,omitempty"`
-	PrivateKey         string    `yaml:"private_key,omitempty"`
-	Passphrase         string    `yaml:"passphrase,omitempty"`
-	HostKeyFingerprint string    `yaml:"host_key_fingerprint,omitempty"`
-	Description        string    `yaml:"description,omitempty"`
-	CreatedAt          time.Time `yaml:"created_at"`
-	UpdatedAt          time.Time `yaml:"updated_at"`
+	ID                 string           `yaml:"id"`
+	Name               string           `yaml:"name"`
+	Group              string           `yaml:"group,omitempty"`
+	Host               string           `yaml:"host"`
+	Port               int              `yaml:"port"`
+	HostKeyFingerprint string           `yaml:"host_key_fingerprint,omitempty"`
+	Description        string           `yaml:"description,omitempty"`
+	Accounts           []*ServerAccount `yaml:"accounts"`
+	DefaultAccountID   string           `yaml:"default_account_id"`
+	CreatedAt          time.Time        `yaml:"created_at"`
+	UpdatedAt          time.Time        `yaml:"updated_at"`
 }
 
-// Address 返回用于展示的主机地址。
-func (s *Server) Address() string {
-	return fmt.Sprintf("%s@%s:%d", s.Username, s.Host, s.Port)
+// ServerAccount 表示服务器上的一个 SSH 登录账号及其认证凭据。
+type ServerAccount struct {
+	ID          string    `yaml:"id"`
+	Label       string    `yaml:"label,omitempty"`
+	Username    string    `yaml:"username"`
+	AuthType    AuthType  `yaml:"auth_type"`
+	Password    string    `yaml:"password,omitempty"`
+	PrivateKey  string    `yaml:"private_key,omitempty"`
+	Passphrase  string    `yaml:"passphrase,omitempty"`
+	Description string    `yaml:"description,omitempty"`
+	CreatedAt   time.Time `yaml:"created_at"`
+	UpdatedAt   time.Time `yaml:"updated_at"`
 }
 
-// ServerInput 是创建或修改服务器配置时提交的数据。
+// DisplayName 返回账号在界面上的展示名称，未填写标签时使用 SSH 用户名。
+func (a *ServerAccount) DisplayName() string {
+	if a == nil {
+		return ""
+	}
+	if label := strings.TrimSpace(a.Label); label != "" {
+		return label
+	}
+	return a.Username
+}
+
+// Address 返回账号用于展示的连接地址。
+func (a *ServerAccount) Address(server *Server) string {
+	if a == nil || server == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s@%s:%d", a.Username, server.Host, server.Port)
+}
+
+// HostAddress 返回服务器的主机地址（不含登录用户名）。
+func (s *Server) HostAddress() string {
+	if s == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", s.Host, s.Port)
+}
+
+// DefaultAccount 返回服务器的默认登录账号，未找到时返回 nil。
+func (s *Server) DefaultAccount() *ServerAccount {
+	if s == nil {
+		return nil
+	}
+	return s.AccountByID(s.DefaultAccountID)
+}
+
+// AccountByID 按账号 ID 查找服务器下的登录账号，未找到时返回 nil。
+func (s *Server) AccountByID(accountID string) *ServerAccount {
+	if s == nil {
+		return nil
+	}
+	for _, account := range s.Accounts {
+		if account != nil && account.ID == accountID {
+			return account
+		}
+	}
+	return nil
+}
+
+// ServerInput 是创建或修改服务器主机信息时提交的数据，不包含任何登录凭据。
 type ServerInput struct {
 	Name        string
 	Group       string
 	Host        string
 	Port        int
+	Description string
+}
+
+// ServerAccountInput 是新增或修改服务器登录账号时提交的数据。
+type ServerAccountInput struct {
+	Label       string
 	Username    string
 	AuthType    AuthType
 	Password    string
@@ -304,12 +369,27 @@ func cloneUsers(users []*User) []*User {
 	return copied
 }
 
-// cloneServer 深拷贝单个服务器配置。
+// cloneServer 深拷贝单个服务器配置（包含账号列表与凭据）。
 func cloneServer(s *Server) *Server {
 	if s == nil {
 		return nil
 	}
 	copied := *s
+	if s.Accounts != nil {
+		copied.Accounts = make([]*ServerAccount, len(s.Accounts))
+		for i, account := range s.Accounts {
+			copied.Accounts[i] = cloneServerAccount(account)
+		}
+	}
+	return &copied
+}
+
+// cloneServerAccount 深拷贝单个服务器登录账号配置。
+func cloneServerAccount(a *ServerAccount) *ServerAccount {
+	if a == nil {
+		return nil
+	}
+	copied := *a
 	return &copied
 }
 

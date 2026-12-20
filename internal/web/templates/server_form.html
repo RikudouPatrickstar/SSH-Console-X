@@ -4,12 +4,14 @@
     <a class="back-link" href="/projects/{{.Project.ID}}">← 返回服务器列表</a>
     <h1>{{if .IsEdit}}编辑服务器{{else}}新增服务器{{end}}</h1>
     <p class="page-subtitle">
-      {{if .IsEdit}}修改服务器连接信息；登录密码、私钥与口令留空时保持原值。{{else}}填写 SSH 连接信息，保存后即可在浏览器中连接。{{end}}
+      {{if .IsEdit}}修改服务器信息并选择默认登录账号；登录账号的密码、私钥与口令请进入账号编辑页修改。{{else}}填写服务器主机信息与首个登录账号，保存后即可在浏览器中连接。{{end}}
     </p>
   </div>
 </div>
 
-<form method="post" action="{{if .IsEdit}}/projects/{{.Project.ID}}/servers/{{.Server.ID}}{{else}}/projects/{{.Project.ID}}/servers{{end}}" class="form-card card" autocomplete="off" id="server-form">
+{{if .Error}}<div class="form-error" role="alert">{{.Error}}</div>{{end}}
+
+<form method="post" action="{{if .IsEdit}}/projects/{{.Project.ID}}/servers/{{.Server.ID}}{{else}}/projects/{{.Project.ID}}/servers{{end}}" class="form-card card" autocomplete="off" id="server-form" data-auth-form>
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
 
   <section class="form-section">
@@ -37,13 +39,65 @@
       </div>
     </div>
     {{if .IsEdit}}
-    <p class="hint form-hint">修改主机地址或端口后，已信任的主机密钥指纹会被自动清除，下次连接时需要重新确认。</p>
+    <p class="hint form-hint">修改主机地址或端口后，已信任的主机密钥指纹会被自动清除，下次连接时需要重新确认；所有登录账号共享该主机指纹。</p>
     {{end}}
   </section>
 
+  {{if .IsEdit}}
   <section class="form-section">
-    <h2>SSH 登录信息</h2>
+    <div class="section-head">
+      <div>
+        <h2>登录账号</h2>
+        <p class="hint">单选框选中的账号为默认账号，用于列表「连接」按钮和批量连接的初始选择；保存服务器信息时一并生效。</p>
+      </div>
+      <a class="btn btn-sm btn-secondary" href="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts/new">＋ 新增账号</a>
+    </div>
+    <div class="table-scroll">
+      <table class="data-table account-table">
+        <thead>
+          <tr>
+            <th class="th-default">默认</th>
+            <th>账号标签</th>
+            <th>SSH 用户名</th>
+            <th>认证方式</th>
+            <th>备注</th>
+            <th class="th-actions">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Server.Accounts}}
+          <tr>
+            <td class="cell-default">
+              <input type="radio" name="default_account_id" value="{{.ID}}" aria-label="将 {{.DisplayName}} 设为默认账号" {{if eq ($.FormValue "default_account_id") .ID}}checked{{end}}>
+            </td>
+            <td>
+              <div class="cell-title">{{.DisplayName}}</div>
+              {{if not .Label}}<div class="cell-desc">未填写标签</div>{{end}}
+            </td>
+            <td><span class="mono">{{.Username}}</span></td>
+            <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
+            <td>{{if .Description}}<span class="cell-desc">{{.Description}}</span>{{else}}<span class="cell-desc">—</span>{{end}}</td>
+            <td>
+              <div class="row-actions">
+                <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/edit">编辑</a>
+                <button type="submit" form="delete-account-{{.ID}}" class="btn btn-sm btn-danger-ghost"{{if eq $.Server.DefaultAccountID .ID}} title="默认账号需先切换默认项并保存后才能删除"{{end}}>删除</button>
+              </div>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{else}}
+  <section class="form-section">
+    <h2>首个登录账号</h2>
+    <p class="hint form-hint">新服务器需要配置至少一个登录账号，保存后该账号自动成为默认账号，后续可在服务器编辑页继续添加其他账号。</p>
     <div class="form-grid">
+      <div class="field">
+        <label for="server-account-label">账号标签</label>
+        <input id="server-account-label" name="account_label" value="{{.FormValue "account_label"}}" maxlength="64" placeholder="可选，例如：运维 root">
+      </div>
       <div class="field">
         <label for="server-username">SSH 用户名 <em>*</em></label>
         <input id="server-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" placeholder="例如：root">
@@ -61,29 +115,30 @@
           </label>
         </div>
       </div>
+      <div class="field">
+        <label for="server-account-description">账号备注</label>
+        <input id="server-account-description" name="account_description" value="{{.FormValue "account_description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
+      </div>
 
       <div class="field field-full auth-panel" data-auth-panel="password" {{if ne (.FormValue "auth_type") "password"}}hidden{{end}}>
-        <label for="server-password">登录密码
-          {{if .IsEdit}}<small class="hint">留空表示保持已保存的密码</small>{{else}}<em>*</em>{{end}}
-        </label>
+        <label for="server-password">登录密码 <em>*</em></label>
         <div class="password-wrap">
-          <input id="server-password" type="password" name="password" autocomplete="new-password" maxlength="256" {{if not .IsEdit}}required{{end}} {{if ne (.FormValue "auth_type") "password"}}disabled{{end}} placeholder="{{if .IsEdit}}不修改请留空{{else}}请输入 SSH 登录密码{{end}}">
+          <input id="server-password" type="password" name="password" autocomplete="new-password" maxlength="256" required {{if ne (.FormValue "auth_type") "password"}}disabled{{end}} placeholder="请输入 SSH 登录密码">
           <button type="button" class="password-toggle" data-toggle-password>显示</button>
         </div>
       </div>
 
       <div class="field field-full auth-panel" data-auth-panel="key" {{if ne (.FormValue "auth_type") "key"}}hidden{{end}}>
-        <label for="server-private-key">私钥内容
-          {{if .IsEdit}}<small class="hint">留空表示保持已保存的私钥</small>{{else}}<em>*</em>{{end}}
-        </label>
-        <textarea id="server-private-key" name="private_key" class="mono textarea-key" rows="7" spellcheck="false" autocomplete="off" placeholder="{{if .IsEdit}}不修改请留空{{else}}-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----{{end}}" {{if not .IsEdit}}required{{end}} {{if ne (.FormValue "auth_type") "key"}}disabled{{end}}></textarea>
+        <label for="server-private-key">私钥内容 <em>*</em></label>
+        <textarea id="server-private-key" name="private_key" class="mono textarea-key" rows="7" spellcheck="false" autocomplete="off" required placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}}></textarea>
         <div class="sub-field">
-          <label for="server-passphrase">私钥口令 <small class="hint">{{if .IsEdit}}留空保持已保存的口令{{else}}私钥未加密时留空{{end}}</small></label>
-          <input id="server-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}} placeholder="{{if .IsEdit}}不修改请留空{{else}}可选{{end}}">
+          <label for="server-passphrase">私钥口令 <small class="hint">私钥未加密时留空</small></label>
+          <input id="server-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}} placeholder="可选">
         </div>
       </div>
     </div>
   </section>
+  {{end}}
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{if .IsEdit}}保存修改{{else}}保存服务器{{end}}</button>
@@ -91,12 +146,19 @@
   </div>
 </form>
 
-{{if and .IsEdit .Server.HostKeyFingerprint}}
+{{if .IsEdit}}
+{{range .Server.Accounts}}
+<form id="delete-account-{{.ID}}" method="post" action="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/delete" hidden data-confirm="确定要删除登录账号“{{.DisplayName}}”（{{.Username}}）吗？此操作不可恢复。" data-confirm-title="删除登录账号" data-confirm-ok="删除" data-confirm-danger>
+  <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+</form>
+{{end}}
+
+{{if .Server.HostKeyFingerprint}}
 <div class="card info-card fingerprint-card">
   <div>
     <h2>已信任的主机密钥指纹</h2>
     <code class="fingerprint-value">{{.Server.HostKeyFingerprint}}</code>
-    <p class="hint">首次连接时自动记录并信任该指纹，后续连接会校验是否一致。</p>
+    <p class="hint">首次连接时自动记录并信任该指纹，后续使用任意登录账号连接都会校验是否一致。</p>
   </div>
 </div>
 <form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="确定要清除已信任的主机密钥指纹吗？下次连接时将重新信任新的主机密钥。" data-confirm-title="重置主机密钥指纹" data-confirm-ok="清除指纹" data-confirm-danger>
@@ -107,5 +169,6 @@
   </div>
   <button type="submit" class="btn btn-secondary">清除指纹</button>
 </form>
+{{end}}
 {{end}}
 {{end}}

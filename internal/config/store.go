@@ -22,15 +22,19 @@ import (
 
 // 常见业务错误，便于 Web 层转换为中文提示。
 var (
-	ErrNotInitialized     = errors.New("系统尚未初始化")
-	ErrAlreadyInitialized = errors.New("系统已经初始化")
-	ErrInvalidCredentials = errors.New("用户名或密码错误")
-	ErrUserNotFound       = errors.New("用户不存在")
-	ErrUsernameExists     = errors.New("用户名已存在")
-	ErrProjectNotFound    = errors.New("项目不存在")
-	ErrProjectNameExists  = errors.New("项目名称已存在")
-	ErrServerNotFound     = errors.New("服务器配置不存在")
-	ErrLastAdmin          = errors.New("系统中至少需要保留一名管理员")
+	ErrNotInitialized        = errors.New("系统尚未初始化")
+	ErrAlreadyInitialized    = errors.New("系统已经初始化")
+	ErrInvalidCredentials    = errors.New("用户名或密码错误")
+	ErrUserNotFound          = errors.New("用户不存在")
+	ErrUsernameExists        = errors.New("用户名已存在")
+	ErrProjectNotFound       = errors.New("项目不存在")
+	ErrProjectNameExists     = errors.New("项目名称已存在")
+	ErrServerNotFound        = errors.New("服务器配置不存在")
+	ErrAccountNotFound       = errors.New("服务器登录账号不存在")
+	ErrLastAccount           = errors.New("服务器至少需要保留一个登录账号")
+	ErrDeleteDefaultAccount  = errors.New("不能删除当前默认账号，请先将其他账号设为默认并保存")
+	ErrAccountUsernameExists = errors.New("该服务器下已存在相同 SSH 用户名的账号")
+	ErrLastAdmin             = errors.New("系统中至少需要保留一名管理员")
 )
 
 // 密码哈希使用 bcrypt，默认成本为 10。
@@ -63,7 +67,7 @@ const configFileHeader = `# SSH控制台-X 配置文件
 // dataFileHeader 是写入 data.yaml 时的说明注释。
 const dataFileHeader = `# SSH控制台-X 业务数据文件
 # 由系统自动维护，建议通过网页管理用户、项目与服务器配置。
-# 服务器密码、私钥与私钥口令均使用 enc:v1: 前缀的加密文本保存，请与 secret.key 一起备份。
+# 服务器各登录账号的密码、私钥与私钥口令均使用 enc:v1: 前缀的加密文本保存，请与 secret.key 一起备份。
 `
 
 // 用于在用户名不存在时执行一次哈希比较，降低时序差异带来的信息泄露。
@@ -239,9 +243,20 @@ func normalizeDataSlices(c *Config) {
 		}
 		servers := make([]*Server, 0, len(project.Servers))
 		for _, server := range project.Servers {
-			if server != nil {
-				servers = append(servers, server)
+			if server == nil {
+				continue
 			}
+			if server.Accounts == nil {
+				server.Accounts = []*ServerAccount{}
+			}
+			accounts := make([]*ServerAccount, 0, len(server.Accounts))
+			for _, account := range server.Accounts {
+				if account != nil {
+					accounts = append(accounts, account)
+				}
+			}
+			server.Accounts = accounts
+			servers = append(servers, server)
 		}
 		project.Servers = servers
 		projects = append(projects, project)
@@ -880,9 +895,13 @@ func (s *Store) GetServer(projectID, id string) (*Server, error) {
 	return nil, ErrServerNotFound
 }
 
-// CreateServer 在指定项目下新增服务器配置。
-func (s *Store) CreateServer(projectID string, input ServerInput) (*Server, error) {
+// CreateServer 在指定项目下新增服务器配置，并同时创建首个登录账号（自动设为默认账号）。
+func (s *Store) CreateServer(projectID string, input ServerInput, accountInput ServerAccountInput) (*Server, error) {
 	normalized, err := normalizeServerInput(input)
+	if err != nil {
+		return nil, err
+	}
+	accountNormalized, err := normalizeServerAccountInput(accountInput)
 	if err != nil {
 		return nil, err
 	}
@@ -893,20 +912,29 @@ func (s *Store) CreateServer(projectID string, input ServerInput) (*Server, erro
 			return ErrProjectNotFound
 		}
 		now := time.Now().UTC()
-		created = &Server{
+		account := &ServerAccount{
 			ID:          newID(),
-			Name:        normalized.Name,
-			Group:       normalized.Group,
-			Host:        normalized.Host,
-			Port:        normalized.Port,
-			Username:    normalized.Username,
-			AuthType:    normalized.AuthType,
-			Password:    normalized.Password,
-			PrivateKey:  normalized.PrivateKey,
-			Passphrase:  normalized.Passphrase,
-			Description: normalized.Description,
+			Label:       accountNormalized.Label,
+			Username:    accountNormalized.Username,
+			AuthType:    accountNormalized.AuthType,
+			Password:    accountNormalized.Password,
+			PrivateKey:  accountNormalized.PrivateKey,
+			Passphrase:  accountNormalized.Passphrase,
+			Description: accountNormalized.Description,
 			CreatedAt:   now,
 			UpdatedAt:   now,
+		}
+		created = &Server{
+			ID:               newID(),
+			Name:             normalized.Name,
+			Group:            normalized.Group,
+			Host:             normalized.Host,
+			Port:             normalized.Port,
+			Description:      normalized.Description,
+			Accounts:         []*ServerAccount{account},
+			DefaultAccountID: account.ID,
+			CreatedAt:        now,
+			UpdatedAt:        now,
 		}
 		project.Servers = append(project.Servers, created)
 		return nil
@@ -914,17 +942,20 @@ func (s *Store) CreateServer(projectID string, input ServerInput) (*Server, erro
 	if err != nil {
 		return nil, err
 	}
-	result := *created
-	return &result, nil
+	return cloneServer(created), nil
 }
 
-// UpdateServer 修改指定项目下的服务器配置。
-// 调用方需要自行处理“留空表示保持原密钥”的逻辑。
+// UpdateServer 修改指定项目下的服务器主机信息与默认登录账号。
+// 调用方需要自行处理账号凭据的“留空保持原值”逻辑。
 // 当主机地址或端口发生变化时，会在同一次配置写入中自动清除已保存的主机密钥指纹。
-func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, error) {
+func (s *Store) UpdateServer(projectID, id string, input ServerInput, defaultAccountID string) (*Server, error) {
 	normalized, err := normalizeServerInput(input)
 	if err != nil {
 		return nil, err
+	}
+	defaultAccountID = strings.TrimSpace(defaultAccountID)
+	if defaultAccountID == "" {
+		return nil, errors.New("请选择默认登录账号")
 	}
 	var updated *Server
 	err = s.update(func(c *Config) error {
@@ -936,17 +967,16 @@ func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, 
 			if server.ID != id {
 				continue
 			}
+			if server.AccountByID(defaultAccountID) == nil {
+				return ErrAccountNotFound
+			}
 			hostChanged := server.Host != normalized.Host || server.Port != normalized.Port
 			server.Name = normalized.Name
 			server.Group = normalized.Group
 			server.Host = normalized.Host
 			server.Port = normalized.Port
-			server.Username = normalized.Username
-			server.AuthType = normalized.AuthType
-			server.Password = normalized.Password
-			server.PrivateKey = normalized.PrivateKey
-			server.Passphrase = normalized.Passphrase
 			server.Description = normalized.Description
+			server.DefaultAccountID = defaultAccountID
 			if hostChanged {
 				server.HostKeyFingerprint = ""
 			}
@@ -962,11 +992,143 @@ func (s *Store) UpdateServer(projectID, id string, input ServerInput) (*Server, 
 	if err != nil {
 		return nil, err
 	}
+	return cloneServer(updated), nil
+}
+
+// CreateServerAccount 在指定服务器下新增一个 SSH 登录账号。
+// 同一服务器下 SSH 用户名不能重复（不区分大小写）。
+func (s *Store) CreateServerAccount(projectID, serverID string, input ServerAccountInput) (*ServerAccount, error) {
+	normalized, err := normalizeServerAccountInput(input)
+	if err != nil {
+		return nil, err
+	}
+	var created *ServerAccount
+	err = s.update(func(c *Config) error {
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
+		}
+		server := findServer(project, serverID)
+		if server == nil {
+			return ErrServerNotFound
+		}
+		if len(server.Accounts) >= MaxServerAccounts {
+			return fmt.Errorf("单台服务器最多配置 %d 个登录账号", MaxServerAccounts)
+		}
+		for _, account := range server.Accounts {
+			if strings.EqualFold(account.Username, normalized.Username) {
+				return ErrAccountUsernameExists
+			}
+		}
+		now := time.Now().UTC()
+		created = &ServerAccount{
+			ID:          newID(),
+			Label:       normalized.Label,
+			Username:    normalized.Username,
+			AuthType:    normalized.AuthType,
+			Password:    normalized.Password,
+			PrivateKey:  normalized.PrivateKey,
+			Passphrase:  normalized.Passphrase,
+			Description: normalized.Description,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		server.Accounts = append(server.Accounts, created)
+		server.UpdatedAt = now
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := *created
+	return &result, nil
+}
+
+// UpdateServerAccount 修改指定服务器下的登录账号信息。
+// 调用方需要自行处理“留空保持原密钥”的逻辑。
+func (s *Store) UpdateServerAccount(projectID, serverID, accountID string, input ServerAccountInput) (*ServerAccount, error) {
+	normalized, err := normalizeServerAccountInput(input)
+	if err != nil {
+		return nil, err
+	}
+	var updated *ServerAccount
+	err = s.update(func(c *Config) error {
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
+		}
+		server := findServer(project, serverID)
+		if server == nil {
+			return ErrServerNotFound
+		}
+		for _, account := range server.Accounts {
+			if account.ID != accountID {
+				continue
+			}
+			for _, other := range server.Accounts {
+				if other.ID != accountID && strings.EqualFold(other.Username, normalized.Username) {
+					return ErrAccountUsernameExists
+				}
+			}
+			account.Label = normalized.Label
+			account.Username = normalized.Username
+			account.AuthType = normalized.AuthType
+			account.Password = normalized.Password
+			account.PrivateKey = normalized.PrivateKey
+			account.Passphrase = normalized.Passphrase
+			account.Description = normalized.Description
+			account.UpdatedAt = time.Now().UTC()
+			server.UpdatedAt = account.UpdatedAt
+			updated = account
+			break
+		}
+		if updated == nil {
+			return ErrAccountNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	result := *updated
 	return &result, nil
 }
 
-// DeleteServer 删除指定项目下的服务器配置。
+// DeleteServerAccount 删除指定服务器下的登录账号。
+// 服务器至少保留一个账号，且默认账号不能直接删除，需要先在服务器编辑页切换默认账号。
+func (s *Store) DeleteServerAccount(projectID, serverID, accountID string) error {
+	return s.update(func(c *Config) error {
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
+		}
+		server := findServer(project, serverID)
+		if server == nil {
+			return ErrServerNotFound
+		}
+		index := -1
+		for i, account := range server.Accounts {
+			if account.ID == accountID {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			return ErrAccountNotFound
+		}
+		if len(server.Accounts) <= 1 {
+			return ErrLastAccount
+		}
+		if server.DefaultAccountID == accountID {
+			return ErrDeleteDefaultAccount
+		}
+		server.Accounts = append(server.Accounts[:index], server.Accounts[index+1:]...)
+		server.UpdatedAt = time.Now().UTC()
+		return nil
+	})
+}
+
+// DeleteServer 删除指定项目下的服务器配置及其全部登录账号。
 func (s *Store) DeleteServer(projectID, id string) error {
 	return s.update(func(c *Config) error {
 		project := findProject(c, projectID)
@@ -1049,6 +1211,19 @@ func findProject(c *Config, projectID string) *Project {
 	for _, project := range c.Projects {
 		if project.ID == projectID {
 			return project
+		}
+	}
+	return nil
+}
+
+// findServer 在指定项目中按 ID 查找服务器。
+func findServer(project *Project, serverID string) *Server {
+	if project == nil {
+		return nil
+	}
+	for _, server := range project.Servers {
+		if server.ID == serverID {
+			return server
 		}
 	}
 	return nil
@@ -1171,38 +1346,42 @@ func writeFileAtomically(dir, target, tmpPattern string, data []byte) error {
 	return nil
 }
 
-// encryptSecrets 在写入磁盘前加密敏感字段。
+// encryptSecrets 在写入磁盘前加密各登录账号的敏感字段。
 func (s *Store) encryptSecrets(c *Config) error {
 	for _, project := range c.Projects {
 		for _, server := range project.Servers {
-			var err error
-			if server.Password, err = encryptSecret(s.key, server.Password); err != nil {
-				return fmt.Errorf("加密服务器密码失败：%w", err)
-			}
-			if server.PrivateKey, err = encryptSecret(s.key, server.PrivateKey); err != nil {
-				return fmt.Errorf("加密服务器私钥失败：%w", err)
-			}
-			if server.Passphrase, err = encryptSecret(s.key, server.Passphrase); err != nil {
-				return fmt.Errorf("加密私钥口令失败：%w", err)
+			for _, account := range server.Accounts {
+				var err error
+				if account.Password, err = encryptSecret(s.key, account.Password); err != nil {
+					return fmt.Errorf("加密服务器“%s”账号“%s”的密码失败：%w", server.Name, account.Username, err)
+				}
+				if account.PrivateKey, err = encryptSecret(s.key, account.PrivateKey); err != nil {
+					return fmt.Errorf("加密服务器“%s”账号“%s”的私钥失败：%w", server.Name, account.Username, err)
+				}
+				if account.Passphrase, err = encryptSecret(s.key, account.Passphrase); err != nil {
+					return fmt.Errorf("加密服务器“%s”账号“%s”的私钥口令失败：%w", server.Name, account.Username, err)
+				}
 			}
 		}
 	}
 	return nil
 }
 
-// decryptSecrets 在读取配置后解密敏感字段。
+// decryptSecrets 在读取配置后解密各登录账号的敏感字段。
 func (s *Store) decryptSecrets(c *Config) error {
 	for _, project := range c.Projects {
 		for _, server := range project.Servers {
-			var err error
-			if server.Password, err = decryptSecret(s.key, server.Password); err != nil {
-				return fmt.Errorf("解密服务器“%s”的密码失败：%w", server.Name, err)
-			}
-			if server.PrivateKey, err = decryptSecret(s.key, server.PrivateKey); err != nil {
-				return fmt.Errorf("解密服务器“%s”的私钥失败：%w", server.Name, err)
-			}
-			if server.Passphrase, err = decryptSecret(s.key, server.Passphrase); err != nil {
-				return fmt.Errorf("解密服务器“%s”的私钥口令失败：%w", server.Name, err)
+			for _, account := range server.Accounts {
+				var err error
+				if account.Password, err = decryptSecret(s.key, account.Password); err != nil {
+					return fmt.Errorf("解密服务器“%s”账号“%s”的密码失败：%w", server.Name, account.Username, err)
+				}
+				if account.PrivateKey, err = decryptSecret(s.key, account.PrivateKey); err != nil {
+					return fmt.Errorf("解密服务器“%s”账号“%s”的私钥失败：%w", server.Name, account.Username, err)
+				}
+				if account.Passphrase, err = decryptSecret(s.key, account.Passphrase); err != nil {
+					return fmt.Errorf("解密服务器“%s”账号“%s”的私钥口令失败：%w", server.Name, account.Username, err)
+				}
 			}
 		}
 	}
@@ -1222,12 +1401,11 @@ func containsControlRune(s string) bool {
 	return false
 }
 
-// normalizeServerInput 校验并整理服务器配置输入。
+// normalizeServerInput 校验并整理服务器主机信息输入。
 func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Group = strings.TrimSpace(input.Group)
 	input.Host = strings.TrimSpace(input.Host)
-	input.Username = strings.TrimSpace(input.Username)
 	input.Description = strings.TrimSpace(input.Description)
 
 	if input.Name == "" {
@@ -1263,6 +1441,27 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	if input.Port < 1 || input.Port > 65535 {
 		return input, errors.New("端口号必须在 1 到 65535 之间")
 	}
+	if len([]rune(input.Description)) > 500 {
+		return input, errors.New("备注不能超过 500 个字符")
+	}
+	if containsControlRune(input.Description) {
+		return input, errors.New("备注不能包含控制字符")
+	}
+	return input, nil
+}
+
+// normalizeServerAccountInput 校验并整理服务器登录账号输入。
+func normalizeServerAccountInput(input ServerAccountInput) (ServerAccountInput, error) {
+	input.Label = strings.TrimSpace(input.Label)
+	input.Username = strings.TrimSpace(input.Username)
+	input.Description = strings.TrimSpace(input.Description)
+
+	if len([]rune(input.Label)) > 64 {
+		return input, errors.New("账号标签不能超过 64 个字符")
+	}
+	if containsControlRune(input.Label) {
+		return input, errors.New("账号标签不能包含控制字符")
+	}
 	if input.Username == "" {
 		return input, errors.New("SSH 登录用户名不能为空")
 	}
@@ -1271,6 +1470,9 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	}
 	if containsControlRune(input.Username) {
 		return input, errors.New("SSH 登录用户名不能包含控制字符")
+	}
+	if strings.ContainsAny(input.Username, " \t\r\n") {
+		return input, errors.New("SSH 登录用户名不能包含空白字符")
 	}
 	if !input.AuthType.Valid() {
 		return input, errors.New("认证方式不合法")
@@ -1298,10 +1500,10 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 		return input, errors.New("私钥口令不能超过 256 个字符")
 	}
 	if len([]rune(input.Description)) > 500 {
-		return input, errors.New("备注不能超过 500 个字符")
+		return input, errors.New("账号备注不能超过 500 个字符")
 	}
 	if containsControlRune(input.Description) {
-		return input, errors.New("备注不能包含控制字符")
+		return input, errors.New("账号备注不能包含控制字符")
 	}
 	return input, nil
 }

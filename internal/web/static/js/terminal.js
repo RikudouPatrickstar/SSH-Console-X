@@ -358,7 +358,8 @@
 
     var scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     var url = scheme + '//' + window.location.host + '/ws/terminal?project=' + encodeURIComponent(projectId) +
-      '&server=' + encodeURIComponent(tab.id) + '&session=' + encodeURIComponent(tab.token);
+      '&server=' + encodeURIComponent(tab.id) + '&account=' + encodeURIComponent(tab.accountId) +
+      '&session=' + encodeURIComponent(tab.token);
     var socket = new WebSocket(url);
     tab.socket = socket;
     socket.binaryType = 'arraybuffer';
@@ -627,6 +628,7 @@
 
   function createTab(meta) {
     var id = meta.getAttribute('data-server-id') || '';
+    var accountId = meta.getAttribute('data-account-id') || '';
     var name = meta.getAttribute('data-server-name') || id;
     var address = meta.getAttribute('data-server-address') || '';
     var token = meta.getAttribute('data-terminal-session') || '';
@@ -715,6 +717,7 @@
 
     var tab = {
       id: id,
+      accountId: accountId,
       name: name,
       address: address,
       token: token,

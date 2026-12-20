@@ -2815,3 +2815,159 @@ body.terminal-body {
     padding: 22px 16px;
   }
 }
+
+/* 服务器多账号连接菜单 */
+.connect-split {
+  display: inline-flex;
+  align-items: stretch;
+  position: relative;
+}
+
+.connect-split > .btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.connect-menu {
+  position: relative;
+}
+
+.connect-menu-toggle {
+  list-style: none;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  padding-left: 8px;
+  padding-right: 8px;
+  cursor: pointer;
+}
+
+.connect-menu-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.connect-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 16px 36px -18px rgba(15, 23, 42, 0.45);
+}
+
+.connect-menu-title {
+  padding: 5px 10px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.connect-menu-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.connect-menu-item:hover {
+  background: var(--surface-muted);
+}
+
+.connect-menu-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.connect-menu-user {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.table-scroll:has(.connect-menu[open]),
+.table-card:has(.connect-menu[open]) {
+  overflow: visible;
+}
+
+/* 服务器登录账号管理与批量选择账号弹窗 */
+.section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.section-head h2 {
+  margin-bottom: 4px;
+}
+
+.th-default,
+.cell-default {
+  width: 56px;
+  text-align: center !important;
+}
+
+.data-table input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.form-error {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 14px;
+}
+
+.batch-account-dialog {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.batch-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 52vh;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.batch-account-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.batch-account-info {
+  min-width: 0;
+}
+
+.batch-account-select {
+  min-width: 190px;
+  max-width: 55%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}

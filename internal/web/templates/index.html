@@ -8,7 +8,7 @@
     </p>
   </div>
   <div class="page-actions">
-    <button type="submit" form="batch-open-form" id="batch-open-button" class="btn btn-secondary" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量打开</button>
+    <button type="button" id="batch-open-button" class="btn btn-secondary" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量打开</button>
     {{if .User.IsAdmin}}<a class="btn btn-secondary" href="/projects/{{.Project.ID}}/edit">项目设置</a>{{end}}
     <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
   </div>
@@ -19,7 +19,7 @@
 <div class="toolbar">
   <div class="search-box">
     <span class="search-icon" aria-hidden="true">⌕</span>
-    <input type="search" id="server-search" placeholder="搜索名称、分组、地址、用户名或备注…" autocomplete="off" aria-label="搜索服务器">
+    <input type="search" id="server-search" placeholder="搜索名称、分组、地址、账号或备注…" autocomplete="off" aria-label="搜索服务器">
   </div>
   <span class="count-label">共 {{len .Servers}} 台服务器</span>
 </div>
@@ -47,14 +47,21 @@
           </td>
         </tr>
         {{range .Servers}}
-        <tr class="server-row" data-search="{{.Name}} {{if .Group}}{{.Group}}{{else}}未分组{{end}} {{.Host}} {{.Username}} {{.Description}}">
-          <td class="cell-select"><input type="checkbox" class="server-select" form="batch-open-form" name="servers" value="{{.ID}}" aria-label="选择服务器 {{.Name}}"></td>
+        {{$server := .}}{{$default := .DefaultAccount}}
+        <tr class="server-row" data-search="{{.Name}} {{if .Group}}{{.Group}}{{else}}未分组{{end}} {{.Host}} {{.Description}}{{range .Accounts}} {{.Username}} {{.Label}}{{end}}" data-default-account-id="{{.DefaultAccountID}}">
+          <td class="cell-select"><input type="checkbox" class="server-select" value="{{.ID}}" aria-label="选择服务器 {{.Name}}"></td>
           <td>
             <div class="cell-title">{{.Name}}</div>
             {{if .Description}}<div class="cell-desc">{{.Description}}</div>{{end}}
           </td>
-          <td><span class="mono">{{.Username}}@{{.Host}}:{{.Port}}</span></td>
-          <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
+          <td>
+            {{if $default}}<span class="mono">{{$default.Username}}@{{.Host}}:{{.Port}}</span>{{else}}<span class="mono">{{.Host}}:{{.Port}}</span>{{end}}
+            {{if gt (len .Accounts) 1}}<div class="cell-desc">共 {{len .Accounts}} 个登录账号</div>{{end}}
+          </td>
+          <td>
+            {{if $default}}<span class="badge badge-{{$default.AuthType}}">{{$default.AuthType.Label}}</span>{{end}}
+            {{if gt (len .Accounts) 1}}<span class="badge badge-muted">多账号</span>{{end}}
+          </td>
           <td>
             {{if .HostKeyFingerprint}}
             <span class="badge badge-ok" title="{{.HostKeyFingerprint}}">已信任</span>
@@ -64,13 +71,36 @@
           </td>
           <td>
             <div class="row-actions">
-              <a class="btn btn-sm btn-primary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal" target="_blank" rel="noopener">连接</a>
+              {{if $default}}
+              <div class="connect-split">
+                <a class="btn btn-sm btn-primary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal?account={{$default.ID}}" target="_blank" rel="noopener" title="使用默认账号 {{$default.Username}} 连接">连接</a>
+                {{if gt (len .Accounts) 1}}
+                <details class="connect-menu">
+                  <summary class="btn btn-sm btn-primary connect-menu-toggle" aria-label="选择其他登录账号连接" title="选择登录账号">▾</summary>
+                  <div class="connect-menu-panel">
+                    <div class="connect-menu-title">选择登录账号</div>
+                    {{range .Accounts}}
+                    <a class="connect-menu-item" href="/projects/{{$.Project.ID}}/servers/{{$server.ID}}/terminal?account={{.ID}}" target="_blank" rel="noopener">
+                      <span class="connect-menu-name">{{.DisplayName}}</span>
+                      <span class="connect-menu-user mono">{{.Username}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</span>
+                    </a>
+                    {{end}}
+                  </div>
+                </details>
+                {{end}}
+              </div>
+              {{end}}
               <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/edit">编辑</a>
               <form method="post" action="/projects/{{$.Project.ID}}/servers/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除服务器“{{.Name}}”吗？此操作不可恢复。" data-confirm-title="删除服务器" data-confirm-ok="删除" data-confirm-danger>
                 <input type="hidden" name="_csrf" value="{{$.CSRF}}">
                 <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
               </form>
             </div>
+            <template class="server-account-options">
+              {{range .Accounts}}
+              <option value="{{.ID}}" data-label="{{.DisplayName}}" data-username="{{.Username}}">{{.DisplayName}}{{if ne .Label .Username}}（{{.Username}}）{{end}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</option>
+              {{end}}
+            </template>
           </td>
         </tr>
         {{end}}
@@ -87,5 +117,20 @@
   <p>在项目“{{.Project.Name}}”中添加第一台服务器，即可在浏览器中打开 SSH 终端。</p>
   <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
 </div>
+
 {{end}}
+<dialog id="batch-account-dialog" class="modal batch-account-dialog" aria-labelledby="batch-account-title">
+  <form method="get" action="/projects/{{.Project.ID}}/terminals" id="batch-account-form" target="_blank" class="modal-body form-stack">
+    <div class="modal-head">
+      <h2 id="batch-account-title">选择登录账号</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <p class="hint">请为每台要连接的服务器选择本次使用的登录账号，默认选中各服务器的默认账号。</p>
+    <div class="batch-account-list" id="batch-account-list"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">打开终端</button>
+    </div>
+  </form>
+</dialog>
 {{end}}

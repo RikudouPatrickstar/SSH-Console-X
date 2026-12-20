@@ -54,8 +54,14 @@ func (f *fakeSSHServer) getShellPID() int {
 	return f.shellPID
 }
 
-// startFakeSSHServer 启动一个仅用于测试的 SSH 服务器，支持密码认证与简单回显 Shell。
+// startFakeSSHServer 启动一个仅接受 root 密码登录的测试 SSH 服务器。
 func startFakeSSHServer(t *testing.T, password string) *fakeSSHServer {
+	t.Helper()
+	return startFakeSSHServerUsers(t, map[string]string{"root": password})
+}
+
+// startFakeSSHServerUsers 启动支持多个用户名密码组合的测试 SSH 服务器。
+func startFakeSSHServerUsers(t *testing.T, users map[string]string) *fakeSSHServer {
 	t.Helper()
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -67,7 +73,7 @@ func startFakeSSHServer(t *testing.T, password string) *fakeSSHServer {
 	}
 	serverConfig := &ssh.ServerConfig{
 		PasswordCallback: func(meta ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
-			if meta.User() == "root" && string(pass) == password {
+			if want, ok := users[meta.User()]; ok && string(pass) == want {
 				return nil, nil
 			}
 			return nil, errors.New("认证失败")
@@ -214,9 +220,10 @@ func newTestStore(t *testing.T, withFakeSSH bool) (*config.Store, *fakeSSHServer
 	}
 	port, _ := net.LookupPort("tcp", portText)
 	server, err := store.CreateServer(project.ID, config.ServerInput{
-		Name:     "测试服务器",
-		Host:     host,
-		Port:     port,
+		Name: "测试服务器",
+		Host: host,
+		Port: port,
+	}, config.ServerAccountInput{
 		Username: "root",
 		AuthType: config.AuthPassword,
 		Password: "ssh-password",
@@ -294,7 +301,7 @@ func TestSSHTerminalBridge(t *testing.T) {
 		t.Fatalf("创建测试会话失败：%v", err)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID) + "&account=" + url.QueryEscape(server.DefaultAccountID)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
@@ -354,7 +361,7 @@ func TestSSHTerminalFingerprintMismatch(t *testing.T) {
 
 	user := store.UserByUsername("admin")
 	session, _ := webServer.sessions.Create(user.ID)
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID) + "&account=" + url.QueryEscape(server.DefaultAccountID)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
@@ -384,9 +391,10 @@ func TestSSHTerminalFailedAuthDoesNotTrustHost(t *testing.T) {
 	}
 	port, _ := net.LookupPort("tcp", portText)
 	server, err := store.CreateServer(project.ID, config.ServerInput{
-		Name:     "密码错误的服务器",
-		Host:     host,
-		Port:     port,
+		Name: "密码错误的服务器",
+		Host: host,
+		Port: port,
+	}, config.ServerAccountInput{
 		Username: "root",
 		AuthType: config.AuthPassword,
 		Password: "错误密码",
@@ -403,7 +411,7 @@ func TestSSHTerminalFailedAuthDoesNotTrustHost(t *testing.T) {
 
 	user := store.UserByUsername("admin")
 	session, _ := webServer.sessions.Create(user.ID)
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID) + "&account=" + url.QueryEscape(server.DefaultAccountID)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
@@ -432,7 +440,7 @@ func TestTerminalWebSocketRequiresAuth(t *testing.T) {
 	httpServer := httptest.NewServer(webServer.Handler())
 	defer httpServer.Close()
 
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID)
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?project=" + url.QueryEscape(project.ID) + "&server=" + url.QueryEscape(server.ID) + "&account=" + url.QueryEscape(server.DefaultAccountID)
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err == nil {
 		conn.Close()
@@ -464,7 +472,7 @@ func TestTerminalWebSocketRequiresSameOrigin(t *testing.T) {
 	}
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
-		"&server=" + url.QueryEscape(server.ID)
+		"&server=" + url.QueryEscape(server.ID) + "&account=" + url.QueryEscape(server.DefaultAccountID)
 
 	for name, origin := range map[string]string{
 		"空Origin":  "",
@@ -498,9 +506,10 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	servers := make([]*config.Server, 0, 9)
 	for i := 1; i <= 9; i++ {
 		server, err := store.CreateServer(project.ID, config.ServerInput{
-			Name:     fmt.Sprintf("节点 %d", i),
-			Host:     fmt.Sprintf("192.0.2.%d", i),
-			Port:     22,
+			Name: fmt.Sprintf("节点 %d", i),
+			Host: fmt.Sprintf("192.0.2.%d", i),
+			Port: 22,
+		}, config.ServerAccountInput{
 			Username: "root",
 			AuthType: config.AuthPassword,
 			Password: "password",
@@ -551,14 +560,19 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("访问项目页失败：%d", resp.StatusCode)
 	}
-	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `name="servers"`, `data-max-tabs="8"`, "批量打开"} {
+	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `class="server-select"`, `id="batch-account-dialog"`, `data-max-tabs="8"`, "批量打开"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("项目页缺少批量打开相关元素 %q", want)
 		}
 	}
 
-	// 多台服务器与重复参数应去重，并为每个标签生成独立终端会话令牌。
-	query := url.Values{"servers": {servers[0].ID, servers[1].ID, servers[2].ID, servers[0].ID}}
+	// 多台服务器与重复目标应去重，并为每个标签生成独立终端会话令牌。
+	query := url.Values{"target": {
+		servers[0].ID + ":" + servers[0].DefaultAccountID,
+		servers[1].ID + ":" + servers[1].DefaultAccountID,
+		servers[2].ID + ":" + servers[2].DefaultAccountID,
+		servers[0].ID + ":" + servers[0].DefaultAccountID,
+	}}
 	resp, body = get("/projects/" + project.ID + "/terminals?" + query.Encode())
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("访问多标签终端页失败：%d %s", resp.StatusCode, body)
@@ -580,13 +594,17 @@ func TestTerminalMultiTabPage(t *testing.T) {
 		seenTokens[match[1]] = true
 	}
 
-	// 旧的单服务器终端地址应继续可用，并渲染同一个多标签页面。
-	resp, body = get("/projects/" + project.ID + "/servers/" + servers[0].ID + "/terminal")
+	// 单服务器终端地址必须指定登录账号。
+	resp, body = get("/projects/" + project.ID + "/servers/" + servers[0].ID + "/terminal?account=" + servers[0].DefaultAccountID)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "xterm.js") {
-		t.Fatalf("旧单服务器终端地址应可用：%d", resp.StatusCode)
+		t.Fatalf("单服务器终端地址应可用：%d %s", resp.StatusCode, body)
 	}
 	if matches := tokenPattern.FindAllStringSubmatch(body, -1); len(matches) != 1 {
-		t.Fatalf("旧单服务器终端地址应生成 1 个终端令牌，实际 %d 个", len(matches))
+		t.Fatalf("单服务器终端地址应生成 1 个终端令牌，实际 %d 个", len(matches))
+	}
+	resp, body = get("/projects/" + project.ID + "/servers/" + servers[0].ID + "/terminal")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "未选择登录账号") {
+		t.Fatalf("缺少登录账号应返回 400 中文提示：%d %s", resp.StatusCode, body)
 	}
 
 	// 未选择服务器时返回中文错误提示。
@@ -598,7 +616,7 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	// 超过默认最大 8 台时应被服务端拒绝。
 	tooMany := make(url.Values)
 	for _, server := range servers {
-		tooMany.Add("servers", server.ID)
+		tooMany.Add("target", server.ID+":"+server.DefaultAccountID)
 	}
 	resp, body = get("/projects/" + project.ID + "/terminals?" + tooMany.Encode())
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "终端数量超出限制") || !strings.Contains(body, "最多同时打开 8 台") {
@@ -606,7 +624,7 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	}
 
 	// 不存在或不属于当前项目的服务器应返回 404。
-	resp, body = get("/projects/" + project.ID + "/terminals?servers=not-exists")
+	resp, body = get("/projects/" + project.ID + "/terminals?target=not-exists:missing")
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "服务器不存在") {
 		t.Fatalf("不存在的服务器应返回 404 中文提示：%d %s", resp.StatusCode, body)
 	}
@@ -615,12 +633,12 @@ func TestTerminalMultiTabPage(t *testing.T) {
 		t.Fatalf("创建另一个项目失败：%v", err)
 	}
 	otherServer, err := store.CreateServer(otherProject.ID, config.ServerInput{
-		Name: "其他项目节点", Host: "192.0.2.20", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password",
-	})
+		Name: "其他项目节点", Host: "192.0.2.20", Port: 22,
+	}, config.ServerAccountInput{Username: "root", AuthType: config.AuthPassword, Password: "password"})
 	if err != nil {
 		t.Fatalf("创建其他项目服务器失败：%v", err)
 	}
-	resp, body = get("/projects/" + project.ID + "/terminals?servers=" + url.QueryEscape(otherServer.ID))
+	resp, body = get("/projects/" + project.ID + "/terminals?target=" + url.QueryEscape(otherServer.ID+":"+otherServer.DefaultAccountID))
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "服务器不存在") {
 		t.Fatalf("其他项目的服务器不应能在当前项目打开：%d %s", resp.StatusCode, body)
 	}
@@ -861,9 +879,10 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		t.Fatalf("创建项目 B 失败：%v", err)
 	}
 	serverB, err := store.CreateServer(projectB.ID, config.ServerInput{
-		Name:     "B 节点",
-		Host:     "127.0.0.1",
-		Port:     22,
+		Name: "B 节点",
+		Host: "127.0.0.1",
+		Port: 22,
+	}, config.ServerAccountInput{
 		Username: "root",
 		AuthType: config.AuthPassword,
 		Password: "password-b",
@@ -962,8 +981,8 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		{"/projects/" + projectA.ID, serverA.Name},
 		{"/projects/" + projectA.ID + "/servers/new", "新增服务器"},
 		{"/projects/" + projectA.ID + "/servers/" + serverA.ID + "/edit", "编辑服务器"},
-		{"/projects/" + projectA.ID + "/servers/" + serverA.ID + "/terminal", "xterm.js"},
-		{"/projects/" + projectA.ID + "/terminals?servers=" + url.QueryEscape(serverA.ID), "xterm.js"},
+		{"/projects/" + projectA.ID + "/servers/" + serverA.ID + "/terminal?account=" + serverA.DefaultAccountID, "xterm.js"},
+		{"/projects/" + projectA.ID + "/terminals?target=" + url.QueryEscape(serverA.ID+":"+serverA.DefaultAccountID), "xterm.js"},
 	} {
 		resp, body = do(memberSess.ID, http.MethodGet, check.path, nil)
 		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), check.want) {
@@ -980,8 +999,8 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		{http.MethodGet, "/projects/" + projectB.ID, nil},
 		{http.MethodGet, "/projects/" + projectB.ID + "/servers/new", nil},
 		{http.MethodGet, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/edit", nil},
-		{http.MethodGet, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/terminal", nil},
-		{http.MethodGet, "/projects/" + projectB.ID + "/terminals?servers=" + url.QueryEscape(serverB.ID), nil},
+		{http.MethodGet, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/terminal?account=" + serverB.DefaultAccountID, nil},
+		{http.MethodGet, "/projects/" + projectB.ID + "/terminals?target=" + url.QueryEscape(serverB.ID+":"+serverB.DefaultAccountID), nil},
 		{http.MethodGet, "/projects/" + projectB.ID + "/edit", nil},
 		{http.MethodPost, "/projects/" + projectB.ID + "/servers", url.Values{
 			"_csrf": {memberSess.CSRF}, "name": {"越权新增"}, "host": {"127.0.0.1"}, "port": {"22"},
@@ -989,7 +1008,7 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		}},
 		{http.MethodPost, "/projects/" + projectB.ID + "/servers/" + serverB.ID, url.Values{
 			"_csrf": {memberSess.CSRF}, "name": {"越权修改"}, "host": {"127.0.0.1"}, "port": {"22"},
-			"username": {"root"}, "auth_type": {"password"},
+			"default_account_id": {serverB.DefaultAccountID},
 		}},
 		{http.MethodPost, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/delete", url.Values{"_csrf": {memberSess.CSRF}}},
 		{http.MethodPost, "/projects/" + projectB.ID + "/servers/" + serverB.ID + "/reset-hostkey", url.Values{"_csrf": {memberSess.CSRF}}},
@@ -1007,7 +1026,7 @@ func TestProjectAccessControlWeb(t *testing.T) {
 	// 未授权项目的终端 WebSocket 应直接拒绝。
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(projectB.ID) +
-		"&server=" + url.QueryEscape(serverB.ID)
+		"&server=" + url.QueryEscape(serverB.ID) + "&account=" + url.QueryEscape(serverB.DefaultAccountID)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+memberSess.ID)
@@ -1025,7 +1044,7 @@ func TestProjectAccessControlWeb(t *testing.T) {
 	}
 
 	// 已授权成员可以连接终端；撤销授权后，已有终端与文件接口都应立即失效。
-	_, pageBody := do(memberSess.ID, http.MethodGet, "/projects/"+projectA.ID+"/servers/"+serverA.ID+"/terminal", nil)
+	_, pageBody := do(memberSess.ID, http.MethodGet, "/projects/"+projectA.ID+"/servers/"+serverA.ID+"/terminal?account="+serverA.DefaultAccountID, nil)
 	tokenMatch := regexp.MustCompile(`data-terminal-session="([^"]+)"`).FindSubmatch(pageBody)
 	if len(tokenMatch) < 2 {
 		t.Fatalf("终端页面缺少会话令牌：%s", string(pageBody))
@@ -1033,7 +1052,7 @@ func TestProjectAccessControlWeb(t *testing.T) {
 	terminalToken := string(tokenMatch[1])
 	wsURL = "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(projectA.ID) +
-		"&server=" + url.QueryEscape(serverA.ID) +
+		"&server=" + url.QueryEscape(serverA.ID) + "&account=" + url.QueryEscape(serverA.DefaultAccountID) +
 		"&session=" + url.QueryEscape(terminalToken)
 	wsConn, wsResp, wsErr := websocket.DefaultDialer.Dial(wsURL, header)
 	if wsErr != nil {
@@ -1166,12 +1185,14 @@ func TestGroupServersUngroupedLast(t *testing.T) {
 func TestServerGroupingDisplayAndForm(t *testing.T) {
 	store, _, project, _ := newTestStore(t, false)
 	for _, input := range []config.ServerInput{
-		{Name: "Gamma Web", Group: "生产环境", Host: "192.0.2.11", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
-		{Name: "Core DB", Group: "数据库", Host: "192.0.2.12", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
-		{Name: "Alpha Web", Group: "生产环境", Host: "192.0.2.13", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
-		{Name: "Standalone", Group: "", Host: "192.0.2.14", Port: 22, Username: "root", AuthType: config.AuthPassword, Password: "password"},
+		{Name: "Gamma Web", Group: "生产环境", Host: "192.0.2.11", Port: 22},
+		{Name: "Core DB", Group: "数据库", Host: "192.0.2.12", Port: 22},
+		{Name: "Alpha Web", Group: "生产环境", Host: "192.0.2.13", Port: 22},
+		{Name: "Standalone", Group: "", Host: "192.0.2.14", Port: 22},
 	} {
-		if _, err := store.CreateServer(project.ID, input); err != nil {
+		if _, err := store.CreateServer(project.ID, input, config.ServerAccountInput{
+			Username: "root", AuthType: config.AuthPassword, Password: "password",
+		}); err != nil {
 			t.Fatalf("创建测试服务器 %s 失败：%v", input.Name, err)
 		}
 	}
@@ -1294,21 +1315,19 @@ func TestServerGroupingDisplayAndForm(t *testing.T) {
 
 	// 修改分组后，服务器移动到新的分组，原分组不再显示。
 	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+container.ID, url.Values{
-		"_csrf":       {csrf},
-		"name":        {"容器节点"},
-		"group":       {" 数据库 "},
-		"host":        {"192.0.2.50"},
-		"port":        {"22"},
-		"username":    {"root"},
-		"auth_type":   {"password"},
-		"password":    {""},
-		"description": {"容器服务"},
+		"_csrf":              {csrf},
+		"name":               {"容器节点"},
+		"group":              {" 数据库 "},
+		"host":               {"192.0.2.50"},
+		"port":               {"22"},
+		"description":        {"容器服务"},
+		"default_account_id": {container.DefaultAccountID},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("修改服务器分组应成功：状态 %d，响应：%s", resp.StatusCode, body)
 	}
 	updated, err := store.GetServer(project.ID, container.ID)
-	if err != nil || updated.Group != "数据库" || updated.Password != "secret-password" {
+	if err != nil || updated.Group != "数据库" || updated.DefaultAccount() == nil || updated.DefaultAccount().Password != "secret-password" {
 		t.Fatalf("服务器分组修改结果不正确：%+v，错误：%v", updated, err)
 	}
 	_, body = do(http.MethodGet, "/projects/"+project.ID, nil)
@@ -1554,7 +1573,7 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		want string
 	}{
 		{"/projects/" + projectID + "/servers/" + serverID + "/edit", "编辑服务器"},
-		{"/projects/" + projectID + "/servers/" + serverID + "/terminal", "xterm.js"},
+		{"/projects/" + projectID + "/servers/" + serverID + "/terminal?account=" + projectServers[0].DefaultAccountID, "xterm.js"},
 		{"/projects/" + projectID + "/edit", "编辑项目"},
 	} {
 		resp, body = get(page.path)
@@ -1565,13 +1584,11 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 
 	// 修改服务器配置（密码留空表示保持原值）
 	resp = post("/projects/"+projectID+"/servers/"+serverID, url.Values{
-		"_csrf":     {csrf},
-		"name":      {"生产节点（已更新）"},
-		"host":      {"192.0.2.10"},
-		"port":      {"2223"},
-		"username":  {"root"},
-		"auth_type": {"password"},
-		"password":  {""},
+		"_csrf":              {csrf},
+		"name":               {"生产节点（已更新）"},
+		"host":               {"192.0.2.10"},
+		"port":               {"2223"},
+		"default_account_id": {projectServers[0].DefaultAccountID},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("修改服务器应成功，实际：%d", resp.StatusCode)
@@ -1580,7 +1597,7 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取修改后的服务器失败：%v", err)
 	}
-	if updated.Name != "生产节点（已更新）" || updated.Port != 2223 || updated.Password != "server-password" {
+	if updated.Name != "生产节点（已更新）" || updated.Port != 2223 || updated.DefaultAccount() == nil || updated.DefaultAccount().Password != "server-password" {
 		t.Fatalf("服务器修改结果不正确：%+v", updated)
 	}
 
@@ -1640,9 +1657,10 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 
 	// 删除项目会一并删除该项目下的服务器，但不影响其他项目
 	if _, err := store.CreateServer(second.ID, config.ServerInput{
-		Name:     "临时服务器",
-		Host:     "192.0.2.20",
-		Port:     22,
+		Name: "临时服务器",
+		Host: "192.0.2.20",
+		Port: 22,
+	}, config.ServerAccountInput{
 		Username: "root",
 		AuthType: config.AuthPassword,
 		Password: "temp-password",
@@ -2213,7 +2231,7 @@ func TestTerminalWebSocketDisconnectsWhenSessionInvalidated(t *testing.T) {
 	}
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
-		"&server=" + url.QueryEscape(server.ID)
+		"&server=" + url.QueryEscape(server.ID) + "&account=" + url.QueryEscape(server.DefaultAccountID)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
@@ -2252,4 +2270,195 @@ func TestTerminalRegistryShutdownAll(t *testing.T) {
 	}
 	registry.unregister(ctx)
 	registry.waitEmpty(time.Second)
+}
+
+func TestServerAccountsWebAndTerminal(t *testing.T) {
+	store, _, project, server := newTestStore(t, false)
+	fake := startFakeSSHServerUsers(t, map[string]string{"root": "root-password", "deploy": "deploy-password"})
+	host, portText, err := net.SplitHostPort(fake.addr)
+	if err != nil {
+		t.Fatalf("解析测试 SSH 地址失败：%v", err)
+	}
+	port, _ := net.LookupPort("tcp", portText)
+	created, err := store.CreateServer(project.ID, config.ServerInput{
+		Name: "双账号节点", Host: host, Port: port,
+	}, config.ServerAccountInput{
+		Label: "运维 root", Username: "root", AuthType: config.AuthPassword, Password: "root-password",
+	})
+	if err != nil {
+		t.Fatalf("创建双账号服务器失败：%v", err)
+	}
+	_ = server
+
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+	admin := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	do := func(method, requestPath string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, reqErr := http.NewRequest(method, httpServer.URL+requestPath, body)
+		if reqErr != nil {
+			t.Fatalf("创建请求失败：%v", reqErr)
+		}
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.ID})
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			t.Fatalf("发送请求失败：%v", reqErr)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp, string(data)
+	}
+
+	resp, body := do(http.MethodGet, "/projects/"+project.ID+"/servers/"+created.ID+"/edit", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问编辑页失败：%d", resp.StatusCode)
+	}
+	csrf := extractCSRF(t, []byte(body))
+	if !strings.Contains(body, `name="default_account_id" value="`+created.DefaultAccountID+`"`) {
+		t.Fatalf("编辑页应展示默认账号单选框：%s", body)
+	}
+
+	// 新增第二个登录账号。
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID+"/accounts", url.Values{
+		"_csrf": {csrf}, "label": {"部署账号"}, "username": {"deploy"},
+		"auth_type": {"password"}, "password": {"deploy-password"}, "description": {"发布专用"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("新增账号应成功：%d %s", resp.StatusCode, body)
+	}
+	current, err := store.GetServer(project.ID, created.ID)
+	if err != nil || len(current.Accounts) != 2 {
+		t.Fatalf("新增账号后应有两个账号：%+v，错误：%v", current, err)
+	}
+	deployAccount := current.AccountByID("")
+	for _, account := range current.Accounts {
+		if account.Username == "deploy" {
+			deployAccount = account
+		}
+	}
+	if deployAccount == nil || deployAccount.Username != "deploy" {
+		t.Fatalf("未找到新增的 deploy 账号：%+v", current.Accounts)
+	}
+
+	// 未修改默认账号时，列表主连接按钮使用默认的 root 账号。
+	resp, body = do(http.MethodGet, "/projects/"+project.ID, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "account="+current.DefaultAccountID) {
+		t.Fatalf("列表页应使用默认账号生成连接链接：%d", resp.StatusCode)
+	}
+	if !strings.Contains(body, "account="+deployAccount.ID) || !strings.Contains(body, "选择登录账号") {
+		t.Fatalf("多账号服务器应展示账号选择菜单：%s", body)
+	}
+
+	// 通过服务器编辑表单切换默认账号并在同一事务保存。
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID, url.Values{
+		"_csrf":              {csrf},
+		"name":               {"双账号节点"},
+		"host":               {host},
+		"port":               {portText},
+		"description":        {""},
+		"default_account_id": {deployAccount.ID},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("切换默认账号应成功：%d %s", resp.StatusCode, body)
+	}
+	current, _ = store.GetServer(project.ID, created.ID)
+	if current.DefaultAccountID != deployAccount.ID {
+		t.Fatalf("默认账号应切换为 deploy，实际：%s", current.DefaultAccountID)
+	}
+
+	// 默认账号不能删除，提示需先切换默认账号。
+	resp, _ = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID+"/accounts/"+deployAccount.ID+"/delete", url.Values{"_csrf": {csrf}})
+	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "msg=") {
+		t.Fatalf("删除默认账号应被拒绝并给出提示：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if after, _ := store.GetServer(project.ID, created.ID); len(after.Accounts) != 2 {
+		t.Fatalf("默认账号不应被删除：%+v", after.Accounts)
+	}
+
+	// 编辑账号时凭据留空应保持原值。
+	rootAccount := current.AccountByID(current.DefaultAccountID)
+	for _, account := range current.Accounts {
+		if account.Username == "root" {
+			rootAccount = account
+		}
+	}
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID+"/accounts/"+rootAccount.ID, url.Values{
+		"_csrf": {csrf}, "label": {"运维 root（新）"}, "username": {"root"},
+		"auth_type": {"password"}, "password": {""}, "description": {"更新说明"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("更新账号应成功：%d %s", resp.StatusCode, body)
+	}
+	updatedRoot, _ := store.GetServer(project.ID, created.ID)
+	if got := updatedRoot.AccountByID(rootAccount.ID); got == nil || got.Password != "root-password" || got.Label != "运维 root（新）" {
+		t.Fatalf("账号更新后应保留原密码：%+v", got)
+	}
+
+	// 两个账号分别生成独立的终端页面与 WebSocket 会话。
+	tokenPattern := regexp.MustCompile(`data-terminal-session="([^"]+)"`)
+	for _, account := range current.Accounts {
+		resp, body = do(http.MethodGet, "/projects/"+project.ID+"/servers/"+created.ID+"/terminal?account="+account.ID, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("账号 %s 的终端页面应可打开：%d", account.Username, resp.StatusCode)
+		}
+		match := tokenPattern.FindStringSubmatch(body)
+		if len(match) < 2 {
+			t.Fatalf("终端页面缺少会话令牌：%s", body)
+		}
+		wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
+			"/ws/terminal?project=" + url.QueryEscape(project.ID) +
+			"&server=" + url.QueryEscape(created.ID) +
+			"&account=" + url.QueryEscape(account.ID) +
+			"&session=" + url.QueryEscape(match[1])
+		header := http.Header{}
+		header.Set("Origin", httpServer.URL)
+		header.Set("Cookie", sessionCookieName+"="+session.ID)
+		conn, _, dialErr := websocket.DefaultDialer.Dial(wsURL, header)
+		if dialErr != nil {
+			t.Fatalf("账号 %s 连接终端失败：%v", account.Username, dialErr)
+		}
+		readWSUntilText(t, conn, "connected", 5*time.Second)
+		_ = conn.Close()
+	}
+
+	// 批量连接同一服务器的两个账号应生成两个标签，非法账号返回 404。
+	query := url.Values{"target": {
+		created.ID + ":" + current.Accounts[0].ID,
+		created.ID + ":" + current.Accounts[1].ID,
+	}}
+	resp, body = do(http.MethodGet, "/projects/"+project.ID+"/terminals?"+query.Encode(), nil)
+	if resp.StatusCode != http.StatusOK || len(tokenPattern.FindAllStringSubmatch(body, -1)) != 2 {
+		t.Fatalf("同一服务器两个账号应生成两个终端标签：%d %s", resp.StatusCode, body)
+	}
+	resp, body = do(http.MethodGet, "/projects/"+project.ID+"/terminals?target="+created.ID+":missing", nil)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "登录账号不存在") {
+		t.Fatalf("无效账号目标应返回 404 中文提示：%d %s", resp.StatusCode, body)
+	}
+
+	// 删除非默认账号应成功。
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID+"/accounts/"+rootAccount.ID+"/delete", url.Values{"_csrf": {csrf}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("删除非默认账号应成功：%d %s", resp.StatusCode, body)
+	}
+	if after, _ := store.GetServer(project.ID, created.ID); len(after.Accounts) != 1 || after.DefaultAccountID != deployAccount.ID {
+		t.Fatalf("删除非默认账号后状态不正确：%+v", after)
+	}
 }

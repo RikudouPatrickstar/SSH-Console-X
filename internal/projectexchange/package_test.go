@@ -22,31 +22,56 @@ func testProject() Project {
 				Group:              "生产环境",
 				Host:               "192.0.2.10",
 				Port:               2222,
-				Username:           "root",
-				AuthType:           "password",
-				Password:           "true",
 				HostKeyFingerprint: "SHA256:password-node",
 				Description:        "YAML 布尔样式密码",
+				Accounts: []Account{
+					{
+						Label:       "运维 root",
+						Username:    "root",
+						AuthType:    "password",
+						Password:    "true",
+						Description: "YAML 布尔样式密码",
+					},
+					{
+						Label:       "部署账号",
+						Username:    "deploy",
+						AuthType:    "key",
+						PrivateKey:  "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END OPENSSH PRIVATE KEY-----\n",
+						Passphrase:  "null",
+						Description: "部署专用",
+					},
+				},
+				DefaultAccountIndex: 0,
 			},
 			{
-				Name:        "私钥节点",
-				Group:       "数据库",
-				Host:        "192.0.2.11",
-				Port:        22,
-				Username:    "deploy",
-				AuthType:    "key",
-				PrivateKey:  "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END OPENSSH PRIVATE KEY-----\n",
-				Passphrase:  "null",
-				Description: "123456",
+				Name:  "私钥节点",
+				Group: "数据库",
+				Host:  "192.0.2.11",
+				Port:  22,
+				Accounts: []Account{
+					{
+						Username:    "deploy",
+						AuthType:    "key",
+						PrivateKey:  "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END OPENSSH PRIVATE KEY-----\n",
+						Passphrase:  "null",
+						Description: "123456",
+					},
+				},
+				DefaultAccountIndex: 0,
 			},
 			{
-				Name:       "特殊字符节点",
-				Host:       "192.0.2.12",
-				Port:       22,
-				Username:   "ops",
-				AuthType:   "password",
-				Password:   "#secret: value\nwith newline",
-				Passphrase: " 保留首尾空格 ",
+				Name: "特殊字符节点",
+				Host: "192.0.2.12",
+				Port: 22,
+				Accounts: []Account{
+					{
+						Username:   "ops",
+						AuthType:   "password",
+						Password:   "#secret: value\nwith newline",
+						Passphrase: " 保留首尾空格 ",
+					},
+				},
+				DefaultAccountIndex: 0,
 			},
 		},
 	}
@@ -202,7 +227,7 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 	}
 
 	// 加密载荷中的未知字段应被拒绝。
-	payloadWithUnknown, err := sealPayload([]byte("schema: 1\nexported_at: 2026-12-20T00:00:00Z\nproject:\n  name: 测试\n  description: ''\n  servers: []\nextra_field: true\n"), password)
+	payloadWithUnknown, err := sealPayload([]byte("schema: 2\nexported_at: 2026-12-20T00:00:00Z\nproject:\n  name: 测试\n  description: ''\n  servers: []\nextra_field: true\n"), password)
 	if err != nil {
 		t.Fatalf("生成测试载荷失败：%v", err)
 	}
@@ -211,7 +236,7 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 	}
 
 	// 不支持的载荷 schema 应被拒绝。
-	payloadWithSchema, err := sealPayload([]byte("schema: 2\nexported_at: 2026-12-20T00:00:00Z\nproject:\n  name: 测试\n  description: ''\n  servers: []\n"), password)
+	payloadWithSchema, err := sealPayload([]byte("schema: 3\nexported_at: 2026-12-20T00:00:00Z\nproject:\n  name: 测试\n  description: ''\n  servers: []\n"), password)
 	if err != nil {
 		t.Fatalf("生成测试载荷失败：%v", err)
 	}

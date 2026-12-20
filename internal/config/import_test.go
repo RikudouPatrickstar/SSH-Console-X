@@ -21,19 +21,21 @@ func TestImportProjectAtomicAndReencrypt(t *testing.T) {
 		Group:       "生产环境",
 		Host:        "192.0.2.10",
 		Port:        2222,
-		Username:    "root",
-		AuthType:    AuthPassword,
-		Password:    "import-source-password",
 		Description: "密码认证服务器",
+	}, ServerAccountInput{
+		Username: "root",
+		AuthType: AuthPassword,
+		Password: "import-source-password",
 	})
 	if err != nil {
 		t.Fatalf("创建密码服务器失败：%v", err)
 	}
 	keyServer, err := sourceStore.CreateServer(sourceProject.ID, ServerInput{
-		Name:       "私钥节点",
-		Group:      "数据库",
-		Host:       "192.0.2.11",
-		Port:       22,
+		Name:  "私钥节点",
+		Group: "数据库",
+		Host:  "192.0.2.11",
+		Port:  22,
+	}, ServerAccountInput{
 		Username:   "deploy",
 		AuthType:   AuthPrivateKey,
 		PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nimport-key-material\n-----END OPENSSH PRIVATE KEY-----",
@@ -68,20 +70,33 @@ func TestImportProjectAtomicAndReencrypt(t *testing.T) {
 		Servers:     make([]ImportedServer, 0, len(exportedProject.Servers)),
 	}
 	for _, server := range exportedProject.Servers {
+		accounts := make([]ServerAccountInput, 0, len(server.Accounts))
+		defaultIndex := 0
+		for i, account := range server.Accounts {
+			if account.ID == server.DefaultAccountID {
+				defaultIndex = i
+			}
+			accounts = append(accounts, ServerAccountInput{
+				Label:       account.Label,
+				Username:    account.Username,
+				AuthType:    account.AuthType,
+				Password:    account.Password,
+				PrivateKey:  account.PrivateKey,
+				Passphrase:  account.Passphrase,
+				Description: account.Description,
+			})
+		}
 		importInput.Servers = append(importInput.Servers, ImportedServer{
 			Input: ServerInput{
 				Name:        server.Name,
 				Group:       server.Group,
 				Host:        server.Host,
 				Port:        server.Port,
-				Username:    server.Username,
-				AuthType:    server.AuthType,
-				Password:    server.Password,
-				PrivateKey:  server.PrivateKey,
-				Passphrase:  server.Passphrase,
 				Description: server.Description,
 			},
-			HostKeyFingerprint: server.HostKeyFingerprint,
+			Accounts:            accounts,
+			DefaultAccountIndex: defaultIndex,
+			HostKeyFingerprint:  server.HostKeyFingerprint,
 		})
 	}
 	imported, err := targetStore.ImportProject(importInput)
@@ -106,7 +121,11 @@ func TestImportProjectAtomicAndReencrypt(t *testing.T) {
 		importedByName[server.Name] = server
 	}
 	importedPassword := importedByName["密码节点"]
-	if importedPassword == nil || importedPassword.Password != "import-source-password" ||
+	importedPasswordAccount := (*ServerAccount)(nil)
+	if importedPassword != nil {
+		importedPasswordAccount = importedPassword.DefaultAccount()
+	}
+	if importedPassword == nil || importedPasswordAccount == nil || importedPasswordAccount.Password != "import-source-password" ||
 		importedPassword.Group != "生产环境" || importedPassword.Port != 2222 ||
 		importedPassword.HostKeyFingerprint != "SHA256:import-password-node" {
 		t.Fatalf("导入的密码服务器配置不正确：%+v", importedPassword)
@@ -115,8 +134,12 @@ func TestImportProjectAtomicAndReencrypt(t *testing.T) {
 		t.Fatal("导入服务器应生成新的本地服务器 ID")
 	}
 	importedKey := importedByName["私钥节点"]
-	if importedKey == nil || !strings.Contains(importedKey.PrivateKey, "import-key-material") ||
-		importedKey.Passphrase != "import-key-passphrase" ||
+	importedKeyAccount := (*ServerAccount)(nil)
+	if importedKey != nil {
+		importedKeyAccount = importedKey.DefaultAccount()
+	}
+	if importedKey == nil || importedKeyAccount == nil || !strings.Contains(importedKeyAccount.PrivateKey, "import-key-material") ||
+		importedKeyAccount.Passphrase != "import-key-passphrase" ||
 		importedKey.HostKeyFingerprint != "SHA256:import-key-node" {
 		t.Fatalf("导入的私钥服务器配置不正确：%+v", importedKey)
 	}
@@ -163,11 +186,11 @@ func TestImportProjectAtomicAndReencrypt(t *testing.T) {
 		t.Fatalf("目标服务重新打开后应有 2 个项目，实际 %d 个", got)
 	}
 	reopenedPassword, err := reopened.GetServer(imported.ID, importedPassword.ID)
-	if err != nil || reopenedPassword.Password != "import-source-password" {
+	if err != nil || reopenedPassword.DefaultAccount() == nil || reopenedPassword.DefaultAccount().Password != "import-source-password" {
 		t.Fatalf("重新打开后密码服务器还原失败：%+v，错误：%v", reopenedPassword, err)
 	}
 	reopenedKey, err := reopened.GetServer(imported.ID, importedKey.ID)
-	if err != nil || !strings.Contains(reopenedKey.PrivateKey, "import-key-material") || reopenedKey.Passphrase != "import-key-passphrase" {
+	if err != nil || reopenedKey.DefaultAccount() == nil || !strings.Contains(reopenedKey.DefaultAccount().PrivateKey, "import-key-material") || reopenedKey.DefaultAccount().Passphrase != "import-key-passphrase" {
 		t.Fatalf("重新打开后私钥服务器还原失败：%+v，错误：%v", reopenedKey, err)
 	}
 }
@@ -231,28 +254,24 @@ func TestImportProjectValidationAtomic(t *testing.T) {
 		Name: "校验失败项目",
 		Servers: []ImportedServer{
 			{
-				Input: ServerInput{
-					Name:     "合法节点",
-					Host:     "192.0.2.20",
-					Port:     22,
+				Input: ServerInput{Name: "合法节点", Host: "192.0.2.20", Port: 22},
+				Accounts: []ServerAccountInput{{
 					Username: "root",
 					AuthType: AuthPassword,
 					Password: "password",
-				},
+				}},
 			},
 			{
-				Input: ServerInput{
-					Name:     "非法节点",
-					Host:     "192.0.2.21",
-					Port:     22,
+				Input: ServerInput{Name: "非法节点", Host: "192.0.2.21", Port: 22},
+				Accounts: []ServerAccountInput{{
 					Username: "root",
 					AuthType: AuthPassword,
 					Password: "",
-				},
+				}},
 			},
 		},
 	})
-	if err == nil || !strings.Contains(err.Error(), "第 2 台服务器配置无效") {
+	if err == nil || !strings.Contains(err.Error(), "第 2 台服务器") {
 		t.Fatalf("第二台服务器非法时应返回明确错误，实际：%v", err)
 	}
 	if got := len(store.ListProjects()); got != 1 {
@@ -271,14 +290,12 @@ func TestImportProjectValidationAtomic(t *testing.T) {
 	if _, err := store.ImportProject(ImportedProject{
 		Name: "指纹过长项目",
 		Servers: []ImportedServer{{
-			Input: ServerInput{
-				Name:     "节点",
-				Host:     "192.0.2.22",
-				Port:     22,
+			Input: ServerInput{Name: "节点", Host: "192.0.2.22", Port: 22},
+			Accounts: []ServerAccountInput{{
 				Username: "root",
 				AuthType: AuthPassword,
 				Password: "password",
-			},
+			}},
 			HostKeyFingerprint: strings.Repeat("x", 257),
 		}},
 	}); err == nil || !strings.Contains(err.Error(), "主机密钥指纹不能超过 256 个字符") {
