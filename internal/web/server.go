@@ -18,7 +18,9 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"ssh-console-x/internal/auth"
 	"ssh-console-x/internal/config"
@@ -41,8 +43,6 @@ const (
 	sessionCleanupInterval = 10 * time.Minute
 	// maxFormBytes 限制表单请求体大小，防止超大私钥等数据耗尽内存。
 	maxFormBytes = 1 << 20
-	// contentSecurityPolicy 限制页面可加载的资源，降低 XSS 风险。
-	contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
 // Server 提供 Web 管理界面与 WebSocket SSH 终端。
@@ -56,6 +56,9 @@ type Server struct {
 	static         http.Handler
 	assetVersion   string
 	terminals      *terminalRegistry
+	// hostKeyMu 与 hostKeyLocks 用于按服务器串行化首次信任（TOFU）决策，避免并发首连竞态。
+	hostKeyMu    sync.Mutex
+	hostKeyLocks map[string]*sync.Mutex
 }
 
 // pageData 是所有页面模板共用的数据结构。
@@ -153,7 +156,7 @@ func (s *Server) Close() {
 
 // Handler 返回带安全响应头与访问日志的 HTTP 处理器。
 func (s *Server) Handler() http.Handler {
-	return securityHeaders(noStoreDynamic(s.logRequests(s.routes())))
+	return s.securityHeaders(noStoreDynamic(s.logRequests(s.routes())))
 }
 
 // routes 注册全部路由。
@@ -375,7 +378,7 @@ func (s *Server) guestCSRF(w http.ResponseWriter, r *http.Request) string {
 		MaxAge:   int(sessionTTL.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   isHTTPS(r),
+		Secure:   s.isHTTPS(r),
 	})
 	return token
 }
@@ -398,7 +401,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, sessio
 		MaxAge:   int(sessionTTL.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   isHTTPS(r),
+		Secure:   s.isHTTPS(r),
 	})
 }
 
@@ -411,7 +414,7 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   isHTTPS(r),
+		Secure:   s.isHTTPS(r),
 	})
 }
 
@@ -555,6 +558,55 @@ func truncate(text string, max int) string {
 	return string(runes[:max]) + "…"
 }
 
+// sanitizeLogField 将日志字段中的控制字符替换为可见转义形式，
+// 防止命令、远程路径等用户可控内容伪造日志行或注入终端控制序列。
+func sanitizeLogField(s string) string {
+	if s == "" {
+		return s
+	}
+	clean := true
+	for _, r := range s {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case unicode.IsControl(r):
+			fmt.Fprintf(&b, "\\u%04x", r)
+		case r == '\u2028':
+			b.WriteString("\\u2028")
+		case r == '\u2029':
+			b.WriteString("\\u2029")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// hostKeyLock 返回用于串行化指定项目下服务器首次信任（TOFU）决策的锁。
+func (s *Server) hostKeyLock(projectID, serverID string) *sync.Mutex {
+	key := projectID + "\x00" + serverID
+	s.hostKeyMu.Lock()
+	defer s.hostKeyMu.Unlock()
+	if s.hostKeyLocks == nil {
+		s.hostKeyLocks = make(map[string]*sync.Mutex)
+	}
+	lock, ok := s.hostKeyLocks[key]
+	if !ok {
+		lock = &sync.Mutex{}
+		s.hostKeyLocks[key] = lock
+	}
+	return lock
+}
+
 // parseTrustedProxies 将配置中的可信代理 IP 或 CIDR 字符串解析为前缀列表。
 func parseTrustedProxies(entries []string) ([]netip.Prefix, error) {
 	if len(entries) == 0 {
@@ -591,17 +643,29 @@ func (s *Server) isTrustedProxy(addr netip.Addr) bool {
 	return false
 }
 
-// clientIP 解析请求来源 IP：仅当直连地址命中可信代理配置时，才解析转发请求头。
-func (s *Server) clientIP(r *http.Request) string {
+// directRemoteAddr 解析直连地址（去除端口并归一化 IPv4 映射地址）。
+func directRemoteAddr(r *http.Request) (netip.Addr, bool) {
 	remoteHost := r.RemoteAddr
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		remoteHost = host
 	}
-	remoteAddr, err := netip.ParseAddr(strings.TrimSpace(remoteHost))
+	addr, err := netip.ParseAddr(strings.TrimSpace(remoteHost))
 	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
+}
+
+// clientIP 解析请求来源 IP：仅当直连地址命中可信代理配置时，才解析转发请求头。
+func (s *Server) clientIP(r *http.Request) string {
+	remoteAddr, ok := directRemoteAddr(r)
+	if !ok {
+		remoteHost := r.RemoteAddr
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			remoteHost = host
+		}
 		return strings.TrimSpace(remoteHost)
 	}
-	remoteAddr = remoteAddr.Unmap()
 	if !s.isTrustedProxy(remoteAddr) {
 		return remoteAddr.String()
 	}
@@ -657,17 +721,46 @@ func formatRetryDuration(wait time.Duration) string {
 }
 
 // isHTTPS 判断当前请求是否来自 HTTPS（兼容反向代理）。
-func isHTTPS(r *http.Request) bool {
+// 仅当直连地址命中可信代理时才信任 X-Forwarded-Proto，避免客户端伪造请求头影响 Cookie 的 Secure 标记。
+func (s *Server) isHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
+	}
+	addr, ok := directRemoteAddr(r)
+	if !ok || !s.isTrustedProxy(addr) {
+		return false
 	}
 	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
+// contentSecurityPolicy 生成页面安全策略，仅允许连接当前主机同源的 WebSocket。
+// CSP 的 'self' 只匹配 http(s) 同源，不覆盖 ws/wss，因此需要显式列出当前主机的 WebSocket 来源。
+func (s *Server) contentSecurityPolicy(host string) string {
+	connectSrc := "'self'"
+	if isValidCSPHost(host) {
+		connectSrc = "'self' ws://" + host + " wss://" + host
+	}
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src " +
+		connectSrc + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+}
+
+// isValidCSPHost 校验 Host 是否可安全拼入 CSP，拒绝空白与分隔符以防策略注入。
+func isValidCSPHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	for _, r := range host {
+		if r <= 0x20 || r == 0x7f || r == ';' || r == ',' || r == '"' || r == '\'' || r == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
 // securityHeaders 为所有响应添加安全响应头。
-func securityHeaders(next http.Handler) http.Handler {
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("Content-Security-Policy", s.contentSecurityPolicy(r.Host))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
@@ -777,7 +870,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		log.Printf("用户 %s 请求 %s %s %d %s", username, r.Method, r.URL.Path, status, time.Since(start).Round(time.Millisecond))
+		log.Printf("用户 %s 请求 %s %s %d %s", username, r.Method, sanitizeLogField(r.URL.Path), status, time.Since(start).Round(time.Millisecond))
 	})
 }
 

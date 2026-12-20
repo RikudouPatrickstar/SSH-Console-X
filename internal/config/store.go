@@ -654,7 +654,8 @@ func (s *Store) Authenticate(username, password string) (*User, error) {
 	users := s.usersSnapshot()
 	var matched *User
 	for _, user := range users {
-		if user.Username == username {
+		// 用户名不区分大小写匹配，与新增用户时的唯一性校验保持一致。
+		if strings.EqualFold(user.Username, username) {
 			matched = user
 			break
 		}
@@ -685,12 +686,12 @@ func (s *Store) UserByID(id string) *User {
 	return nil
 }
 
-// UserByUsername 按用户名查找用户。
+// UserByUsername 按用户名查找用户（不区分大小写，与登录匹配规则一致）。
 func (s *Store) UserByUsername(username string) *User {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, user := range s.cfg.Users {
-		if user.Username == username {
+		if strings.EqualFold(user.Username, username) {
 			copied := *user
 			copied.PasswordHash = ""
 			return &copied
@@ -711,7 +712,7 @@ func (s *Store) ListUsers() []*User {
 	return users
 }
 
-// AddUser 新增用户。用户名在系统内全局唯一。
+// AddUser 新增用户。用户名在系统内全局唯一（不区分大小写，避免 Admin 与 admin 并存）。
 func (s *Store) AddUser(username, password string, role Role) (*User, error) {
 	username = strings.TrimSpace(username)
 	if err := validateUsername(username); err != nil {
@@ -731,7 +732,7 @@ func (s *Store) AddUser(username, password string, role Role) (*User, error) {
 	var created *User
 	err = s.update(func(c *Config) error {
 		for _, user := range c.Users {
-			if user.Username == username {
+			if strings.EqualFold(user.Username, username) {
 				return ErrUsernameExists
 			}
 		}
@@ -978,6 +979,31 @@ func (s *Store) SetHostKeyFingerprint(projectID, serverID, fingerprint string) e
 	})
 }
 
+// RecordHostKeyFingerprint 原子地记录首次信任的主机密钥指纹。
+// 仅当服务器尚未保存指纹时写入；若已存在指纹则保持不变，并返回当前已保存的指纹值。
+// recorded 表示本次调用是否实际写入了指纹。用于避免并发首次连接时指纹相互覆盖。
+func (s *Store) RecordHostKeyFingerprint(projectID, serverID, fingerprint string) (current string, recorded bool, err error) {
+	err = s.update(func(c *Config) error {
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
+		}
+		for _, server := range project.Servers {
+			if server.ID != serverID {
+				continue
+			}
+			if server.HostKeyFingerprint == "" {
+				server.HostKeyFingerprint = fingerprint
+				recorded = true
+			}
+			current = server.HostKeyFingerprint
+			return nil
+		}
+		return ErrServerNotFound
+	})
+	return current, recorded, err
+}
+
 // ClearHostKeyFingerprint 清除已信任的主机密钥指纹，下次连接时重新信任。
 func (s *Store) ClearHostKeyFingerprint(projectID, serverID string) error {
 	return s.SetHostKeyFingerprint(projectID, serverID, "")
@@ -1157,6 +1183,19 @@ func (s *Store) decryptSecrets(c *Config) error {
 	return nil
 }
 
+// maxPrivateKeyBytes 限制服务器私钥内容的最大字节数，避免超大私钥反复加密写入数据文件。
+const maxPrivateKeyBytes = 256 * 1024
+
+// containsControlRune 判断字符串是否包含控制字符。
+func containsControlRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // normalizeServerInput 校验并整理服务器配置输入。
 func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	input.Name = strings.TrimSpace(input.Name)
@@ -1171,14 +1210,23 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	if len([]rune(input.Name)) > 64 {
 		return input, errors.New("服务器名称不能超过 64 个字符")
 	}
+	if containsControlRune(input.Name) {
+		return input, errors.New("服务器名称不能包含控制字符")
+	}
 	if len([]rune(input.Group)) > 64 {
 		return input, errors.New("分组名称不能超过 64 个字符")
+	}
+	if containsControlRune(input.Group) {
+		return input, errors.New("分组名称不能包含控制字符")
 	}
 	if input.Host == "" {
 		return input, errors.New("主机地址不能为空")
 	}
 	if len([]rune(input.Host)) > 255 {
 		return input, errors.New("主机地址不能超过 255 个字符")
+	}
+	if containsControlRune(input.Host) {
+		return input, errors.New("主机地址不能包含控制字符")
 	}
 	if strings.ContainsAny(input.Host, " \t\r\n") {
 		return input, errors.New("主机地址不能包含空白字符")
@@ -1192,17 +1240,35 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	if input.Username == "" {
 		return input, errors.New("SSH 登录用户名不能为空")
 	}
+	if len([]rune(input.Username)) > 128 {
+		return input, errors.New("SSH 登录用户名不能超过 128 个字符")
+	}
+	if containsControlRune(input.Username) {
+		return input, errors.New("SSH 登录用户名不能包含控制字符")
+	}
 	if !input.AuthType.Valid() {
 		return input, errors.New("认证方式不合法")
 	}
 	if input.AuthType == AuthPassword && input.Password == "" {
 		return input, errors.New("使用密码认证时必须填写密码")
 	}
+	if len([]rune(input.Password)) > 256 {
+		return input, errors.New("SSH 登录密码不能超过 256 个字符")
+	}
 	if input.AuthType == AuthPrivateKey && strings.TrimSpace(input.PrivateKey) == "" {
 		return input, errors.New("使用私钥认证时必须填写私钥内容")
 	}
+	if len(input.PrivateKey) > maxPrivateKeyBytes {
+		return input, errors.New("私钥内容过大，不能超过 256 KiB")
+	}
+	if len([]rune(input.Passphrase)) > 256 {
+		return input, errors.New("私钥口令不能超过 256 个字符")
+	}
 	if len([]rune(input.Description)) > 500 {
 		return input, errors.New("备注不能超过 500 个字符")
+	}
+	if containsControlRune(input.Description) {
+		return input, errors.New("备注不能包含控制字符")
 	}
 	return input, nil
 }
@@ -1280,6 +1346,9 @@ func validateProjectName(name string) error {
 	if len([]rune(name)) > 64 {
 		return errors.New("项目名称不能超过 64 个字符")
 	}
+	if containsControlRune(name) {
+		return errors.New("项目名称不能包含控制字符")
+	}
 	return nil
 }
 
@@ -1287,6 +1356,9 @@ func validateProjectName(name string) error {
 func validateProjectDescription(description string) error {
 	if len([]rune(description)) > 500 {
 		return errors.New("项目描述不能超过 500 个字符")
+	}
+	if containsControlRune(description) {
+		return errors.New("项目描述不能包含控制字符")
 	}
 	return nil
 }

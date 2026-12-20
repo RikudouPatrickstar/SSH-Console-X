@@ -1444,3 +1444,79 @@ func TestMissingConfigFileRestoredWhenDataExists(t *testing.T) {
 		t.Fatalf("补回配置文件后业务数据不应丢失：%+v，错误：%v", found, err)
 	}
 }
+
+func TestUsernameCaseInsensitiveUniquenessAndLogin(t *testing.T) {
+	store, _, _ := initializedStore(t)
+	if _, err := store.AddUser("Member", "member1234", RoleMember); err != nil {
+		t.Fatalf("添加成员失败：%v", err)
+	}
+	// 大小写不同的同名用户应被视为重复。
+	if _, err := store.AddUser("member", "other1234", RoleMember); err != ErrUsernameExists {
+		t.Fatalf("大小写不同的重复用户名应返回 ErrUsernameExists，实际：%v", err)
+	}
+	// 登录应不区分大小写。
+	user, err := store.Authenticate("MEMBER", "member1234")
+	if err != nil || user == nil || user.Username != "Member" {
+		t.Fatalf("大小写不同的用户名应能登录，实际 user=%+v err=%v", user, err)
+	}
+}
+
+func TestServerFieldValidationExtends(t *testing.T) {
+	store, _, project := initializedStore(t)
+	base := ServerInput{
+		Name: "节点", Host: "192.0.2.1", Port: 22, Username: "root",
+		AuthType: AuthPassword, Password: "password",
+	}
+	cases := []struct {
+		name   string
+		modify func(*ServerInput)
+	}{
+		{"用户名过长", func(in *ServerInput) { in.Username = strings.Repeat("u", 129) }},
+		{"密码过长", func(in *ServerInput) { in.Password = strings.Repeat("p", 257) }},
+		{"私钥过大", func(in *ServerInput) {
+			in.AuthType = AuthPrivateKey
+			in.Password = ""
+			in.PrivateKey = strings.Repeat("k", maxPrivateKeyBytes+1)
+		}},
+		{"口令过长", func(in *ServerInput) {
+			in.AuthType = AuthPrivateKey
+			in.Password = ""
+			in.PrivateKey = "key"
+			in.Passphrase = strings.Repeat("x", 257)
+		}},
+		{"名称含控制字符", func(in *ServerInput) { in.Name = "节点\n伪造" }},
+		{"主机含控制字符", func(in *ServerInput) { in.Host = "192.0.2.1\x1b" }},
+		{"备注含控制字符", func(in *ServerInput) { in.Description = "备注\r伪造" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := base
+			tc.modify(&input)
+			if _, err := store.CreateServer(project.ID, input); err == nil {
+				t.Fatal("期望校验失败，但创建成功")
+			}
+		})
+	}
+	if _, err := store.AddProject("项目\n注入", ""); err == nil {
+		t.Fatal("项目名称包含控制字符应被拒绝")
+	}
+}
+
+func TestRecordHostKeyFingerprintOnlyWritesWhenEmpty(t *testing.T) {
+	store, _, project := initializedStore(t)
+	server, err := store.CreateServer(project.ID, ServerInput{
+		Name: "节点", Host: "192.0.2.1", Port: 22, Username: "root",
+		AuthType: AuthPassword, Password: "password",
+	})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	current, recorded, err := store.RecordHostKeyFingerprint(project.ID, server.ID, "SHA256:first")
+	if err != nil || !recorded || current != "SHA256:first" {
+		t.Fatalf("首次记录指纹应成功：current=%q recorded=%v err=%v", current, recorded, err)
+	}
+	current, recorded, err = store.RecordHostKeyFingerprint(project.ID, server.ID, "SHA256:second")
+	if err != nil || recorded || current != "SHA256:first" {
+		t.Fatalf("已有指纹时不应覆盖：current=%q recorded=%v err=%v", current, recorded, err)
+	}
+}
