@@ -42,10 +42,18 @@
     document.documentElement.style.setProperty('--terminal-viewport-height', Math.round(height) + 'px');
   };
   updateTerminalViewportHeight();
+  var resizeResponsiveTimer = null;
   window.addEventListener('resize', function () {
     updateTerminalViewportHeight();
     scheduleFit();
     pinTerminalViewport();
+    if (resizeResponsiveTimer !== null) {
+      window.clearTimeout(resizeResponsiveTimer);
+    }
+    resizeResponsiveTimer = window.setTimeout(function () {
+      resizeResponsiveTimer = null;
+      applyTerminalResponsiveOptions();
+    }, 80);
   });
   window.addEventListener('orientationchange', function () {
     window.setTimeout(function () {
@@ -1329,6 +1337,45 @@
     return mobileHeaderQuery ? mobileHeaderQuery.matches : window.innerWidth <= 900;
   }
 
+  // 根据当前视口/设备模拟状态同步已有终端的字体、回滚缓冲与光标闪烁设置。
+  function applyTerminalResponsiveOptions() {
+    var mobile = isMobileTerminalLayout();
+    var targetFontSize = mobile ? MOBILE_FONT_SIZE : DESKTOP_FONT_SIZE;
+    var targetScrollback = mobile ? MOBILE_SCROLLBACK : DESKTOP_SCROLLBACK;
+    var targetCursorBlink = !mobile;
+    var changed = false;
+    app.tabs.forEach(function (tab) {
+      if (!tab || tab.closed || !tab.terminal) {
+        return;
+      }
+      try {
+        if (tab.terminal.options.fontSize !== targetFontSize) {
+          tab.terminal.options.fontSize = targetFontSize;
+          changed = true;
+        }
+        if (tab.terminal.options.scrollback !== targetScrollback) {
+          tab.terminal.options.scrollback = targetScrollback;
+        }
+        if (tab.terminal.options.cursorBlink !== targetCursorBlink) {
+          tab.terminal.options.cursorBlink = targetCursorBlink;
+          changed = true;
+        }
+      } catch (error) {
+        // 终端已销毁时忽略设置更新。
+      }
+    });
+    if (changed) {
+      window.setTimeout(scheduleFit, 50);
+      if (app.activeTab && app.activeTab.terminal) {
+        try {
+          app.activeTab.terminal.refresh(0, app.activeTab.terminal.rows - 1);
+        } catch (error) {
+          // 忽略刷新异常。
+        }
+      }
+    }
+  }
+
   function setTerminalHeaderHidden(hidden) {
     var shouldHide = Boolean(hidden) && isMobileTerminalLayout();
     if (headerHidden === shouldHide) {
@@ -1574,6 +1621,7 @@
 
   if (mobileHeaderQuery) {
     var handleMobileHeaderChange = function () {
+      applyTerminalResponsiveOptions();
       if (!isMobileTerminalLayout()) {
         lastHeaderToggleAt = 0;
         setTerminalHeaderHidden(false);
