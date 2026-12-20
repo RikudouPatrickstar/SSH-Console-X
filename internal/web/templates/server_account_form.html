@@ -16,10 +16,14 @@
 
   <section class="form-section">
     <h2>账号信息</h2>
-    <div class="form-grid">
+    <div class="form-grid account-info-grid">
       <div class="field">
         <label for="account-username">SSH 用户名 <em>*</em></label>
         <input id="account-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" autofocus placeholder="例如：deploy">
+      </div>
+      <div class="field">
+        <label for="account-description">账号备注</label>
+        <input id="account-description" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
       </div>
       <div class="field">
         <span class="field-label">认证方式 <em>*</em></span>
@@ -33,10 +37,6 @@
             <span>私钥认证</span>
           </label>
         </div>
-      </div>
-      <div class="field">
-        <label for="account-description">账号备注</label>
-        <input id="account-description" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
       </div>
 
       <div class="field field-full auth-panel" data-auth-panel="password" {{if ne (.FormValue "auth_type") "password"}}hidden{{end}}>

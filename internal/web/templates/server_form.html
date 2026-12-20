@@ -58,8 +58,8 @@
           <tr>
             <th class="th-default">默认</th>
             <th>SSH 用户名</th>
-            <th>认证方式</th>
             <th>备注</th>
+            <th>认证方式</th>
             <th class="th-actions">操作</th>
           </tr>
         </thead>
@@ -70,8 +70,8 @@
               <input type="radio" name="default_account_id" value="{{.ID}}" aria-label="将 {{.Username}} 设为默认账号" {{if eq ($.FormValue "default_account_id") .ID}}checked{{end}}>
             </td>
             <td><div class="cell-title mono">{{.Username}}</div></td>
-            <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
             <td>{{if .Description}}<span class="cell-desc">{{.Description}}</span>{{else}}<span class="cell-desc">—</span>{{end}}</td>
+            <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
             <td>
               <div class="row-actions">
                 <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/edit">编辑</a>
@@ -88,10 +88,14 @@
   <section class="form-section">
     <h2>首个登录账号</h2>
     <p class="hint form-hint">新服务器需要配置至少一个登录账号，保存后该账号自动成为默认账号，后续可在服务器编辑页继续添加其他账号。</p>
-    <div class="form-grid">
+    <div class="form-grid account-info-grid">
       <div class="field">
         <label for="server-username">SSH 用户名 <em>*</em></label>
         <input id="server-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" placeholder="例如：root">
+      </div>
+      <div class="field">
+        <label for="server-account-description">账号备注</label>
+        <input id="server-account-description" name="account_description" value="{{.FormValue "account_description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
       </div>
       <div class="field">
         <span class="field-label">认证方式 <em>*</em></span>
@@ -105,10 +109,6 @@
             <span>私钥认证</span>
           </label>
         </div>
-      </div>
-      <div class="field">
-        <label for="server-account-description">账号备注</label>
-        <input id="server-account-description" name="account_description" value="{{.FormValue "account_description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
       </div>
 
       <div class="field field-full auth-panel" data-auth-panel="password" {{if ne (.FormValue "auth_type") "password"}}hidden{{end}}>

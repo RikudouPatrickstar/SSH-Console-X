@@ -1128,6 +1128,11 @@ h3 {
   grid-column: 1 / -1;
 }
 
+/* 账号信息表单：用户名输入框较短，备注输入框占据剩余宽度 */
+.account-info-grid {
+  grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
+}
+
 .field label,
 .field .field-label {
   font-size: 13.5px;
@@ -2693,6 +2698,7 @@ body.terminal-body {
   }
 
   .form-grid,
+  .account-info-grid,
   .settings-grid,
   .add-user-grid {
     grid-template-columns: 1fr;
