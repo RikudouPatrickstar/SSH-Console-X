@@ -1485,6 +1485,7 @@ func TestServerFieldValidationExtends(t *testing.T) {
 			in.Passphrase = strings.Repeat("x", 257)
 		}},
 		{"名称含控制字符", func(in *ServerInput) { in.Name = "节点\n伪造" }},
+		{"名称含行分隔符", func(in *ServerInput) { in.Name = "节点\u2028伪造" }},
 		{"主机含控制字符", func(in *ServerInput) { in.Host = "192.0.2.1\x1b" }},
 		{"备注含控制字符", func(in *ServerInput) { in.Description = "备注\r伪造" }},
 	}
@@ -1548,5 +1549,50 @@ func TestValidatePasswordByteLimit(t *testing.T) {
 	}
 	if err := validatePassword("12345"); err == nil {
 		t.Fatal("少于 6 个字符的密码应被拒绝")
+	}
+}
+
+func TestDataFileStrictParsingAndNullEntries(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "data.yaml"), []byte("users: []\nprojects: []\nunknown: 1\n"), 0o600); err != nil {
+		t.Fatalf("写入数据文件失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "解析数据文件失败") {
+		t.Fatalf("data.yaml 未知字段应被拒绝，实际：%v", err)
+	}
+
+	dir2 := t.TempDir()
+	content := "users:\n  - \nprojects:\n  - \n  - name: 保留项目\n    servers:\n      - \n"
+	if err := os.WriteFile(filepath.Join(dir2, "data.yaml"), []byte(content), 0o600); err != nil {
+		t.Fatalf("写入含空项数据文件失败：%v", err)
+	}
+	store, err := Open(dir2)
+	if err != nil {
+		t.Fatalf("含空项的数据文件不应导致崩溃：%v", err)
+	}
+	projects := store.ListProjects()
+	if len(projects) != 1 || projects[0].Name != "保留项目" || len(projects[0].Servers) != 0 {
+		t.Fatalf("空项过滤结果不正确：%+v", projects)
+	}
+}
+
+func TestSecretKeyPermissionsTightenedOnLoad(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "secret.key")
+	if err := os.WriteFile(keyPath, []byte(strings.Repeat("k", 32)), 0o644); err != nil {
+		t.Fatalf("写入测试密钥失败：%v", err)
+	}
+	if err := os.Chmod(keyPath, 0o644); err != nil {
+		t.Fatalf("放宽测试密钥权限失败：%v", err)
+	}
+	if _, err := Open(dir); err != nil {
+		t.Fatalf("打开数据目录失败：%v", err)
+	}
+	info, err := os.Stat(keyPath)
+	if err != nil {
+		t.Fatalf("读取密钥文件状态失败：%v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("secret.key 权限应被收紧为 0600，实际：%o", info.Mode().Perm())
 	}
 }

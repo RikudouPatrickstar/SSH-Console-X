@@ -23,6 +23,10 @@ func loadOrCreateKey(path string) ([]byte, error) {
 		if len(data) != 32 {
 			return nil, fmt.Errorf("加密密钥长度不正确：期望 32 字节，实际 %d 字节", len(data))
 		}
+		// 确保已存在密钥文件权限收紧为 0600，避免权限被意外放宽后长期暴露。
+		if chmodErr := os.Chmod(path, 0o600); chmodErr != nil {
+			return nil, fmt.Errorf("设置加密密钥文件权限失败：%w", chmodErr)
+		}
 		return data, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {

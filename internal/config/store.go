@@ -143,7 +143,9 @@ func Open(dir string) (*Store, error) {
 			return nil, errors.New("数据文件为空，请从备份恢复，或确认无需保留数据后删除 data.yaml 再重新初始化")
 		}
 		var loaded dataFile
-		if err := yaml.Unmarshal(dataRaw, &loaded); err != nil {
+		decoder := yaml.NewDecoder(bytes.NewReader(dataRaw))
+		decoder.KnownFields(true)
+		if err := decoder.Decode(&loaded); err != nil && !errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("解析数据文件失败：%w", err)
 		}
 		cfg.Users = loaded.Users
@@ -211,19 +213,40 @@ func readOptionalFile(path, label string) ([]byte, bool, error) {
 	return nil, false, fmt.Errorf("读取%s失败：%w", label, err)
 }
 
-// normalizeDataSlices 确保业务数据列表与服务器列表不为 nil，便于统一序列化。
+// normalizeDataSlices 确保业务数据列表与服务器列表不为 nil，并过滤手工编辑可能产生的空项。
 func normalizeDataSlices(c *Config) {
 	if c.Users == nil {
 		c.Users = []*User{}
 	}
+	users := make([]*User, 0, len(c.Users))
+	for _, user := range c.Users {
+		if user != nil {
+			users = append(users, user)
+		}
+	}
+	c.Users = users
+
 	if c.Projects == nil {
 		c.Projects = []*Project{}
 	}
+	projects := make([]*Project, 0, len(c.Projects))
 	for _, project := range c.Projects {
-		if project != nil && project.Servers == nil {
+		if project == nil {
+			continue
+		}
+		if project.Servers == nil {
 			project.Servers = []*Server{}
 		}
+		servers := make([]*Server, 0, len(project.Servers))
+		for _, server := range project.Servers {
+			if server != nil {
+				servers = append(servers, server)
+			}
+		}
+		project.Servers = servers
+		projects = append(projects, project)
 	}
+	c.Projects = projects
 }
 
 // normalizeServerConfig 校验服务配置并补齐默认值；返回是否做了修改。
@@ -1189,10 +1212,10 @@ func (s *Store) decryptSecrets(c *Config) error {
 // maxPrivateKeyBytes 限制服务器私钥内容的最大字节数，避免超大私钥反复加密写入数据文件。
 const maxPrivateKeyBytes = 256 * 1024
 
-// containsControlRune 判断字符串是否包含控制字符。
+// containsControlRune 判断字符串是否包含控制字符或 Unicode 行/段分隔符。
 func containsControlRune(s string) bool {
 	for _, r := range s {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
 			return true
 		}
 	}
