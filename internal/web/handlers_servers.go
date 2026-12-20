@@ -2,12 +2,14 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"ssh-console-x/internal/auth"
 	"ssh-console-x/internal/config"
@@ -93,6 +95,17 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *a
 	data.MaxTerminalTabs = s.store.TerminalConfig().MaxTabs
 	if data.MaxTerminalTabs <= 0 {
 		data.MaxTerminalTabs = config.DefaultTerminalMaxTabs
+	}
+	if user.IsAdmin() {
+		// 批量导出目标项目下拉框只列出当前项目之外的其他项目。
+		projects := s.store.ListProjects()
+		otherProjects := make([]*config.Project, 0, len(projects))
+		for _, item := range projects {
+			if item.ID != project.ID {
+				otherProjects = append(otherProjects, item)
+			}
+		}
+		data.Projects = otherProjects
 	}
 	s.renderPage(w, "index", "layout", data, http.StatusOK)
 }
@@ -224,6 +237,47 @@ func (s *Server) handleServerClone(w http.ResponseWriter, r *http.Request, sess 
 	}
 	log.Printf("用户 %s 在项目“%s”中克隆了服务器配置：%s -> %s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(serverID), sanitizeLogField(cloned.ID))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("已克隆服务器配置："+cloned.Name), http.StatusSeeOther)
+}
+
+// handleServerExport 将项目内勾选的一批服务器批量导出到另一个项目，仅管理员可用。
+func (s *Server) handleServerExport(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	targetID := strings.TrimSpace(r.PostFormValue("target_project_id"))
+	if targetID == "" {
+		s.renderServerExportError(w, r, "请选择要导出到的目标项目")
+		return
+	}
+	target, err := s.store.GetProject(targetID)
+	if err != nil {
+		s.renderServerExportError(w, r, "目标项目不存在或已被删除")
+		return
+	}
+	serverIDs := r.PostForm["server_ids"]
+	exported, err := s.store.ExportServersToProject(project.ID, serverIDs, target.ID, time.Now())
+	if err != nil {
+		switch {
+		case errors.Is(err, config.ErrProjectNotFound):
+			s.renderServerExportError(w, r, "项目不存在或已被删除")
+		case errors.Is(err, config.ErrServerNotFound):
+			s.renderServerExportError(w, r, "所选服务器配置不存在或已被删除，请返回项目列表刷新后重试")
+		case errors.Is(err, config.ErrAccountNotFound):
+			s.renderServerExportError(w, r, "所选服务器缺少登录账号，无法导出")
+		default:
+			s.renderServerExportError(w, r, err.Error())
+		}
+		return
+	}
+	log.Printf("管理员 %s 从项目“%s”向项目“%s”导出了 %d 台服务器", user.Username, sanitizeLogField(project.Name), sanitizeLogField(target.Name), len(exported))
+	message := fmt.Sprintf("已将 %d 台服务器导出到项目“%s”", len(exported), target.Name)
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)
+}
+
+// renderServerExportError 返回服务器批量导出校验失败的中文错误页面。
+func (s *Server) renderServerExportError(w http.ResponseWriter, r *http.Request, message string) {
+	s.renderError(w, r, http.StatusUnprocessableEntity, "批量导出失败", message)
 }
 
 // handleServerResetHostKey 清除已信任的主机密钥指纹，所有登录账号共享该指纹。

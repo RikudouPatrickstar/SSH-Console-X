@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -1869,5 +1870,102 @@ func TestCloneProjectCopiesServersAccountsAndAccess(t *testing.T) {
 	if err != nil || len(reloaded.Servers) != 1 || len(reloaded.Servers[0].Accounts) != 2 ||
 		reloaded.Servers[0].DefaultAccount() == nil || reloaded.Servers[0].DefaultAccount().Password != "root-password" {
 		t.Fatalf("克隆项目持久化还原失败：%+v，错误：%v", reloaded, err)
+	}
+}
+
+func TestExportServersToProjectGroupsAndCopies(t *testing.T) {
+	store, dir, source := initializedStore(t)
+	target, err := store.AddProject("目标项目", "接收导出的服务器")
+	if err != nil {
+		t.Fatalf("新增目标项目失败：%v", err)
+	}
+	grouped, err := store.CreateServer(source.ID, ServerInput{
+		Name: "生产节点", Group: "生产环境", Host: "192.0.2.70", Port: 22, Description: "源服务器",
+	}, ServerAccountInput{
+		Username: "root", AuthType: AuthPassword, Password: "root-password",
+	})
+	if err != nil {
+		t.Fatalf("创建分组服务器失败：%v", err)
+	}
+	if _, err := store.CreateServerAccount(source.ID, grouped.ID, ServerAccountInput{
+		Username: "deploy", AuthType: AuthPassword, Password: "deploy-password", Description: "部署",
+	}); err != nil {
+		t.Fatalf("新增账号失败：%v", err)
+	}
+	if err := store.SetHostKeyFingerprint(source.ID, grouped.ID, "SHA256:export-fp"); err != nil {
+		t.Fatalf("设置指纹失败：%v", err)
+	}
+	ungrouped, err := store.CreateServer(source.ID, ServerInput{
+		Name: "无分组节点", Host: "192.0.2.71", Port: 22,
+	}, ServerAccountInput{
+		Username: "ops", AuthType: AuthPassword, Password: "ops-password",
+	})
+	if err != nil {
+		t.Fatalf("创建未分组服务器失败：%v", err)
+	}
+	exportedAt := time.Date(2026, 12, 20, 19, 30, 45, 0, time.Local)
+	exported, err := store.ExportServersToProject(source.ID, []string{grouped.ID, ungrouped.ID, grouped.ID}, target.ID, exportedAt)
+	if err != nil {
+		t.Fatalf("批量导出服务器失败：%v", err)
+	}
+	if len(exported) != 2 {
+		t.Fatalf("重复服务器 ID 应去重，期望导出 2 台，实际 %d 台", len(exported))
+	}
+	wantGroupedGroup := "生产环境-测试项目-2026-12-20 19:30:45"
+	wantUngroupedGroup := "未分组-测试项目-2026-12-20 19:30:45"
+	if exported[0].Group != wantGroupedGroup || exported[1].Group != wantUngroupedGroup {
+		t.Fatalf("导出后的分组名不正确：%q / %q", exported[0].Group, exported[1].Group)
+	}
+	if exported[0].ID == grouped.ID || exported[1].ID == ungrouped.ID || exported[0].Name != "生产节点" ||
+		exported[0].HostKeyFingerprint != "SHA256:export-fp" || len(exported[0].Accounts) != 2 ||
+		exported[0].DefaultAccount() == nil || exported[0].DefaultAccount().Password != "root-password" {
+		t.Fatalf("导出服务器配置不正确：%+v", exported[0])
+	}
+	for _, account := range exported[0].Accounts {
+		for _, sourceAccount := range grouped.Accounts {
+			if account.ID == sourceAccount.ID {
+				t.Fatalf("导出服务器应生成新的账号 ID：%+v", account)
+			}
+		}
+	}
+	storedTarget, err := store.GetProject(target.ID)
+	if err != nil || len(storedTarget.Servers) != 2 {
+		t.Fatalf("目标项目应包含导出的 2 台服务器：%+v，错误：%v", storedTarget, err)
+	}
+	originalSource, _ := store.GetProject(source.ID)
+	if len(originalSource.Servers) != 2 || originalSource.Servers[0].Group != "生产环境" {
+		t.Fatalf("源项目不应被导出操作修改：%+v", originalSource)
+	}
+
+	// 各种非法目标与空选择应被拒绝且不产生部分写入。
+	if _, err := store.ExportServersToProject(source.ID, []string{grouped.ID}, source.ID, exportedAt); err == nil {
+		t.Fatal("不应允许导出到当前项目")
+	}
+	if _, err := store.ExportServersToProject(source.ID, nil, target.ID, exportedAt); err == nil {
+		t.Fatal("未选择服务器时不应允许导出")
+	}
+	if _, err := store.ExportServersToProject(source.ID, []string{"not-exists"}, target.ID, exportedAt); err != ErrServerNotFound {
+		t.Fatalf("导出不存在的服务器应返回 ErrServerNotFound，实际：%v", err)
+	}
+	if _, err := store.ExportServersToProject(source.ID, []string{grouped.ID}, "", exportedAt); err == nil {
+		t.Fatal("未选择目标项目时不应允许导出")
+	}
+	if _, err := store.ExportServersToProject(source.ID, []string{grouped.ID}, "not-exists", exportedAt); err != ErrProjectNotFound {
+		t.Fatalf("导出到不存在的项目应返回 ErrProjectNotFound，实际：%v", err)
+	}
+
+	// 超长分组与项目名生成的分组名仍需限制在 64 字符以内并保留时间后缀。
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开存储失败：%v", err)
+	}
+	reloaded, err := reopened.GetProject(target.ID)
+	if err != nil || len(reloaded.Servers) != 2 || reloaded.Servers[0].DefaultAccount() == nil ||
+		reloaded.Servers[0].DefaultAccount().Password != "root-password" {
+		t.Fatalf("导出结果持久化还原失败：%+v，错误：%v", reloaded, err)
+	}
+	longGroup := exportedServerGroupName(strings.Repeat("组", 64), strings.Repeat("项", 64), exportedAt)
+	if len([]rune(longGroup)) > 64 || !strings.HasSuffix(longGroup, "-2026-12-20 19:30:45") {
+		t.Fatalf("超长导出分组名应截断并保留时间后缀：%q（%d 字符）", longGroup, len([]rune(longGroup)))
 	}
 }

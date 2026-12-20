@@ -8,6 +8,7 @@
     </p>
   </div>
   <div class="page-actions">
+    {{if and .User.IsAdmin .Projects}}<button type="button" id="batch-export-button" class="btn btn-secondary" disabled>批量导出</button>{{end}}
     <button type="button" id="batch-open-button" class="btn btn-secondary" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量打开</button>
     {{if .User.IsAdmin}}<a class="btn btn-secondary" href="/projects/{{.Project.ID}}/edit">项目设置</a>{{end}}
     <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
@@ -137,4 +138,26 @@
     </div>
   </form>
 </dialog>
+{{if and .User.IsAdmin .Projects}}
+<dialog id="batch-export-dialog" class="modal batch-account-dialog" aria-labelledby="batch-export-title">
+  <form method="post" action="/projects/{{.Project.ID}}/servers/export" id="batch-export-form" class="modal-body form-stack">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head">
+      <h2 id="batch-export-title">批量导出服务器</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <p class="hint">将已勾选的 <strong id="batch-export-count">0</strong> 台服务器配置（含登录账号）复制到目标项目。目标项目中的分组名将自动设为“原分组名-原项目名-导出时间”，原分组为空时使用“未分组”。</p>
+    <div class="field">
+      <label for="batch-export-target">目标项目 <em>*</em></label>
+      <select id="batch-export-target" name="target_project_id" required>
+        {{range .Projects}}<option value="{{.ID}}">{{.Name}}（{{len .Servers}} 台服务器）</option>{{end}}
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">导出服务器</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
 {{end}}

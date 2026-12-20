@@ -2580,3 +2580,114 @@ func TestProjectCloneWeb(t *testing.T) {
 		t.Fatalf("克隆项目应显示在项目管理页：%d %s", resp.StatusCode, body)
 	}
 }
+
+func TestServerBatchExportWeb(t *testing.T) {
+	store, _, source, _ := newTestStore(t, false)
+	// newTestStore(false) 不会创建服务器，这里手动创建两台服务器用于批量导出。
+	grouped, err := store.CreateServer(source.ID, config.ServerInput{
+		Name: "导出节点一", Group: "生产环境", Host: "192.0.2.80", Port: 22,
+	}, config.ServerAccountInput{Username: "root", AuthType: config.AuthPassword, Password: "password-one"})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	ungrouped, err := store.CreateServer(source.ID, config.ServerInput{
+		Name: "导出节点二", Host: "192.0.2.81", Port: 22,
+	}, config.ServerAccountInput{Username: "ops", AuthType: config.AuthPassword, Password: "password-two"})
+	if err != nil {
+		t.Fatalf("创建未分组服务器失败：%v", err)
+	}
+	target, err := store.AddProject("接收项目", "")
+	if err != nil {
+		t.Fatalf("创建目标项目失败：%v", err)
+	}
+	member, err := store.AddUser("member", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("新增成员失败：%v", err)
+	}
+	if err := store.UpdateProjectWithAccess(source.ID, source.Name, source.Description, []string{member.ID}); err != nil {
+		t.Fatalf("设置项目授权失败：%v", err)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+	admin := store.UserByUsername("admin")
+	adminSession, _ := webServer.sessions.Create(admin.ID)
+	memberSession, _ := webServer.sessions.Create(member.ID)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	do := func(sessionID, method, requestPath string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, _ := http.NewRequest(method, httpServer.URL+requestPath, body)
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionID})
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			t.Fatalf("请求失败：%v", reqErr)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp, string(data)
+	}
+
+	// 管理员服务器列表应展示批量导出按钮与目标项目选择弹窗。
+	resp, body := do(adminSession.ID, http.MethodGet, "/projects/"+source.ID, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="batch-export-button"`) ||
+		!strings.Contains(body, `id="batch-export-dialog"`) || !strings.Contains(body, target.Name) {
+		t.Fatalf("管理员项目页应提供批量导出入口：%d %s", resp.StatusCode, body)
+	}
+	form := url.Values{
+		"_csrf":             {adminSession.CSRF},
+		"target_project_id": {target.ID},
+		"server_ids":        {grouped.ID, ungrouped.ID},
+	}
+	// 普通成员不能批量导出服务器。
+	resp, body = do(memberSession.ID, http.MethodPost, "/projects/"+source.ID+"/servers/export", url.Values{
+		"_csrf": {memberSession.CSRF}, "target_project_id": {target.ID}, "server_ids": {grouped.ID},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("普通成员不应能批量导出服务器：%d %s", resp.StatusCode, body)
+	}
+	resp, body = do(adminSession.ID, http.MethodPost, "/projects/"+source.ID+"/servers/export", form)
+	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/projects/"+source.ID) {
+		t.Fatalf("管理员批量导出应成功：%d %s", resp.StatusCode, body)
+	}
+	updatedTarget, err := store.GetProject(target.ID)
+	if err != nil || len(updatedTarget.Servers) != 2 {
+		t.Fatalf("目标项目应收到 2 台服务器：%+v，错误：%v", updatedTarget, err)
+	}
+	groupNames := map[string]bool{}
+	for _, server := range updatedTarget.Servers {
+		groupNames[server.Group] = true
+	}
+	for _, wantPrefix := range []string{"生产环境-测试项目-", "未分组-测试项目-"} {
+		matched := false
+		for group := range groupNames {
+			if strings.HasPrefix(group, wantPrefix) {
+				matched = true
+			}
+		}
+		if !matched {
+			t.Fatalf("目标项目缺少预期前缀的分组 %q，实际分组：%+v", wantPrefix, groupNames)
+		}
+	}
+	if len(updatedTarget.Servers[0].Accounts) != 1 || updatedTarget.Servers[0].DefaultAccount() == nil {
+		t.Fatalf("导出的服务器应保留登录账号：%+v", updatedTarget.Servers[0])
+	}
+
+	resp, body = do(adminSession.ID, http.MethodPost, "/projects/"+source.ID+"/servers/export", url.Values{
+		"_csrf": {adminSession.CSRF}, "target_project_id": {source.ID}, "server_ids": {grouped.ID},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "不能将服务器导出到当前项目") {
+		t.Fatalf("导出到当前项目应返回中文校验错误：%d %s", resp.StatusCode, body)
+	}
+}

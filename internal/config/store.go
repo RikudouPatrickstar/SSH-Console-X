@@ -1314,6 +1314,142 @@ func uniqueClonedServerName(servers []*Server, base string) string {
 	}
 }
 
+// ExportServersToProject 将源项目中的一批服务器配置复制到另一个项目。
+// 复制会为目标服务器生成新的服务器与账号 ID，并按“原分组名-原项目名-导出时间”重命名分组；
+// 原分组为空时使用“未分组”，未选择目标账号变更时保留原默认账号。
+func (s *Store) ExportServersToProject(sourceProjectID string, serverIDs []string, targetProjectID string, exportedAt time.Time) ([]*Server, error) {
+	sourceProjectID = strings.TrimSpace(sourceProjectID)
+	targetProjectID = strings.TrimSpace(targetProjectID)
+	if targetProjectID == "" {
+		return nil, errors.New("请选择要导出到的目标项目")
+	}
+	if sourceProjectID == targetProjectID {
+		return nil, errors.New("不能将服务器导出到当前项目")
+	}
+	uniqueIDs := make([]string, 0, len(serverIDs))
+	seen := make(map[string]bool, len(serverIDs))
+	for _, rawID := range serverIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		uniqueIDs = append(uniqueIDs, id)
+	}
+	if len(uniqueIDs) == 0 {
+		return nil, errors.New("请先选择要导出的服务器")
+	}
+
+	var exported []*Server
+	err := s.update(func(c *Config) error {
+		source := findProject(c, sourceProjectID)
+		if source == nil || findProject(c, targetProjectID) == nil {
+			return ErrProjectNotFound
+		}
+		target := findProject(c, targetProjectID)
+		now := time.Now().UTC()
+		for _, id := range uniqueIDs {
+			server := findServer(source, id)
+			if server == nil {
+				return ErrServerNotFound
+			}
+			accounts := make([]*ServerAccount, 0, len(server.Accounts))
+			defaultAccountID := ""
+			for _, account := range server.Accounts {
+				if account == nil {
+					continue
+				}
+				newAccountID := newID()
+				if account.ID == server.DefaultAccountID {
+					defaultAccountID = newAccountID
+				}
+				accounts = append(accounts, &ServerAccount{
+					ID:          newAccountID,
+					Username:    account.Username,
+					AuthType:    account.AuthType,
+					Password:    account.Password,
+					PrivateKey:  account.PrivateKey,
+					Passphrase:  account.Passphrase,
+					Description: account.Description,
+					CreatedAt:   now,
+					UpdatedAt:   now,
+				})
+			}
+			if len(accounts) == 0 {
+				return ErrAccountNotFound
+			}
+			if defaultAccountID == "" {
+				defaultAccountID = accounts[0].ID
+			}
+			copied := &Server{
+				ID:                 newID(),
+				Name:               server.Name,
+				Group:              exportedServerGroupName(server.Group, source.Name, exportedAt),
+				Host:               server.Host,
+				Port:               server.Port,
+				HostKeyFingerprint: server.HostKeyFingerprint,
+				Description:        server.Description,
+				Accounts:           accounts,
+				DefaultAccountID:   defaultAccountID,
+				CreatedAt:          now,
+				UpdatedAt:          now,
+			}
+			target.Servers = append(target.Servers, copied)
+			exported = append(exported, cloneServer(copied))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return exported, nil
+}
+
+// exportedServerGroupName 生成批量导出后的分组名称：<原分组名>-<原项目名>-<导出时间>。
+// 原分组为空时使用“未分组”；名称过长时截断原分组与项目名部分，保留导出时间后缀和 64 字符上限。
+func exportedServerGroupName(sourceGroup, sourceProjectName string, exportedAt time.Time) string {
+	group := strings.TrimSpace(sourceGroup)
+	if group == "" {
+		group = ungroupedServerGroupName
+	}
+	projectName := strings.TrimSpace(sourceProjectName)
+	timestamp := exportedAt.Local().Format("2006-01-02 15:04:05")
+	suffix := "-" + timestamp
+	available := 64 - len([]rune(suffix))
+	if available < 3 {
+		// 理论不会发生（时间后缀固定长度远小于 64），兜底确保返回合法长度。
+		return truncateRunes("未分组-项目"+suffix, 64)
+	}
+	// 先为项目名预留至少 1 个字符，保证分组名称结构完整。
+	maxProjectRunes := available - 2
+	projectRunes := []rune(projectName)
+	if len(projectRunes) > maxProjectRunes {
+		projectRunes = projectRunes[:maxProjectRunes]
+		projectName = string(projectRunes)
+	}
+	maxGroupRunes := available - len([]rune(projectName)) - 1
+	if maxGroupRunes < 1 {
+		maxGroupRunes = 1
+	}
+	groupRunes := []rune(group)
+	if len(groupRunes) > maxGroupRunes {
+		groupRunes = groupRunes[:maxGroupRunes]
+		group = string(groupRunes)
+	}
+	return group + "-" + projectName + suffix
+}
+
+// truncateRunes 按字符数截断字符串。
+func truncateRunes(value string, maxRunes int) string {
+	runes := []rune(value)
+	if len(runes) <= maxRunes {
+		return value
+	}
+	return string(runes[:maxRunes])
+}
+
+const ungroupedServerGroupName = "未分组"
+
 // DeleteServer 删除指定项目下的服务器配置及其全部登录账号。
 func (s *Store) DeleteServer(projectID, id string) error {
 	return s.update(func(c *Config) error {

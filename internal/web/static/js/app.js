@@ -128,22 +128,26 @@
       var row = checkbox.closest('tr.server-row');
       return Boolean(row && !row.hidden);
     };
+    var batchExportButton = document.getElementById('batch-export-button');
     var updateBatchSelection = function () {
-      if (!batchButton) {
-        return;
-      }
       var checkedCount = serverCheckboxes.filter(function (checkbox) {
         return checkbox.checked;
       }).length;
       serverCheckboxes.forEach(function (checkbox) {
-        checkbox.disabled = !checkbox.checked && checkedCount >= maxBatchTabs;
+        checkbox.disabled = false;
       });
       var visibleCheckboxes = serverCheckboxes.filter(isServerRowVisible);
       var visibleChecked = visibleCheckboxes.filter(function (checkbox) {
         return checkbox.checked;
       }).length;
-      batchButton.disabled = checkedCount === 0;
-      batchButton.textContent = checkedCount > 0 ? '批量打开（' + checkedCount + '）' : '批量打开';
+      if (batchButton) {
+        batchButton.disabled = checkedCount === 0;
+        batchButton.textContent = checkedCount > 0 ? '批量打开（' + checkedCount + '）' : '批量打开';
+      }
+      if (batchExportButton) {
+        batchExportButton.disabled = checkedCount === 0;
+        batchExportButton.textContent = checkedCount > 0 ? '批量导出（' + checkedCount + '）' : '批量导出';
+      }
       if (selectAllCheckbox) {
         selectAllCheckbox.checked = visibleCheckboxes.length > 0 && visibleChecked === visibleCheckboxes.length;
         selectAllCheckbox.indeterminate = visibleChecked > 0 && visibleChecked < visibleCheckboxes.length;
@@ -159,43 +163,15 @@
     };
     serverCheckboxes.forEach(function (checkbox) {
       checkbox.addEventListener('change', function () {
-        var checkedCount = serverCheckboxes.filter(function (item) {
-          return item.checked;
-        }).length;
-        if (checkbox.checked && checkedCount > maxBatchTabs) {
-          checkbox.checked = false;
-          showAlert('最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端。');
-        }
         updateBatchSelection();
       });
     });
     if (selectAllCheckbox) {
       selectAllCheckbox.addEventListener('change', function () {
         var visibleCheckboxes = serverCheckboxes.filter(isServerRowVisible);
-        if (selectAllCheckbox.checked) {
-          var checkedCount = serverCheckboxes.filter(function (checkbox) {
-            return checkbox.checked;
-          }).length;
-          var truncated = false;
-          visibleCheckboxes.forEach(function (checkbox) {
-            if (checkbox.checked) {
-              return;
-            }
-            if (checkedCount >= maxBatchTabs) {
-              truncated = true;
-              return;
-            }
-            checkbox.checked = true;
-            checkedCount += 1;
-          });
-          if (truncated) {
-            showAlert('最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端，已选择当前搜索结果中的前 ' + maxBatchTabs + ' 台。');
-          }
-        } else {
-          visibleCheckboxes.forEach(function (checkbox) {
-            checkbox.checked = false;
-          });
-        }
+        visibleCheckboxes.forEach(function (checkbox) {
+          checkbox.checked = selectAllCheckbox.checked;
+        });
         updateBatchSelection();
       });
     }
@@ -287,6 +263,43 @@
         }
       });
     }
+    // 批量导出服务器：管理员勾选服务器后选择目标项目并复制配置
+    var batchExportDialog = document.getElementById('batch-export-dialog');
+    var batchExportForm = document.getElementById('batch-export-form');
+    var batchExportCount = document.getElementById('batch-export-count');
+    if (batchExportButton && batchExportDialog && batchExportForm) {
+      batchExportButton.addEventListener('click', function () {
+        var checkedBoxes = serverCheckboxes.filter(function (checkbox) {
+          return checkbox.checked;
+        });
+        if (checkedBoxes.length === 0) {
+          showAlert('请先勾选要导出的服务器。');
+          return;
+        }
+        batchExportForm.querySelectorAll('input[name="server_ids"]').forEach(function (input) {
+          input.remove();
+        });
+        checkedBoxes.forEach(function (checkbox) {
+          var input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = 'server_ids';
+          input.value = checkbox.value;
+          batchExportForm.appendChild(input);
+        });
+        if (batchExportCount) {
+          batchExportCount.textContent = String(checkedBoxes.length);
+        }
+        if (typeof batchExportDialog.showModal === 'function') {
+          batchExportDialog.showModal();
+        }
+      });
+      batchExportForm.addEventListener('submit', function () {
+        if (batchExportDialog.open) {
+          batchExportDialog.close();
+        }
+      });
+    }
+
     updateBatchSelection();
 
     // 服务器列表与项目列表前端即时搜索
