@@ -117,13 +117,12 @@
 
     // 服务器批量选择：支持多选、全选当前搜索结果并按配置限制最大终端数
     var batchButton = document.getElementById('batch-open-button');
-    var batchForm = document.getElementById('batch-open-form');
     var selectAllCheckbox = document.getElementById('server-select-all');
     var serverCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-select'));
     var groupCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-group-select'));
     var maxBatchTabs = batchButton ? parseInt(batchButton.getAttribute('data-max-tabs') || '', 10) : 0;
     if (!maxBatchTabs || maxBatchTabs < 1) {
-      maxBatchTabs = 8;
+      maxBatchTabs = 12;
     }
     var isServerRowVisible = function (checkbox) {
       var row = checkbox.closest('tr.server-row');
@@ -299,7 +298,10 @@
         mainEl.className = 'account-picker-option-main';
         var nameEl = document.createElement('span');
         nameEl.className = 'account-picker-option-name';
-        nameEl.textContent = account.username;
+        var usernameEl = document.createElement('span');
+        usernameEl.className = 'account-picker-option-username';
+        usernameEl.textContent = account.username;
+        nameEl.appendChild(usernameEl);
         if (account.isDefault) {
           var defaultBadge = document.createElement('span');
           defaultBadge.className = 'account-default-badge';
@@ -368,7 +370,8 @@
       closeAllAccountPickers();
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && document.querySelector('.account-picker.is-open')) {
+        event.preventDefault();
         closeAllAccountPickers();
       }
     });
@@ -476,7 +479,10 @@
             mainEl.className = 'single-connect-account-main';
             var nameEl = document.createElement('span');
             nameEl.className = 'single-connect-account-name mono';
-            nameEl.textContent = account.username;
+            var usernameEl = document.createElement('span');
+            usernameEl.className = 'single-connect-account-username';
+            usernameEl.textContent = account.username;
+            nameEl.appendChild(usernameEl);
             if (account.isDefault) {
               var defaultBadge = document.createElement('span');
               defaultBadge.className = 'account-default-badge';

@@ -3166,7 +3166,15 @@ body.terminal-body {
 }
 
 .batch-account-info {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.batch-account-info .cell-title,
+.batch-account-info .cell-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 自定义账号下拉选择器，匹配站点输入框与下拉面板风格 */
@@ -3286,10 +3294,23 @@ body.terminal-body {
 }
 
 .account-picker-option-name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.account-picker-option-username {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-picker-option-name .account-default-badge {
+  flex-shrink: 0;
 }
 
 .account-picker-option-desc {
@@ -3349,6 +3370,7 @@ body.terminal-body {
 }
 
 .single-connect-account-main {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -3356,10 +3378,23 @@ body.terminal-body {
 }
 
 .single-connect-account-name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13.5px;
   font-weight: 600;
+}
+
+.single-connect-account-username {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.single-connect-account-name .account-default-badge {
+  flex-shrink: 0;
 }
 
 .single-connect-account-desc {
