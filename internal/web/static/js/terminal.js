@@ -13,6 +13,25 @@
     return;
   }
 
+  // 终端页面固定占满视口，避免移动端输入聚焦或边界触摸滚动导致顶部栏被带出屏幕。
+  var pinTerminalViewport = function () {
+    if (window.scrollX !== 0 || window.scrollY !== 0) {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement && (document.documentElement.scrollTop || document.documentElement.scrollLeft)) {
+      document.documentElement.scrollTop = 0;
+      document.documentElement.scrollLeft = 0;
+    }
+    if (document.body && (document.body.scrollTop || document.body.scrollLeft)) {
+      document.body.scrollTop = 0;
+      document.body.scrollLeft = 0;
+    }
+  };
+  window.addEventListener('scroll', pinTerminalViewport, { passive: true });
+  window.addEventListener('focusin', function () {
+    window.setTimeout(pinTerminalViewport, 50);
+  });
+
   var ns = global.SSHConsoleTerminal = global.SSHConsoleTerminal || {};
   var utils = ns.utils;
 
