@@ -28,6 +28,12 @@
   var reconnectMaxExponent = 5;
   // 自动重连的最大尝试次数：超过后停止重试，改为提示用户手动重连或刷新页面。
   var reconnectMaxAttempts = 5;
+  // 终端缓冲区与输出批处理参数：移动端降低缓冲区并缩小单次写入量，减少主线程阻塞。
+  var DESKTOP_SCROLLBACK = 5000;
+  var MOBILE_SCROLLBACK = 1500;
+  var OUTPUT_FLUSH_INTERVAL_MS = 16;
+  var MOBILE_WRITE_BATCH_BYTES = 16 * 1024;
+  var DESKTOP_WRITE_BATCH_BYTES = 64 * 1024;
 
   // 全局界面元素
   var els = {
@@ -333,6 +339,13 @@
     }
     var oldSocket = tab.socket;
     tab.socket = null;
+    // 断开连接时丢弃尚未刷出的旧会话输出，避免重连后误确认到新会话。
+    tab.outputQueue = [];
+    tab.outputQueueBytes = 0;
+    if (tab.outputFlushTimer !== null) {
+      window.clearTimeout(tab.outputFlushTimer);
+      tab.outputFlushTimer = null;
+    }
     oldSocket.onopen = null;
     oldSocket.onmessage = null;
     oldSocket.onerror = null;
@@ -392,6 +405,92 @@
     updateSummary();
   }
 
+  // 向浏览器对应的 WebSocket 发送输出确认字节数，驱动服务端输出背压。
+  function sendTerminalAck(socket, bytes) {
+    if (!socket || socket.readyState !== WebSocket.OPEN || bytes <= 0) {
+      return;
+    }
+    try {
+      socket.send(JSON.stringify({ type: 'ack', bytes: bytes }));
+    } catch (error) {
+      // 连接已断开时忽略确认发送失败。
+    }
+  }
+
+  // 将终端输出加入缓冲队列，等待合并后统一写入 xterm。
+  function enqueueTerminalOutput(tab, chunk) {
+    if (!tab || tab.closed || !chunk || chunk.length === 0) {
+      return;
+    }
+    tab.outputQueue.push(chunk);
+    tab.outputQueueBytes += chunk.length;
+    scheduleTerminalOutputFlush(tab);
+  }
+
+  // 调度下一次输出写入；已有待执行任务或正在写入时不重复调度。
+  function scheduleTerminalOutputFlush(tab) {
+    if (!tab || tab.closed || tab.outputWriting || tab.outputFlushTimer !== null) {
+      return;
+    }
+    tab.outputFlushTimer = window.setTimeout(function () {
+      tab.outputFlushTimer = null;
+      flushTerminalOutput(tab);
+    }, OUTPUT_FLUSH_INTERVAL_MS);
+  }
+
+  // 按批次合并输出并写入 xterm，写入完成后向对应连接发送 ACK。
+  function flushTerminalOutput(tab) {
+    if (!tab || tab.closed || tab.outputWriting || tab.outputQueue.length === 0) {
+      return;
+    }
+    var maxBatch = isMobileTerminalLayout() ? MOBILE_WRITE_BATCH_BYTES : DESKTOP_WRITE_BATCH_BYTES;
+    var remainingBudget = maxBatch;
+    var chunks = [];
+    var totalBytes = 0;
+    while (tab.outputQueue.length > 0 && remainingBudget > 0) {
+      var chunk = tab.outputQueue[0];
+      if (chunk.length <= remainingBudget) {
+        chunks.push(chunk);
+        tab.outputQueue.shift();
+        totalBytes += chunk.length;
+        tab.outputQueueBytes -= chunk.length;
+        remainingBudget -= chunk.length;
+      } else {
+        chunks.push(chunk.subarray(0, remainingBudget));
+        tab.outputQueue[0] = chunk.subarray(remainingBudget);
+        totalBytes += remainingBudget;
+        tab.outputQueueBytes -= remainingBudget;
+        remainingBudget = 0;
+      }
+    }
+    if (totalBytes === 0) {
+      if (tab.outputQueue.length > 0) {
+        scheduleTerminalOutputFlush(tab);
+      }
+      return;
+    }
+    var combined = new Uint8Array(totalBytes);
+    var offset = 0;
+    chunks.forEach(function (part) {
+      combined.set(part, offset);
+      offset += part.length;
+    });
+    var socket = tab.socket;
+    tab.outputWriting = true;
+    tab.terminal.write(combined, function () {
+      tab.outputWriting = false;
+      sendTerminalAck(socket, totalBytes);
+      if (tab.closed) {
+        tab.outputQueue = [];
+        tab.outputQueueBytes = 0;
+        return;
+      }
+      if (tab.outputQueue.length > 0) {
+        scheduleTerminalOutputFlush(tab);
+      }
+    });
+  }
+
   function handleSocketMessage(tab, event) {
     if (typeof event.data === 'string') {
       var message = null;
@@ -442,9 +541,9 @@
       }
       return;
     }
-    // 二进制帧为 SSH 终端输出
+    // 二进制帧为 SSH 终端输出，先入队合并，避免每个数据帧直接占用主线程。
     tab.lastTerminalOutputAt = Date.now();
-    tab.terminal.write(new Uint8Array(event.data));
+    enqueueTerminalOutput(tab, new Uint8Array(event.data));
     app.files.noteTerminalOutput(tab);
   }
 
@@ -670,6 +769,12 @@
     window.clearTimeout(tab.reconnectTimer);
     tab.reconnectTimer = null;
     closeSocket(tab);
+    tab.outputQueue = [];
+    tab.outputQueueBytes = 0;
+    if (tab.outputFlushTimer !== null) {
+      window.clearTimeout(tab.outputFlushTimer);
+      tab.outputFlushTimer = null;
+    }
     app.uploads.cancelTabTransfers(tab);
     if (tab.el.root.parentNode) {
       tab.el.root.parentNode.removeChild(tab.el.root);
@@ -821,12 +926,13 @@
     tabEl.appendChild(reconnectButton);
     tabEl.appendChild(closeButton);
 
+    var mobileLayout = isMobileTerminalLayout();
     var terminal = new Terminal({
-      cursorBlink: true,
+      cursorBlink: !mobileLayout,
       cursorStyle: 'bar',
       fontSize: 14,
       lineHeight: 1.2,
-      scrollback: 5000,
+      scrollback: mobileLayout ? MOBILE_SCROLLBACK : DESKTOP_SCROLLBACK,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace',
       theme: {
         background: '#171717',
@@ -904,6 +1010,10 @@
       awaitingCommandCwd: false,
       commandStartCwd: '',
       lastTerminalOutputAt: 0,
+      outputQueue: [],
+      outputQueueBytes: 0,
+      outputFlushTimer: null,
+      outputWriting: false,
       uploadQueue: [],
       activeUploads: 0
     };
@@ -952,6 +1062,13 @@
   // 仅在窄屏移动端布局下启用标题栏自动收起，桌面端始终保持展开。
   var mobileHeaderQuery = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
   var headerHidden = false;
+  var lastHeaderToggleAt = 0;
+  var headerScrollAccum = 0;
+  var lastTerminalScrollTop = null;
+  var lastScrollTarget = null;
+  var lastTerminalScrollEventAt = 0;
+  var scrollRafId = null;
+  var pendingScrollTarget = null;
 
   function isMobileTerminalLayout() {
     return mobileHeaderQuery ? mobileHeaderQuery.matches : window.innerWidth <= 900;
@@ -963,17 +1080,35 @@
       return;
     }
     headerHidden = shouldHide;
+    headerScrollAccum = 0;
     if (els.page) {
       els.page.classList.toggle('is-header-hidden', shouldHide);
     }
-    // 标题栏收起或展开会改变终端可用高度，过渡结束后重新适配终端尺寸。
-    window.setTimeout(scheduleFit, 230);
+    // 有 ResizeObserver 时由终端区域尺寸变化统一触发 fit；旧浏览器在过渡结束后补一次适配。
+    if (typeof ResizeObserver === 'undefined') {
+      window.setTimeout(scheduleFit, 230);
+    }
+  }
+
+  // 带冷却时间与状态判断的方向切换，避免惯性滚动过程中反复收起/展开标题栏。
+  function toggleTerminalHeaderForScroll(shouldHide) {
+    var target = Boolean(shouldHide) && isMobileTerminalLayout();
+    if (headerHidden === target) {
+      return;
+    }
+    var now = Date.now();
+    if (now - lastHeaderToggleAt < 180) {
+      return;
+    }
+    lastHeaderToggleAt = now;
+    setTerminalHeaderHidden(target);
   }
 
   // 监听当前活动终端视口的滚动方向：向下滚动收起标题栏，向上滚动展开。
-  var lastTerminalScrollTop = null;
-  var lastScrollTarget = null;
   if (els.panesEl) {
+    var scheduleScrollRaf = window.requestAnimationFrame || function (callback) {
+      return window.setTimeout(callback, 16);
+    };
     els.panesEl.addEventListener('scroll', function (event) {
       if (!isMobileTerminalLayout()) {
         return;
@@ -985,68 +1120,97 @@
       if (!app.activeTab || !app.activeTab.paneEl || !app.activeTab.paneEl.contains(target)) {
         return;
       }
-      var top = target.scrollTop;
-      if (lastScrollTarget !== target) {
-        lastScrollTarget = target;
+      lastTerminalScrollEventAt = Date.now();
+      pendingScrollTarget = target;
+      if (scrollRafId !== null) {
+        return;
+      }
+      scrollRafId = scheduleScrollRaf(function () {
+        scrollRafId = null;
+        var currentTarget = pendingScrollTarget;
+        pendingScrollTarget = null;
+        if (!currentTarget || !isMobileTerminalLayout()) {
+          return;
+        }
+        var top = currentTarget.scrollTop;
+        if (lastScrollTarget !== currentTarget) {
+          lastScrollTarget = currentTarget;
+          lastTerminalScrollTop = top;
+          headerScrollAccum = 0;
+          return;
+        }
+        var delta = top - (lastTerminalScrollTop || 0);
         lastTerminalScrollTop = top;
-        return;
-      }
-      var delta = top - (lastTerminalScrollTop || 0);
-      lastTerminalScrollTop = top;
-      if (top <= 1) {
-        setTerminalHeaderHidden(false);
-        return;
-      }
-      if (delta > 4) {
-        setTerminalHeaderHidden(true);
-      } else if (delta < -4) {
-        setTerminalHeaderHidden(false);
-      }
-    }, true);
+        if (top <= 1) {
+          headerScrollAccum = 0;
+          toggleTerminalHeaderForScroll(false);
+          return;
+        }
+        headerScrollAccum += delta;
+        if (headerScrollAccum >= 24) {
+          headerScrollAccum = 0;
+          toggleTerminalHeaderForScroll(true);
+        } else if (headerScrollAccum <= -24) {
+          headerScrollAccum = 0;
+          toggleTerminalHeaderForScroll(false);
+        }
+      });
+    }, { capture: true, passive: true });
 
-    // 触摸滑动作为补充，部分移动浏览器在终端内不触发标准滚动事件。
+    // 触摸滑动作为补充，仅在 touchstart 时检查一次是否可滚动，避免 touchmove 频繁触发布局计算。
     var lastTouchY = null;
     var lastTouchX = null;
+    var touchCanScroll = false;
     els.panesEl.addEventListener('touchstart', function (event) {
       if (!isMobileTerminalLayout() || event.touches.length !== 1) {
         lastTouchY = null;
         lastTouchX = null;
+        touchCanScroll = false;
         return;
       }
+      var viewport = app.activeTab && app.activeTab.paneEl ? app.activeTab.paneEl.querySelector('.xterm-viewport') : null;
+      touchCanScroll = Boolean(viewport && viewport.scrollHeight > viewport.clientHeight + 1);
       lastTouchY = event.touches[0].clientY;
       lastTouchX = event.touches[0].clientX;
     }, { passive: true });
     els.panesEl.addEventListener('touchmove', function (event) {
-      if (!isMobileTerminalLayout() || event.touches.length !== 1 || lastTouchY === null) {
-        lastTouchY = null;
-        lastTouchX = null;
-        return;
-      }
-      var viewport = app.activeTab && app.activeTab.paneEl ? app.activeTab.paneEl.querySelector('.xterm-viewport') : null;
-      if (!viewport || viewport.scrollHeight <= viewport.clientHeight + 1) {
+      if (!isMobileTerminalLayout() || !touchCanScroll || event.touches.length !== 1 || lastTouchY === null) {
         return;
       }
       var currentY = event.touches[0].clientY;
       var currentX = event.touches[0].clientX;
       var deltaY = currentY - lastTouchY;
       var deltaX = currentX - lastTouchX;
-      if (Math.abs(deltaY) < 18 || Math.abs(deltaX) > Math.abs(deltaY)) {
+      // 原生滚动事件已经生效时由滚动监听处理，避免两套逻辑重复触发。
+      if (Date.now() - lastTerminalScrollEventAt < 120) {
+        lastTouchY = currentY;
+        lastTouchX = currentX;
+        return;
+      }
+      if (Math.abs(deltaY) < 24 || Math.abs(deltaX) > Math.abs(deltaY)) {
         return;
       }
       lastTouchY = currentY;
       lastTouchX = currentX;
       // 手指向上滑动表示内容向下滚动，收起标题栏；手指向下滑动则展开。
-      setTerminalHeaderHidden(deltaY < 0);
+      toggleTerminalHeaderForScroll(deltaY < 0);
     }, { passive: true });
     els.panesEl.addEventListener('touchend', function () {
       lastTouchY = null;
       lastTouchX = null;
+      touchCanScroll = false;
+    }, { passive: true });
+    els.panesEl.addEventListener('touchcancel', function () {
+      lastTouchY = null;
+      lastTouchX = null;
+      touchCanScroll = false;
     }, { passive: true });
   }
 
   if (mobileHeaderQuery) {
     var handleMobileHeaderChange = function () {
       if (!isMobileTerminalLayout()) {
+        lastHeaderToggleAt = 0;
         setTerminalHeaderHidden(false);
       }
     };

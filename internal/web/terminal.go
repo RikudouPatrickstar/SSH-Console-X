@@ -34,10 +34,11 @@ const (
 
 // wsClientMessage 是浏览器发往服务端的文本控制消息。
 type wsClientMessage struct {
-	Type string `json:"type"`
-	Data string `json:"data"`
-	Cols int    `json:"cols"`
-	Rows int    `json:"rows"`
+	Type  string `json:"type"`
+	Data  string `json:"data"`
+	Cols  int    `json:"cols"`
+	Rows  int    `json:"rows"`
+	Bytes int    `json:"bytes"`
 }
 
 // terminalTarget 表示一次终端连接的目标：服务器与所选登录账号。
@@ -279,11 +280,72 @@ func (w *wsWriter) sendClosed(message string) {
 	_ = w.writeJSON(map[string]string{"type": "closed", "message": message})
 }
 
+// terminalOutputFlowLimit 是单个终端会话允许尚未被浏览器确认的最大输出字节数。
+const terminalOutputFlowLimit = 256 * 1024
+
+// terminalOutputFlow 通过等待浏览器 ACK 控制服务端输出速度，避免大量输出瞬间堆积到浏览器。
+type terminalOutputFlow struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	pending int
+	limit   int
+	closed  bool
+}
+
+// newTerminalOutputFlow 创建带指定待确认字节上限的输出流控器。
+func newTerminalOutputFlow(limit int) *terminalOutputFlow {
+	f := &terminalOutputFlow{limit: limit}
+	f.cond = sync.NewCond(&f.mu)
+	return f
+}
+
+// acquire 预留待发送字节额度；额度不足时阻塞，直到浏览器确认或会话关闭。
+func (f *terminalOutputFlow) acquire(n int) bool {
+	if n <= 0 {
+		return true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for !f.closed && f.pending > 0 && f.pending+n > f.limit {
+		f.cond.Wait()
+	}
+	if f.closed {
+		return false
+	}
+	f.pending += n
+	return true
+}
+
+// ack 释放浏览器已确认的字节额度。
+func (f *terminalOutputFlow) ack(n int) {
+	if n <= 0 {
+		return
+	}
+	f.mu.Lock()
+	if n >= f.pending {
+		f.pending = 0
+	} else {
+		f.pending -= n
+	}
+	f.cond.Broadcast()
+	f.mu.Unlock()
+}
+
+// close 结束流控等待并唤醒所有阻塞中的输出协程。
+func (f *terminalOutputFlow) close() {
+	f.mu.Lock()
+	f.closed = true
+	f.cond.Broadcast()
+	f.mu.Unlock()
+}
+
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
 // 用户提交的命令行会连同所属服务器编号一并写入运行日志。
 // sessionID 用于在终端连接存续期间持续滑动续期登录会话，避免长时间挂机任务期间会话过期。
 func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, account *config.ServerAccount, sessionToken, sessionID, userID, username string) error {
 	writer := &wsWriter{conn: conn}
+	outputFlow := newTerminalOutputFlow(terminalOutputFlowLimit)
+	defer outputFlow.close()
 
 	client, err := s.dialSSH(projectID, server, account)
 	if err != nil {
@@ -387,14 +449,20 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			if n > 0 {
 				data := filter.Process(buffer[:n])
 				if len(data) > 0 {
+					if !outputFlow.acquire(len(data)) {
+						return
+					}
 					if writeErr := writer.writeBinary(data); writeErr != nil {
+						outputFlow.ack(len(data))
 						return
 					}
 				}
 			}
 			if readErr != nil {
-				if rest := filter.Flush(); len(rest) > 0 {
-					_ = writer.writeBinary(rest)
+				if rest := filter.Flush(); len(rest) > 0 && outputFlow.acquire(len(rest)) {
+					if writeErr := writer.writeBinary(rest); writeErr != nil {
+						outputFlow.ack(len(rest))
+					}
 				}
 				return
 			}
@@ -496,6 +564,10 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 							inputDone <- resizeErr
 							return
 						}
+					}
+				case "ack":
+					if message.Bytes > 0 {
+						outputFlow.ack(message.Bytes)
 					}
 				}
 			case websocket.BinaryMessage:
