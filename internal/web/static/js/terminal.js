@@ -150,8 +150,8 @@
       return tab.syncEnabled && tab.connected;
     }).length;
     els.syncBanner.hidden = false;
-    els.syncBanner.textContent = '同步输入已开启：当前 ' + participating +
-      ' 台已连接终端参与。在参与同步的终端中输入，按键会同时发送到全部参与同步的已连接终端；点击标签上的「同步」可让该标签退出同步。';
+    els.syncBanner.textContent = '同步输入已开启：' + participating +
+      ' 台终端同步中，点击标签「同步」可单台退出';
   }
 
   function updateTabBar() {
