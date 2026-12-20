@@ -33,10 +33,12 @@ func TestExternalServerCSVImportWeb(t *testing.T) {
 	}}
 	before := len(store.ListProjects())
 
-	// 页面提供独立入口，并复用项目管理导入地址。
+	// “导入项目”弹窗内同时提供项目迁移包与 SSH 服务器清单两种类型。
 	_, page := doExchangeFormRequest(t, client, httpServer.URL, session.ID, http.MethodGet, "/projects", nil)
-	if !strings.Contains(string(page), "导入服务器") || !strings.Contains(string(page), `/projects/import?import_type=servers`) {
-		t.Fatalf("项目管理页应展示服务器清单导入入口：%s", string(page))
+	pageText := string(page)
+	if !strings.Contains(pageText, `data-import-tab="servers"`) || !strings.Contains(pageText, `data-import-tab="package"`) ||
+		!strings.Contains(pageText, `action="/projects/import"`) || strings.Contains(pageText, `id="server-import-dialog"`) {
+		t.Fatalf("项目管理页应通过单一导入项目弹窗兼容服务器清单导入：%s", pageText)
 	}
 
 	csv := "名称,主机,用户名,密码\nweb-01,10.0.0.11,root,very-secret\nweb-01,10.0.0.11,root,very-secret\nweb-01,10.0.0.11,deploy,\n"

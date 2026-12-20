@@ -734,18 +734,48 @@
         }
       });
     });
+    // 导入项目弹窗：在“项目迁移包”和“SSH 服务器清单”之间切换，并同步表单提交地址、必填与禁用状态。
+    var setProjectImportTab = function (dialog, kind) {
+      var form = dialog.querySelector('[data-import-form]');
+      dialog.querySelectorAll('[data-import-tab]').forEach(function (tab) {
+        var active = tab.getAttribute('data-import-tab') === kind;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      dialog.querySelectorAll('[data-import-panel]').forEach(function (panel) {
+        var active = panel.getAttribute('data-import-panel') === kind;
+        panel.hidden = !active;
+        panel.querySelectorAll('input, select, textarea').forEach(function (field) {
+          field.disabled = !active;
+          field.required = active;
+        });
+      });
+      if (form) {
+        form.setAttribute('action', kind === 'servers' ? '/projects/import?import_type=servers' : '/projects/import');
+      }
+    };
+    var projectImportDialog = document.getElementById('project-import-dialog');
+    if (projectImportDialog) {
+      projectImportDialog.querySelectorAll('[data-import-tab]').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          setProjectImportTab(projectImportDialog, tab.getAttribute('data-import-tab') || 'package');
+        });
+      });
+      setProjectImportTab(projectImportDialog, 'package');
+    }
     document.querySelectorAll('[data-open-dialog]').forEach(function (button) {
       button.addEventListener('click', function () {
         var dialog = document.getElementById(button.getAttribute('data-open-dialog') || '');
         if (!dialog || typeof dialog.showModal !== 'function') {
           return;
         }
-        // 每次打开导入弹窗时重置文件选择状态，避免上次失败的选择残留。
-        if (dialog.id === 'project-import-dialog' || dialog.id === 'server-import-dialog') {
+        // 每次打开导入弹窗时重置文件选择、输入内容和导入类型，避免上次失败的选择残留。
+        if (dialog.id === 'project-import-dialog') {
           var importForm = dialog.querySelector('form');
           if (importForm) {
             importForm.reset();
           }
+          setProjectImportTab(dialog, 'package');
           dialog.querySelectorAll('[data-file-dropzone]').forEach(syncFileDropzone);
         }
         dialog.showModal();
