@@ -84,7 +84,7 @@
       <div id="transfer-list" class="transfer-list"></div>
     </div>
     <div id="terminal-tab-data" hidden>
-      {{range .TerminalTabs}}<span data-server-id="{{.Server.ID}}" data-server-name="{{.Server.Name}} · {{.Account.Username}}" data-server-address="{{.Account.Username}}@{{.Server.Host}}:{{.Server.Port}}" data-account-id="{{.Account.ID}}" data-account-username="{{.Account.Username}}" data-terminal-session="{{.Session}}"></span>{{end}}
+      {{range .TerminalTabs}}<span data-server-id="{{.Server.ID}}" data-server-name="{{.Server.Name}} · {{.Account.Username}}" data-server-group="{{if .Server.Group}}{{.Server.Group}}{{else}}未分组{{end}}" data-server-address="{{.Account.Username}}@{{.Server.Host}}:{{.Server.Port}}" data-account-id="{{.Account.ID}}" data-account-username="{{.Account.Username}}" data-terminal-session="{{.Session}}"></span>{{end}}
     </div>
   </div>
   <script src="{{asset "/static/vendor/xterm.js"}}"></script>

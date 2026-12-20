@@ -177,17 +177,30 @@
       els.activeTitleEl.textContent = app.activeTab.name;
     }
     if (els.activeSubtitleEl) {
-      els.activeSubtitleEl.textContent = app.activeTab.address + ' · 共 ' + app.tabs.length + ' 个终端';
+      els.activeSubtitleEl.textContent = app.activeTab.group + ' · ' + app.activeTab.address + ' · 共 ' + app.tabs.length + ' 个终端';
     }
   }
 
   function updateTabState(tab, state, text) {
     tab.status = state;
     tab.el.root.setAttribute('data-state', state);
-    tab.el.root.setAttribute('aria-label', tab.name + '，' + text);
-    tab.el.root.title = tab.name + (tab.address ? '（' + tab.address + '）' : '') + ' · ' + text;
+    tab.el.root.setAttribute('aria-label', tab.group + ' · ' + tab.name + '，' + text);
+    tab.el.root.title = tab.group + ' · ' + tab.name + (tab.address ? '（' + tab.address + '）' : '') + ' · ' + text;
     tab.el.reconnect.hidden = !(state === 'error' || state === 'closed');
     updateSummary();
+  }
+
+  // 根据分组名称生成稳定配色索引，保证同一分组在本次终端页中颜色一致。
+  function groupToneClass(group) {
+    if (!group || group === '未分组') {
+      return 'group-tone-neutral';
+    }
+    var hash = 0;
+    for (var i = 0; i < group.length; i++) {
+      hash = ((hash << 5) - hash + group.charCodeAt(i)) | 0;
+    }
+    var index = Math.abs(hash) % 7;
+    return 'group-tone-' + index;
   }
 
   // ===== 终端连接 =====
@@ -630,6 +643,7 @@
     var id = meta.getAttribute('data-server-id') || '';
     var accountId = meta.getAttribute('data-account-id') || '';
     var name = meta.getAttribute('data-server-name') || id;
+    var group = meta.getAttribute('data-server-group') || '未分组';
     var address = meta.getAttribute('data-server-address') || '';
     var token = meta.getAttribute('data-terminal-session') || '';
     var apiBase = '/api/projects/' + encodeURIComponent(projectId) + '/servers/' + encodeURIComponent(id) + '/files';
@@ -646,11 +660,15 @@
     tabEl.setAttribute('tabindex', '-1');
     tabEl.setAttribute('aria-selected', 'false');
     tabEl.setAttribute('data-state', 'connecting');
-    tabEl.title = name + (address ? '（' + address + '）' : '');
+    tabEl.title = group + ' · ' + name + (address ? '（' + address + '）' : '');
 
     var dotEl = document.createElement('span');
     dotEl.className = 'terminal-tab-dot';
     dotEl.setAttribute('aria-hidden', 'true');
+    var groupEl = document.createElement('span');
+    groupEl.className = 'terminal-tab-group ' + groupToneClass(group);
+    groupEl.textContent = group;
+    groupEl.title = '分组：' + group;
     var nameEl = document.createElement('span');
     nameEl.className = 'terminal-tab-name';
     nameEl.textContent = name;
@@ -675,6 +693,7 @@
     closeButton.setAttribute('aria-label', '关闭 ' + name + ' 终端');
 
     tabEl.appendChild(dotEl);
+    tabEl.appendChild(groupEl);
     tabEl.appendChild(nameEl);
     tabEl.appendChild(syncBadge);
     tabEl.appendChild(reconnectButton);
@@ -719,6 +738,7 @@
       id: id,
       accountId: accountId,
       name: name,
+      group: group,
       address: address,
       token: token,
       apiBase: apiBase,

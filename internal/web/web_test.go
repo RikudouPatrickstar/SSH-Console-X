@@ -577,7 +577,7 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("访问多标签终端页失败：%d %s", resp.StatusCode, body)
 	}
-	for _, want := range []string{servers[0].Name, servers[1].Name, servers[2].Name, "xterm.js", `id="terminal-sync-toggle"`, `id="terminal-tabs"`, "同步输入", "文件传输"} {
+	for _, want := range []string{servers[0].Name, servers[1].Name, servers[2].Name, `data-server-group="未分组"`, "xterm.js", `id="terminal-sync-toggle"`, `id="terminal-tabs"`, "同步输入", "文件传输"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("多标签终端页缺少 %q", want)
 		}
@@ -2425,6 +2425,9 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 		resp, body = do(http.MethodGet, "/projects/"+project.ID+"/servers/"+created.ID+"/terminal?account="+account.ID, nil)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("账号 %s 的终端页面应可打开：%d", account.Username, resp.StatusCode)
+		}
+		if !strings.Contains(body, `data-server-group="测试分组"`) {
+			t.Fatalf("终端页面应输出服务器分组信息：%s", body)
 		}
 		match := tokenPattern.FindStringSubmatch(body)
 		if len(match) < 2 {
