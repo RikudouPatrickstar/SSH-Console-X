@@ -136,7 +136,7 @@ func (s *Server) renderTerminalPage(w http.ResponseWriter, r *http.Request, sess
 
 // handleTerminalWS 将 WebSocket 连接桥接到 SSH 会话。
 func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
-	sess, user := s.authenticate(r)
+	sess, user := s.authenticate(w, r)
 	if sess == nil || user == nil {
 		http.Error(w, "未登录或会话已过期，请刷新页面重新登录。", http.StatusUnauthorized)
 		return
@@ -182,7 +182,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("用户 %s 打开服务器 %s 的终端", user.Username, server.ID)
 	sessionToken := strings.TrimSpace(r.URL.Query().Get("session"))
-	if err := s.runSSHSession(r.Context(), conn, projectID, server, sessionToken, user.ID, user.Username); err != nil {
+	if err := s.runSSHSession(r.Context(), conn, projectID, server, sessionToken, sess.ID, user.ID, user.Username); err != nil {
 		log.Printf("服务器 %s 的 SSH 会话结束：%v", server.ID, err)
 	}
 }
@@ -225,7 +225,8 @@ func (w *wsWriter) sendClosed(message string) {
 
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
 // 用户提交的命令行会连同所属服务器编号一并写入运行日志。
-func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, sessionToken, userID, username string) error {
+// sessionID 用于在终端连接存续期间持续滑动续期登录会话，避免长时间挂机任务期间会话过期。
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, sessionToken, sessionID, userID, username string) error {
 	writer := &wsWriter{conn: conn}
 
 	client, err := s.dialSSH(projectID, server)
@@ -361,6 +362,8 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 					_ = conn.Close()
 					return
 				}
+				// 只要终端还连着，就持续滑动续期登录会话，避免长时间挂机任务期间被空闲过期。
+				s.sessions.Touch(sessionID)
 				if _, _, keepaliveErr := client.SendRequest("keepalive@openssh.com", true, nil); keepaliveErr != nil {
 					return
 				}

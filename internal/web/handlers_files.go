@@ -160,7 +160,7 @@ func writeRemoteError(w http.ResponseWriter, err error) {
 
 // authenticateFileRequest 校验登录状态、终端会话令牌与服务器归属。
 func (s *Server) authenticateFileRequest(w http.ResponseWriter, r *http.Request) (*auth.Session, *config.User, *terminalContext, bool) {
-	sess, user := s.authenticate(r)
+	sess, user := s.authenticate(w, r)
 	if sess == nil || user == nil {
 		writeJSONError(w, http.StatusUnauthorized, "未登录或会话已过期，请刷新页面重新登录。", "unauthorized")
 		return nil, nil, nil, false

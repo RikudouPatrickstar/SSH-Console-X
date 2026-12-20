@@ -18,7 +18,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
-	if sess, user := s.authenticate(r); sess != nil && user != nil {
+	if sess, user := s.authenticate(w, r); sess != nil && user != nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}

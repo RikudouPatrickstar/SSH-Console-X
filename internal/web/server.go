@@ -226,7 +226,7 @@ type authedHandler func(w http.ResponseWriter, r *http.Request, sess *auth.Sessi
 // wrapAuthed 校验登录状态后执行处理函数。
 func (s *Server) wrapAuthed(h authedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sess, user := s.authenticate(r)
+		sess, user := s.authenticate(w, r)
 		if sess == nil || user == nil {
 			s.clearSessionCookie(w, r)
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -239,7 +239,7 @@ func (s *Server) wrapAuthed(h authedHandler) http.HandlerFunc {
 // wrapAuthedPost 在登录校验后继续校验 CSRF 令牌与请求体大小。
 func (s *Server) wrapAuthedPost(h authedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sess, user := s.authenticate(r)
+		sess, user := s.authenticate(w, r)
 		if sess == nil || user == nil {
 			s.clearSessionCookie(w, r)
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -320,7 +320,9 @@ func (s *Server) wrapAdminPostMultipart(h authedHandler) http.HandlerFunc {
 }
 
 // authenticate 根据 Cookie 查找会话与对应的用户。
-func (s *Server) authenticate(r *http.Request) (*auth.Session, *config.User) {
+// 认证成功后执行滑动续期：顺延服务端会话有效期，并刷新浏览器 Cookie 的 MaxAge，
+// 使会话在持续使用时不会被固定时长过期，仅在实际空闲超过 sessionTTL 后失效。
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*auth.Session, *config.User) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil || cookie.Value == "" {
 		return nil, nil
@@ -334,6 +336,8 @@ func (s *Server) authenticate(r *http.Request) (*auth.Session, *config.User) {
 		s.sessions.Destroy(sess.ID)
 		return nil, nil
 	}
+	s.sessions.Touch(sess.ID)
+	s.setSessionCookie(w, r, sess.ID)
 	return sess, user
 }
 
@@ -457,7 +461,7 @@ func (s *Server) renderPage(w http.ResponseWriter, name, layout string, data pag
 
 // renderError 渲染中文错误页面。
 func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int, title, message string) {
-	sess, user := s.authenticate(r)
+	sess, user := s.authenticate(w, r)
 	data := s.newPageData(r, sess, user)
 	data.Title = title
 	data.Code = status

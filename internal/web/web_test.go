@@ -688,6 +688,59 @@ func TestRequestLogIncludesUser(t *testing.T) {
 	waitForLog(t, &logs, "用户 admin 请求 GET /projects 200")
 }
 
+func TestAuthenticatedRequestRefreshesSessionCookie(t *testing.T) {
+	store, _, _, _ := newTestStore(t, false)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	sess, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, httpServer.URL+"/projects", nil)
+	if err != nil {
+		t.Fatalf("创建请求失败：%v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.ID})
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("访问项目列表失败：%v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问项目列表状态码应为 200，实际 %d", resp.StatusCode)
+	}
+
+	// 滑动续期：已认证响应应重新下发会话 Cookie 刷新 MaxAge，且会话 ID 保持不变。
+	var refreshed bool
+	for _, cookie := range resp.Cookies() {
+		if cookie.Name != sessionCookieName {
+			continue
+		}
+		refreshed = true
+		if cookie.Value != sess.ID {
+			t.Fatalf("刷新后的会话 Cookie 值不应改变，实际 %q", cookie.Value)
+		}
+		if cookie.MaxAge <= 0 {
+			t.Fatalf("刷新后的会话 Cookie MaxAge 应为正数，实际 %d", cookie.MaxAge)
+		}
+	}
+	if !refreshed {
+		t.Fatal("已认证响应应重新下发会话 Cookie 以刷新 MaxAge")
+	}
+}
+
 func TestCacheHeadersAndVersionedAssets(t *testing.T) {
 	store, _, _, _ := newTestStore(t, false)
 	webServer, err := New(store)
