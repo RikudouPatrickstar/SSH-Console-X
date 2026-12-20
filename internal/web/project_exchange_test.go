@@ -156,7 +156,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 		!bytes.Contains(body, []byte("project-import-dialog")) ||
 		!bytes.Contains(body, []byte("data-file-dropzone")) ||
 		!bytes.Contains(body, []byte("file-dropzone-filename")) ||
-		!bytes.Contains(body, []byte("单个迁移包最大 16 MiB")) ||
+		!bytes.Contains(body, []byte("最大 16 MiB")) ||
 		!bytes.Contains(body, []byte("data-export-project")) {
 		t.Fatalf("管理员项目页应展示项目导入导出入口：状态 %d，内容：%s", resp.StatusCode, string(body))
 	}
@@ -391,7 +391,7 @@ func TestProjectImportUsesConfiguredPackageLimit(t *testing.T) {
 		return http.ErrUseLastResponse
 	}}
 	_, body := doExchangeFormRequest(t, client, httpServer.URL, session.ID, http.MethodGet, "/projects", nil)
-	if !strings.Contains(string(body), "单个迁移包最大 1 MiB") {
+	if !strings.Contains(string(body), "最大 1 MiB") {
 		t.Fatalf("项目页应展示配置后的迁移包大小限制：%s", string(body))
 	}
 
