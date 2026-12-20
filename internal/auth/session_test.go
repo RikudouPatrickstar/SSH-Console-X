@@ -40,6 +40,52 @@ func TestSessionExpiry(t *testing.T) {
 	}
 }
 
+func TestSessionTouchSlidingExpiry(t *testing.T) {
+	manager := NewManager(time.Minute)
+	current := time.Now().UTC()
+	manager.now = func() time.Time { return current }
+
+	session, _ := manager.Create("user-1")
+
+	// 30 秒后仍有效，续期成功。
+	current = current.Add(30 * time.Second)
+	if !manager.Touch(session.ID) {
+		t.Fatal("有效会话应能续期")
+	}
+	// 距续期又过去 30 秒（距创建 60 秒），仍应在有效期内。
+	current = current.Add(30 * time.Second)
+	if _, ok := manager.Get(session.ID); !ok {
+		t.Fatal("续期后的会话在 ttl 内不应过期")
+	}
+	// 距续期空闲超过 ttl 后应过期。
+	current = current.Add(31 * time.Second)
+	if _, ok := manager.Get(session.ID); ok {
+		t.Fatal("续期后空闲超过 ttl 应过期")
+	}
+}
+
+func TestSessionTouchExpiredNotRevived(t *testing.T) {
+	manager := NewManager(time.Minute)
+	current := time.Now().UTC()
+	manager.now = func() time.Time { return current }
+
+	session, _ := manager.Create("user-1")
+	current = current.Add(2 * time.Minute)
+	if manager.Touch(session.ID) {
+		t.Fatal("已过期会话不应被续期复活")
+	}
+	if _, ok := manager.Get(session.ID); ok {
+		t.Fatal("过期会话不应有效")
+	}
+}
+
+func TestSessionTouchUnknownID(t *testing.T) {
+	manager := NewManager(time.Minute)
+	if manager.Touch("nonexistent") {
+		t.Fatal("不存在的会话不应续期成功")
+	}
+}
+
 func TestDestroyByUser(t *testing.T) {
 	manager := NewManager(time.Hour)
 	first, _ := manager.Create("user-1")

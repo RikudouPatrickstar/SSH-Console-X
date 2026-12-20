@@ -85,6 +85,23 @@ func (m *Manager) Get(id string) (*Session, bool) {
 	return &copied, true
 }
 
+// Touch 若会话仍然有效，则将其过期时间顺延一个 ttl，实现滑动过期。
+// 返回 false 表示会话不存在或已过期（过期会话不会被复活）。
+func (m *Manager) Touch(id string) bool {
+	if id == "" {
+		return false
+	}
+	now := m.now().UTC()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	session, ok := m.sessions[id]
+	if !ok || now.After(session.ExpiresAt) {
+		return false
+	}
+	session.ExpiresAt = now.Add(m.ttl)
+	return true
+}
+
 // Destroy 销毁指定会话。
 func (m *Manager) Destroy(id string) {
 	m.mu.Lock()
