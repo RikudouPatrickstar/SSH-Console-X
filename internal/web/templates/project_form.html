@@ -3,7 +3,7 @@
   <div>
     <a class="back-link" href="/projects">← 返回项目列表</a>
     <h1>{{if .IsEdit}}编辑项目{{else}}新增项目{{end}}</h1>
-    <p class="page-subtitle">{{if .IsEdit}}修改项目名称、描述与允许访问的成员，项目下的服务器配置不受影响。{{else}}创建一个新项目，用于归类管理服务器连接配置并指定可访问的成员。{{end}}</p>
+    <p class="page-subtitle">{{if .IsEdit}}修改项目信息与访问权限{{else}}创建项目并设置访问权限{{end}}</p>
   </div>
 </div>
 
@@ -18,7 +18,7 @@
       </div>
       <div class="field">
         <label for="project-description">项目描述</label>
-        <textarea id="project-description" name="description" rows="4" maxlength="500" placeholder="可选，简单说明项目的用途">{{.FormValue "description"}}</textarea>
+        <textarea id="project-description" name="description" rows="4" maxlength="500" placeholder="可选，简短说明项目用途">{{.FormValue "description"}}</textarea>
       </div>
       <div class="field">
         <label>允许访问的普通成员</label>
@@ -33,9 +33,9 @@
           {{end}}
         </div>
         {{else}}
-        <div class="readonly-box">当前没有普通成员账号，可在“用户管理”中添加成员后再授权。</div>
+        <div class="readonly-box">暂无成员，可在“用户管理”中添加。</div>
         {{end}}
-        <p class="hint">管理员始终可以访问全部项目；普通成员只能查看和操作被勾选授权的项目及其下的服务器。不勾选任何成员时，该项目仅管理员可以访问。</p>
+        <p class="hint">管理员始终可访问全部项目；成员仅可访问被授权项目，未授权时仅管理员可见。</p>
       </div>
       <div class="form-actions-inline">
         <button type="submit" class="btn btn-primary">{{if .IsEdit}}保存修改{{else}}创建项目{{end}}</button>
@@ -52,7 +52,7 @@
       <div><dt>创建时间</dt><dd>{{formatTime .Project.CreatedAt}}</dd></div>
       <div><dt>服务器数量</dt><dd>{{len .Project.Servers}} 台</dd></div>
     </dl>
-    <p class="hint">项目访问授权（<code>allowed_users</code>）与服务器连接配置保存在服务端的 <code>data.yaml</code> 中，服务器密码、私钥与口令均经过加密后存储。</p>
+    <p class="hint">数据保存在 <code>data.yaml</code>，服务器凭据加密存储。</p>
   </section>
   {{end}}
 </div>

@@ -82,7 +82,7 @@
                 <input type="hidden" name="_csrf" value="{{$.CSRF}}">
                 <button type="submit" class="btn btn-sm btn-secondary" title="在项目内克隆这台服务器及其登录账号">克隆</button>
               </form>
-              <form method="post" action="/projects/{{$.Project.ID}}/servers/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除服务器“{{.Name}}”吗？此操作不可恢复。" data-confirm-title="删除服务器" data-confirm-ok="删除" data-confirm-danger>
+              <form method="post" action="/projects/{{$.Project.ID}}/servers/{{.ID}}/delete" class="inline-form" data-confirm="删除服务器“{{.Name}}”？此操作不可恢复。" data-confirm-title="删除服务器" data-confirm-ok="删除" data-confirm-danger>
                 <input type="hidden" name="_csrf" value="{{$.CSRF}}">
                 <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
               </form>
@@ -116,7 +116,7 @@
       <h2 id="batch-account-title">选择登录账号</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint">请为每台要连接的服务器选择本次使用的登录账号，默认选中各服务器的默认账号。</p>
+    <p class="hint">为每台服务器选择登录账号，默认使用各自默认账号。</p>
     <div class="batch-account-list" id="batch-account-list"></div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
@@ -130,7 +130,7 @@
       <h2 id="single-connect-title">选择登录账号</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint">请选择连接 <strong id="single-connect-server"></strong> 使用的登录账号。</p>
+    <p class="hint">选择连接 <strong id="single-connect-server"></strong> 使用的登录账号。</p>
     <div class="single-connect-accounts" id="single-connect-accounts"></div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
@@ -145,7 +145,7 @@
       <h2 id="batch-export-title">批量导出服务器</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint">将已勾选的 <strong id="batch-export-count">0</strong> 台服务器配置（含登录账号）复制到目标项目。目标项目中的分组名将自动设为“原分组名-原项目名-导出时间”，原分组为空时使用“未分组”。</p>
+    <p class="hint">复制已选 <strong id="batch-export-count">0</strong> 台服务器及登录账号，分组名设为“原分组名-原项目名-导出时间”，空分组使用“未分组”。</p>
     <div class="field">
       <label for="batch-export-target">目标项目 <em>*</em></label>
       <select id="batch-export-target" name="target_project_id" required>

@@ -386,11 +386,11 @@
           return checkbox.checked;
         });
         if (checkedBoxes.length === 0) {
-          showAlert('请先勾选要打开的服务器。');
+          showAlert('请先勾选服务器。');
           return;
         }
         if (checkedBoxes.length > maxBatchTabs) {
-          showAlert('一次最多只能同时打开 ' + maxBatchTabs + ' 台服务器终端。');
+          showAlert('最多同时打开 ' + maxBatchTabs + ' 台终端。');
           return;
         }
         batchAccountList.textContent = '';
@@ -526,7 +526,7 @@
           return checkbox.checked;
         });
         if (checkedBoxes.length === 0) {
-          showAlert('请先勾选要导出的服务器。');
+          showAlert('请先勾选服务器。');
           return;
         }
         batchExportForm.querySelectorAll('input[name="server_ids"]').forEach(function (input) {
@@ -704,7 +704,7 @@
         var file = event.dataTransfer.files[0];
         if (!assignDroppedFile(input, event.dataTransfer, file)) {
           syncFileDropzone(dropzone);
-          showAlert('当前浏览器无法接收拖入的文件，请点击选择文件。');
+          showAlert('无法接收拖入文件，请点击选择。');
           return;
         }
         syncFileDropzone(dropzone);
@@ -922,11 +922,11 @@
           body: params.toString()
         }).then(function (response) {
           if (!response.ok) {
-            throw new Error('导出失败，请刷新页面后重试（HTTP ' + response.status + '）。');
+            throw new Error('导出失败（HTTP ' + response.status + '），请刷新页面。');
           }
           var password = response.headers.get('X-Export-Password') || '';
           if (!/^[A-Za-z0-9]{6}$/.test(password)) {
-            throw new Error('导出响应缺少有效的导出密码，请刷新页面后重试。');
+            throw new Error('导出失败：响应缺少导出密码，请刷新页面。');
           }
           var fileName = parseExportFileName(response.headers.get('Content-Disposition') || '');
           return response.blob().then(function (blob) {

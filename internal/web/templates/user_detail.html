@@ -3,7 +3,7 @@
   <div>
     <a class="back-link" href="/users">← 返回用户列表</a>
     <h1>用户管理</h1>
-    <p class="page-subtitle">管理成员“{{.Target.Username}}”的密码、角色与账号状态。</p>
+    <p class="page-subtitle">管理成员密码与角色</p>
   </div>
 </div>
 
@@ -18,7 +18,7 @@
 <div class="settings-grid">
   <section class="card settings-card">
     <h2>重置密码</h2>
-    <p class="hint">重置后，该用户的其他登录会话会立即失效，需要使用新密码重新登录。</p>
+    <p class="hint">重置后该用户其他会话将立即失效。</p>
     <form method="post" action="/users/{{.Target.ID}}/password" class="form-stack" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">
@@ -39,10 +39,10 @@
   <section class="card settings-card">
     <h2>角色管理</h2>
     {{if .IsSelf}}
-    <p class="hint">不能修改自己的角色，请让其他管理员操作。</p>
+    <p class="hint">不能修改自己的角色。</p>
     <div class="readonly-box">当前角色：<strong>{{.Target.Role.Label}}</strong></div>
     {{else}}
-    <p class="hint">管理员可以管理项目、成员与服务器配置，并始终可以访问全部项目；普通成员只能查看和操作被授权项目及其下的服务器，授权可在项目编辑页面配置。</p>
+    <p class="hint">管理员可访问全部项目；普通成员仅可访问被授权项目，授权在项目编辑页配置。</p>
     <form method="post" action="/users/{{.Target.ID}}/role" class="form-stack">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">
@@ -64,11 +64,11 @@
     {{if .IsSelf}}
     <p class="hint">不能删除当前登录的账号。</p>
     {{else}}
-    <p class="hint">删除后该用户将无法登录，且其登录会话会立即失效。系统至少需要保留一名管理员。</p>
+    <p class="hint">删除后该用户会话立即失效；系统至少保留一名管理员。</p>
     {{end}}
   </div>
   {{if not .IsSelf}}
-  <form method="post" action="/users/{{.Target.ID}}/delete" class="inline-form" data-confirm="确定要删除成员“{{.Target.Username}}”吗？此操作不可恢复。" data-confirm-title="删除用户" data-confirm-ok="删除" data-confirm-danger>
+  <form method="post" action="/users/{{.Target.ID}}/delete" class="inline-form" data-confirm="删除成员“{{.Target.Username}}”？此操作不可恢复。" data-confirm-title="删除用户" data-confirm-ok="删除" data-confirm-danger>
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     <button type="submit" class="btn btn-danger">删除用户</button>
   </form>

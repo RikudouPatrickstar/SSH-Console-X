@@ -3,7 +3,7 @@
   <div class="auth-card-head">
     <span class="auth-kicker">首次使用</span>
     <h1>初始化系统</h1>
-    <p>首次使用请创建首个项目和首位管理员账号，登录后管理员还可以继续创建更多项目并添加其他成员。</p>
+    <p>创建首个项目和首位管理员账号</p>
   </div>
   {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
   <form method="post" action="/setup" class="form-stack" autocomplete="off">
@@ -12,7 +12,7 @@
       <div class="field field-full">
         <label for="setup-token">初始化令牌 <em>*</em></label>
         <input id="setup-token" name="setup_token" required autofocus autocomplete="off" placeholder="请输入服务启动日志中打印的初始化令牌">
-        <p class="hint">为安全起见，首次初始化需要输入服务启动日志中打印的一次性初始化令牌。</p>
+        <p class="hint">填写服务启动日志中的初始化令牌。</p>
       </div>
       <div class="field field-full">
         <label for="project-name">首个项目名称 <em>*</em></label>
@@ -20,7 +20,7 @@
       </div>
       <div class="field field-full">
         <label for="project-desc">项目描述</label>
-        <input id="project-desc" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，简单说明项目的用途">
+        <input id="project-desc" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，简短说明项目用途">
       </div>
     </div>
     <div class="form-divider"><span>管理员账号</span></div>

@@ -247,12 +247,12 @@ func (s *Server) handleServerExport(w http.ResponseWriter, r *http.Request, sess
 	}
 	targetID := strings.TrimSpace(r.PostFormValue("target_project_id"))
 	if targetID == "" {
-		s.renderServerExportError(w, r, "请选择要导出到的目标项目")
+		s.renderServerExportError(w, r, "请选择目标项目。")
 		return
 	}
 	target, err := s.store.GetProject(targetID)
 	if err != nil {
-		s.renderServerExportError(w, r, "目标项目不存在或已被删除")
+		s.renderServerExportError(w, r, "目标项目不存在或已被删除。")
 		return
 	}
 	serverIDs := r.PostForm["server_ids"]
@@ -260,11 +260,11 @@ func (s *Server) handleServerExport(w http.ResponseWriter, r *http.Request, sess
 	if err != nil {
 		switch {
 		case errors.Is(err, config.ErrProjectNotFound):
-			s.renderServerExportError(w, r, "项目不存在或已被删除")
+			s.renderServerExportError(w, r, "项目不存在或已被删除。")
 		case errors.Is(err, config.ErrServerNotFound):
-			s.renderServerExportError(w, r, "所选服务器配置不存在或已被删除，请返回项目列表刷新后重试")
+			s.renderServerExportError(w, r, "所选服务器不存在或已被删除。")
 		case errors.Is(err, config.ErrAccountNotFound):
-			s.renderServerExportError(w, r, "所选服务器缺少登录账号，无法导出")
+			s.renderServerExportError(w, r, "所选服务器缺少登录账号。")
 		default:
 			s.renderServerExportError(w, r, err.Error())
 		}
@@ -594,7 +594,7 @@ func friendlyServerError(err error) string {
 	case errors.Is(err, config.ErrLastAccount):
 		return "服务器至少需要保留一个登录账号。"
 	case errors.Is(err, config.ErrDeleteDefaultAccount):
-		return "不能删除当前默认账号，请先将其他账号设为默认并保存。"
+		return "请先切换默认账号并保存后再删除。"
 	default:
 		return err.Error()
 	}

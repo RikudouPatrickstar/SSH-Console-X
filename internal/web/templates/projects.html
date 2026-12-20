@@ -42,7 +42,7 @@
           <button type="submit" class="btn btn-sm btn-secondary" title="克隆项目及其全部服务器配置">克隆</button>
         </form>
         <button type="button" class="btn btn-sm btn-secondary" data-export-project data-project-name="{{.Name}}" data-export-action="/projects/{{.ID}}/export">导出</button>
-        <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除项目“{{.Name}}”吗？项目下的 {{len .Servers}} 台服务器配置也会一并删除，此操作不可恢复。" data-confirm-title="删除项目" data-confirm-ok="删除" data-confirm-danger>
+        <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="删除项目“{{.Name}}”？其下 {{len .Servers}} 台服务器将一并删除，不可恢复。" data-confirm-title="删除项目" data-confirm-ok="删除" data-confirm-danger>
           <input type="hidden" name="_csrf" value="{{$.CSRF}}">
           <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
         </form>
@@ -78,14 +78,14 @@
       <h2 id="project-export-title">导出项目</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint" id="project-export-intro">确认导出项目“<strong id="project-export-name"></strong>”为 <code>.scx-proj</code> 迁移包？</p>
-    <p class="hint" id="project-export-result-intro" hidden>已将项目“<strong id="project-export-result-name"></strong>”导出为 <code>.scx-proj</code> 迁移包，以下是自动生成的密码。</p>
+    <p class="hint" id="project-export-intro">导出项目“<strong id="project-export-name"></strong>”为 <code>.scx-proj</code> 迁移包？</p>
+    <p class="hint" id="project-export-result-intro" hidden>项目“<strong id="project-export-result-name"></strong>”已导出，以下是导出密码。</p>
     <div class="field" id="project-export-password-box" hidden>
       <div class="password-wrap">
         <input id="project-export-password" type="text" readonly value="" class="mono export-password-input" aria-label="导出密码">
         <button type="button" id="project-export-copy" class="password-toggle">复制</button>
       </div>
-      <p class="hint">请<strong>立即复制</strong>并通过其他渠道告知导入方，<strong>关闭后不再显示</strong>。</p>
+      <p class="hint">请<strong>立即复制</strong>并告知导入方，<strong>关闭后不再显示</strong>。</p>
     </div>
     <div id="project-export-error" class="alert alert-error" role="alert" hidden></div>
     <div class="modal-actions" id="project-export-actions">
@@ -105,7 +105,7 @@
       <h2 id="project-import-title">导入项目</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint">导入 <code>.scx-proj</code> 迁移包为新项目，新项目默认<strong>仅管理员可访问</strong>。</p>
+    <p class="hint">导入为新项目，默认<strong>仅管理员可访问</strong>。</p>
     <div class="field">
       <span class="field-label">迁移包（最大 {{.ProjectPackageMaxMB}} MiB） <em>*</em></span>
       <label class="file-dropzone" id="project-import-dropzone" for="project-import-file" data-file-dropzone>

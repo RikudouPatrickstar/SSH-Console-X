@@ -226,7 +226,7 @@
       }
       if (!tab.token) {
         tab.filesLoading = false;
-        tab.filesError = '缺少终端会话标识，请刷新终端页面后重试。';
+        tab.filesError = '缺少终端会话标识，请刷新页面。';
         if (tab === app.activeTab && app.filesPanelOpen) {
           updateModeUI(tab);
           renderFileList(tab);
@@ -392,7 +392,7 @@
       }
       els.filesListEl.textContent = '';
       if (!tab.connected) {
-        appendFileEmptyState('终端已断开，请重新连接终端后再管理文件。');
+        appendFileEmptyState('终端已断开，请重新连接。');
         return;
       }
       if (tab.filesLoading || (!tab.filesLoaded && !tab.filesError)) {
@@ -418,7 +418,7 @@
         return;
       }
       if (!tab.fileEntries.length) {
-        appendFileEmptyState('当前目录为空，可点击“上传文件”或将文件拖拽到终端上传。');
+        appendFileEmptyState('当前目录为空，可上传或拖入文件。');
         return;
       }
 

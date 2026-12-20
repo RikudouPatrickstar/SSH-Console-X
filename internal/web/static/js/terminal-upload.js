@@ -13,7 +13,7 @@
     var maxConcurrentUploads = 2;
 
     var confirmOverwrite = function (fileName) {
-      var message = '目标目录中已存在同名文件“' + fileName + '”，是否覆盖？';
+      var message = '同名文件“' + fileName + '”已存在，是否覆盖？';
       if (global.SSHConsoleModal) {
         return global.SSHConsoleModal.confirm({
           title: '文件已存在',
@@ -280,7 +280,7 @@
         return;
       }
       if (!tab || !tab.connected) {
-        addTransferFailure(tab, files[0].name, '终端未连接，无法上传文件');
+        addTransferFailure(tab, files[0].name, '终端未连接，无法上传');
         return;
       }
       var maxMB = app.maxUploadSizeMB;
@@ -427,7 +427,7 @@
       }
       var tab = app.activeTab;
       if (!tab || !tab.connected) {
-        addTransferFailure(tab, files[0].name, '终端未连接，无法上传文件');
+        addTransferFailure(tab, files[0].name, '终端未连接，无法上传');
         return;
       }
       // 拖拽到终端界面时由服务端按当前标签终端的当前目录保存。

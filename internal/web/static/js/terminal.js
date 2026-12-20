@@ -73,7 +73,7 @@
 
   if (typeof Terminal === 'undefined' || typeof FitAddon === 'undefined') {
     if (els.panesEl) {
-      els.panesEl.textContent = '终端组件加载失败，请刷新页面后重试。';
+      els.panesEl.textContent = '终端组件加载失败，请刷新页面。';
     }
     if (els.statusText) {
       els.statusText.textContent = '组件加载失败';
@@ -456,7 +456,7 @@
       // 连续自动重连失败达到上限，停止重试并提示用户手动处理（例如会话过期需重新登录）。
       tab.autoReconnect = false;
       updateTabState(tab, 'error', '连接失败');
-      tab.terminal.write('\r\n\x1b[31m自动重连失败，请检查网络或刷新页面后重试。\x1b[0m\r\n');
+      tab.terminal.write('\r\n\x1b[31m自动重连失败，请检查网络或刷新页面。\x1b[0m\r\n');
       return;
     }
     var exponent = Math.min(tab.reconnectAttempts, reconnectMaxExponent);
@@ -712,7 +712,7 @@
 
   function toggleSyncInput() {
     if (!app.syncInputEnabled) {
-      var message = '开启同步输入后，在任意参与同步的终端中输入的按键都会同时发送到所有参与同步的已连接终端，请确认是否继续。';
+      var message = '确认开启同步输入？输入将同时发送到所有参与同步的终端。';
       if (global.SSHConsoleModal) {
         global.SSHConsoleModal.confirm({
           title: '开启同步输入',

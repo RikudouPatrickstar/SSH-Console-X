@@ -4,7 +4,7 @@
     <a class="back-link" href="/projects/{{.Project.ID}}">← 返回服务器列表</a>
     <h1>{{if .IsEdit}}编辑服务器{{else}}新增服务器{{end}}</h1>
     <p class="page-subtitle">
-      {{if .IsEdit}}修改服务器信息并选择默认登录账号；登录账号的密码、私钥与口令请进入账号编辑页修改。{{else}}填写服务器主机信息与首个登录账号，保存后即可在浏览器中连接。{{end}}
+      {{if .IsEdit}}修改服务器信息与默认账号{{else}}填写服务器信息与首个登录账号{{end}}
     </p>
   </div>
 </div>
@@ -35,11 +35,11 @@
       </div>
       <div class="field">
         <label for="server-description">备注</label>
-        <input id="server-description" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，简单说明这台服务器的用途">
+        <input id="server-description" name="description" value="{{.FormValue "description"}}" maxlength="500" placeholder="可选，简短说明服务器用途">
       </div>
     </div>
     {{if .IsEdit}}
-    <p class="hint form-hint">修改主机地址或端口后，已信任的主机密钥指纹会被自动清除，下次连接时需要重新确认；所有登录账号共享该主机指纹。</p>
+    <p class="hint form-hint">修改主机或端口会清除主机指纹；所有账号共享该指纹。</p>
     {{end}}
   </section>
 
@@ -48,7 +48,7 @@
     <div class="section-head">
       <div>
         <h2>登录账号</h2>
-        <p class="hint">单选框选中的账号为默认账号，用于列表「连接」按钮和批量连接的初始选择；保存服务器信息时一并生效。</p>
+        <p class="hint">选中的账号为默认账号，用于批量连接初始选择。</p>
       </div>
       <a class="btn btn-sm btn-secondary" href="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts/new">＋ 新增账号</a>
     </div>
@@ -75,7 +75,7 @@
             <td>
               <div class="row-actions">
                 <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/edit">编辑</a>
-                <button type="submit" form="delete-account-{{.ID}}" class="btn btn-sm btn-danger-ghost"{{if eq $.Server.DefaultAccountID .ID}} title="默认账号需先切换默认项并保存后才能删除"{{end}}>删除</button>
+                <button type="submit" form="delete-account-{{.ID}}" class="btn btn-sm btn-danger-ghost"{{if eq $.Server.DefaultAccountID .ID}} title="默认账号需先切换并保存后删除"{{end}}>删除</button>
               </div>
             </td>
           </tr>
@@ -87,7 +87,7 @@
   {{else}}
   <section class="form-section">
     <h2>首个登录账号</h2>
-    <p class="hint form-hint">新服务器需要配置至少一个登录账号，保存后该账号自动成为默认账号，后续可在服务器编辑页继续添加其他账号。</p>
+    <p class="hint form-hint">首个账号自动设为默认账号，后续可继续添加。</p>
     <div class="form-grid account-info-grid">
       <div class="field">
         <label for="server-username">SSH 用户名 <em>*</em></label>
@@ -126,7 +126,7 @@
 
       <div class="field field-full">
         <label for="server-account-description">账号备注</label>
-        <input id="server-account-description" name="account_description" value="{{.FormValue "account_description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
+        <input id="server-account-description" name="account_description" value="{{.FormValue "account_description"}}" maxlength="500" placeholder="可选，简短说明账号用途">
       </div>
     </div>
   </section>
@@ -140,7 +140,7 @@
 
 {{if .IsEdit}}
 {{range .Server.Accounts}}
-<form id="delete-account-{{.ID}}" method="post" action="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/delete" hidden data-confirm="确定要删除登录账号“{{.Username}}”吗？此操作不可恢复。" data-confirm-title="删除登录账号" data-confirm-ok="删除" data-confirm-danger>
+<form id="delete-account-{{.ID}}" method="post" action="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/delete" hidden data-confirm="删除登录账号“{{.Username}}”？此操作不可恢复。" data-confirm-title="删除登录账号" data-confirm-ok="删除" data-confirm-danger>
   <input type="hidden" name="_csrf" value="{{$.CSRF}}">
 </form>
 {{end}}
@@ -150,14 +150,14 @@
   <div>
     <h2>已信任的主机密钥指纹</h2>
     <code class="fingerprint-value">{{.Server.HostKeyFingerprint}}</code>
-    <p class="hint">首次连接时自动记录并信任该指纹，后续使用任意登录账号连接都会校验是否一致。</p>
+    <p class="hint">首次连接时自动记录，后续所有账号连接均会校验。</p>
   </div>
 </div>
-<form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="确定要清除已信任的主机密钥指纹吗？下次连接时将重新信任新的主机密钥。" data-confirm-title="重置主机密钥指纹" data-confirm-ok="清除指纹" data-confirm-danger>
+<form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="清除已信任的主机密钥指纹？下次连接将重新信任。" data-confirm-title="重置主机密钥指纹" data-confirm-ok="清除指纹" data-confirm-danger>
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
   <div>
     <h2>重置主机密钥指纹</h2>
-    <p class="hint">如果服务器重装系统或更换了主机密钥，可以清除旧指纹；清除后请确认首次连接时的新指纹可信。</p>
+    <p class="hint">服务器更换主机密钥后可清除指纹，下次连接将重新信任。</p>
   </div>
   <button type="submit" class="btn btn-secondary">清除指纹</button>
 </form>

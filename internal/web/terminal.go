@@ -72,18 +72,18 @@ func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request, sess
 func (s *Server) resolveTerminalTarget(w http.ResponseWriter, r *http.Request, projectID, serverID, accountID string) (*config.Server, *config.ServerAccount, error) {
 	server, err := s.store.GetServer(projectID, serverID)
 	if err != nil {
-		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "所选服务器配置不存在或已被删除，请返回服务器列表重试。")
+		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "服务器不存在或已被删除。")
 		return nil, nil, err
 	}
 	if accountID == "" {
 		err = errors.New("缺少登录账号")
-		s.renderError(w, r, http.StatusBadRequest, "未选择登录账号", "请先在服务器列表中选择要使用的登录账号。")
+		s.renderError(w, r, http.StatusBadRequest, "未选择登录账号", "请先选择登录账号。")
 		return nil, nil, err
 	}
 	account := server.AccountByID(accountID)
 	if account == nil {
 		err = config.ErrAccountNotFound
-		s.renderError(w, r, http.StatusNotFound, "登录账号不存在", "所选登录账号不存在或已被删除，请返回服务器列表重试。")
+		s.renderError(w, r, http.StatusNotFound, "登录账号不存在", "登录账号不存在或已被删除。")
 		return nil, nil, err
 	}
 	return server, account, nil
@@ -102,7 +102,7 @@ func (s *Server) handleTerminalsPage(w http.ResponseWriter, r *http.Request, ses
 	}
 	rawTargets := r.URL.Query()["target"]
 	if len(rawTargets) == 0 {
-		s.renderError(w, r, http.StatusBadRequest, "未选择服务器", "请先在服务器列表中勾选要打开的服务器。")
+		s.renderError(w, r, http.StatusBadRequest, "未选择服务器", "请先勾选服务器。")
 		return
 	}
 	type rawTarget struct {
@@ -116,7 +116,7 @@ func (s *Server) handleTerminalsPage(w http.ResponseWriter, r *http.Request, ses
 		serverID = strings.TrimSpace(serverID)
 		accountID = strings.TrimSpace(accountID)
 		if !found || serverID == "" || accountID == "" {
-			s.renderError(w, r, http.StatusBadRequest, "连接目标无效", "连接目标格式不正确，请返回服务器列表重新选择。")
+			s.renderError(w, r, http.StatusBadRequest, "连接目标无效", "连接目标格式不正确。")
 			return
 		}
 		key := serverID + "\x00" + accountID
@@ -127,11 +127,11 @@ func (s *Server) handleTerminalsPage(w http.ResponseWriter, r *http.Request, ses
 		targets = append(targets, rawTarget{serverID: serverID, accountID: accountID})
 	}
 	if len(targets) == 0 {
-		s.renderError(w, r, http.StatusBadRequest, "未选择服务器", "请先在服务器列表中勾选要打开的服务器。")
+		s.renderError(w, r, http.StatusBadRequest, "未选择服务器", "请先勾选服务器。")
 		return
 	}
 	if len(targets) > maxTabs {
-		s.renderError(w, r, http.StatusBadRequest, "终端数量超出限制", fmt.Sprintf("一次最多同时打开 %d 台服务器终端，请减少选择后重试。", maxTabs))
+		s.renderError(w, r, http.StatusBadRequest, "终端数量超出限制", fmt.Sprintf("一次最多同时打开 %d 台终端。", maxTabs))
 		return
 	}
 	resolved := make([]terminalTarget, 0, len(targets))
@@ -203,7 +203,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 	accountID := strings.TrimSpace(r.URL.Query().Get("account"))
 	if accountID == "" {
-		http.Error(w, "缺少登录账号，请返回服务器列表重新选择。", http.StatusBadRequest)
+		http.Error(w, "缺少登录账号。", http.StatusBadRequest)
 		return
 	}
 	account := server.AccountByID(accountID)
