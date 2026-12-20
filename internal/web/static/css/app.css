@@ -2450,6 +2450,68 @@ body.terminal-body {
   scrollbar-color: #525252 #171717;
 }
 
+/* 移动端终端快捷键栏 */
+.terminal-special-keys {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #262626;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.terminal-special-keys::-webkit-scrollbar {
+  display: none;
+}
+
+.terminal-special-key {
+  flex: 0 0 auto;
+  min-width: 42px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e5e5;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.terminal-special-key-icon {
+  min-width: 36px;
+  padding: 0 8px;
+  font-size: 15px;
+}
+
+.terminal-special-key:active {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.terminal-special-key.is-active {
+  background: #d4d4d4;
+  border-color: #d4d4d4;
+  color: #171717;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .terminal-special-keys {
+    display: flex;
+  }
+}
+
 /* 拖拽上传遮罩 */
 .terminal-drop-overlay {
   position: absolute;

@@ -62,6 +62,7 @@
     page: page,
     tabbar: document.getElementById('terminal-tabbar'),
     tabsBar: document.getElementById('terminal-tabs'),
+    specialKeysBar: document.getElementById('terminal-special-keys'),
     tabsPrevButton: document.getElementById('terminal-tabs-prev'),
     tabsNextButton: document.getElementById('terminal-tabs-next'),
     tabMenu: document.getElementById('terminal-tab-menu'),
@@ -530,6 +531,171 @@
     });
   }
 
+  // ===== 终端快捷键与修饰键 =====
+
+  // 刷新快捷键栏中 Ctrl / Alt / Shift 的选中状态。
+  function updateSpecialKeyUI() {
+    if (!els.specialKeysBar) {
+      return;
+    }
+    var modifiers = app.activeTab && app.activeTab.modifiers
+      ? app.activeTab.modifiers
+      : { ctrl: false, alt: false, shift: false };
+    els.specialKeysBar.querySelectorAll('[data-modifier]').forEach(function (button) {
+      var name = button.getAttribute('data-modifier');
+      var active = Boolean(modifiers[name]);
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  // 清除指定标签的修饰键状态。
+  function resetTabModifiers(tab) {
+    if (!tab || !tab.modifiers) {
+      return;
+    }
+    tab.modifiers.ctrl = false;
+    tab.modifiers.alt = false;
+    tab.modifiers.shift = false;
+    if (tab === app.activeTab) {
+      updateSpecialKeyUI();
+    }
+  }
+
+  // 将字符转换为 Ctrl 组合对应的控制字符。
+  function applyControlModifier(ch) {
+    if (!ch) {
+      return ch;
+    }
+    var code = ch.charCodeAt(0);
+    if (code >= 97 && code <= 122) {
+      return String.fromCharCode(code - 96);
+    }
+    if (code >= 65 && code <= 90) {
+      return String.fromCharCode(code - 64);
+    }
+    switch (ch) {
+      case '@':
+      case ' ':
+        return '\x00';
+      case '[':
+        return '\x1b';
+      case '\\':
+        return '\x1c';
+      case ']':
+        return '\x1d';
+      case '^':
+        return '\x1e';
+      case '_':
+        return '\x1f';
+      case '?':
+        return '\x7f';
+      default:
+        return ch;
+    }
+  }
+
+  var shiftSymbolMap = {
+    '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^', '7': '&', '8': '*', '9': '(', '0': ')',
+    '-': '_', '=': '+', '[': '{', ']': '}', '\\': '|', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?', '`': '~'
+  };
+
+  // 将当前标签的 Ctrl / Alt / Shift 状态应用到软键盘输入，发送后自动清除修饰状态。
+  function applyTerminalModifiers(tab, data) {
+    if (!tab || !tab.modifiers) {
+      return data;
+    }
+    var modifiers = tab.modifiers;
+    if (!modifiers.ctrl && !modifiers.alt && !modifiers.shift) {
+      return data;
+    }
+    var result = data;
+    if (typeof data === 'string' && data.length === 1) {
+      var code = data.charCodeAt(0);
+      if (modifiers.shift) {
+        if (code >= 97 && code <= 122) {
+          result = String.fromCharCode(code - 32);
+        } else if (shiftSymbolMap[data]) {
+          result = shiftSymbolMap[data];
+        }
+      }
+      if (modifiers.ctrl) {
+        result = applyControlModifier(result);
+      }
+      if (modifiers.alt) {
+        result = '\x1b' + result;
+      }
+    }
+    resetTabModifiers(tab);
+    return result;
+  }
+
+  // 根据当前修饰键生成快捷键对应的终端转义序列。
+  function buildSpecialKeySequence(key, modifiers) {
+    modifiers = modifiers || {};
+    var shift = Boolean(modifiers.shift);
+    var alt = Boolean(modifiers.alt);
+    var ctrl = Boolean(modifiers.ctrl);
+    var modCode = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+    var cursorKey = function (letter) {
+      return modCode > 1 ? '\x1b[1;' + modCode + letter : '\x1b[' + letter;
+    };
+    var tildeKey = function (number) {
+      return modCode > 1 ? '\x1b[' + number + ';' + modCode + '~' : '\x1b[' + number + '~';
+    };
+    switch (key) {
+      case 'esc':
+        return '\x1b';
+      case 'tab':
+        return shift ? '\x1b[Z' : '\t';
+      case 'up':
+        return cursorKey('A');
+      case 'down':
+        return cursorKey('B');
+      case 'right':
+        return cursorKey('C');
+      case 'left':
+        return cursorKey('D');
+      case 'home':
+        return cursorKey('H');
+      case 'end':
+        return cursorKey('F');
+      case 'pgup':
+        return tildeKey(5);
+      case 'pgdn':
+        return tildeKey(6);
+      case 'del':
+        return tildeKey(3);
+      default:
+        return '';
+    }
+  }
+
+  // 处理快捷键栏按钮：修饰键切换状态，其他按键发送到当前活动终端。
+  function dispatchSpecialKey(key, modifier) {
+    var tab = app.activeTab;
+    if (!tab) {
+      return;
+    }
+    if (modifier) {
+      if (!tab.modifiers) {
+        tab.modifiers = { ctrl: false, alt: false, shift: false };
+      }
+      tab.modifiers[modifier] = !tab.modifiers[modifier];
+      updateSpecialKeyUI();
+      return;
+    }
+    if (!tab.connected) {
+      resetTabModifiers(tab);
+      return;
+    }
+    var sequence = buildSpecialKeySequence(key, tab.modifiers);
+    resetTabModifiers(tab);
+    if (sequence) {
+      handleTabInput(tab, sequence);
+    }
+  }
+
   function handleSocketMessage(tab, event) {
     if (typeof event.data === 'string') {
       var message = null;
@@ -750,6 +916,7 @@
     }
     app.activeTab = tab;
     tab.paneEl.hidden = false;
+    updateSpecialKeyUI();
     updateTabBar();
     updateActiveHeader();
     if (app.filesPanelOpen && tab.connected && !tab.filesLoaded) {
@@ -1038,6 +1205,7 @@
       connected: false,
       status: 'connecting',
       syncEnabled: true,
+      modifiers: { ctrl: false, alt: false, shift: false },
       closed: false,
       terminalCwd: '',
       browsePath: '',
@@ -1097,7 +1265,7 @@
       closeTab(tab);
     });
     terminal.onData(function (data) {
-      handleTabInput(tab, data);
+      handleTabInput(tab, applyTerminalModifiers(tab, data));
     });
 
     els.tabsBar.appendChild(tabEl);
@@ -1437,6 +1605,33 @@
       }
     }
   });
+  if (els.specialKeysBar) {
+    Array.prototype.slice.call(els.specialKeysBar.querySelectorAll('.terminal-special-key')).forEach(function (button) {
+      var handledAt = 0;
+      var trigger = function (event) {
+        if (event && event.cancelable) {
+          event.preventDefault();
+        }
+        handledAt = Date.now();
+        var modifier = button.getAttribute('data-modifier');
+        var key = button.getAttribute('data-key');
+        dispatchSpecialKey(key, modifier);
+      };
+      button.addEventListener('pointerdown', function (event) {
+        if (event.pointerType === 'mouse' && event.button !== 0) {
+          return;
+        }
+        trigger(event);
+      });
+      button.addEventListener('click', function (event) {
+        if (Date.now() - handledAt < 500) {
+          return;
+        }
+        trigger(event);
+      });
+    });
+  }
+  updateSpecialKeyUI();
   if (els.syncButton) {
     els.syncButton.addEventListener('click', toggleSyncInput);
   }
