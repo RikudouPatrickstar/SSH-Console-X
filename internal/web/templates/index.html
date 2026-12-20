@@ -49,26 +49,26 @@
         {{$server := .}}{{$default := .DefaultAccount}}
         <tr class="server-row" data-search="{{.Name}} {{if .Group}}{{.Group}}{{else}}未分组{{end}} {{.Host}} {{.Description}}{{range .Accounts}} {{.Username}} {{.Description}}{{end}}" data-default-account-id="{{.DefaultAccountID}}">
           <td class="cell-select"><input type="checkbox" class="server-select" value="{{.ID}}" aria-label="选择服务器 {{.Name}}"></td>
-          <td>
+          <td class="server-cell-main">
             <div class="cell-title">{{.Name}}</div>
             {{if .Description}}<div class="cell-desc">{{.Description}}</div>{{end}}
           </td>
-          <td>
+          <td class="server-cell-address">
             {{if $default}}<span class="mono">{{$default.Username}}@{{.Host}}:{{.Port}}</span>{{else}}<span class="mono">{{.Host}}:{{.Port}}</span>{{end}}
             {{if gt (len .Accounts) 1}}<div class="cell-desc">共 {{len .Accounts}} 个登录账号</div>{{end}}
           </td>
-          <td>
+          <td class="server-cell-auth">
             {{if $default}}<span class="badge badge-{{$default.AuthType}}">{{$default.AuthType.Label}}</span>{{end}}
             {{if gt (len .Accounts) 1}}<span class="badge badge-muted">多账号</span>{{end}}
           </td>
-          <td>
+          <td class="server-cell-trust">
             {{if .HostKeyFingerprint}}
             <span class="badge badge-ok" title="{{.HostKeyFingerprint}}">已信任</span>
             {{else}}
             <span class="badge badge-muted">待首次连接</span>
             {{end}}
           </td>
-          <td>
+          <td class="server-cell-actions">
             <div class="row-actions">
               {{if $default}}
                 {{if gt (len .Accounts) 1}}

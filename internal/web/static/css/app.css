@@ -3544,3 +3544,375 @@ body.terminal-body {
     max-width: 100%;
   }
 }
+
+/* ===== 移动端管理列表卡片化与按钮触控优化 ===== */
+@media (max-width: 900px) {
+  .table-scroll {
+    overflow: visible;
+  }
+
+  .data-table {
+    min-width: 0;
+  }
+
+  /* 顶部操作按钮：自动两列等宽，奇数个时最后一个占满整行 */
+  .page-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .page-actions > * {
+    width: 100%;
+  }
+
+  .page-actions > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .page-actions .btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  /* 服务器列表卡片 */
+  #server-table {
+    display: block;
+  }
+
+  #server-table thead {
+    display: none;
+  }
+
+  #server-table tbody.server-group {
+    display: block;
+  }
+
+  #server-table tbody.server-group + tbody.server-group {
+    margin-top: 8px;
+  }
+
+  #server-table .server-group-row {
+    display: block;
+  }
+
+  #server-table .server-group-row td {
+    display: block;
+    padding: 10px 14px;
+  }
+
+  #server-table tr.server-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "select main trust"
+      "select address auth"
+      "actions actions actions";
+    gap: 6px 10px;
+    padding: 14px 14px 12px;
+    border-bottom: 1px solid #eef2f7;
+    background: #ffffff;
+  }
+
+  #server-table tr.server-row:last-child {
+    border-bottom: none;
+  }
+
+  #server-table tr.server-row:hover {
+    background: #ffffff;
+  }
+
+  #server-table tr.server-row td {
+    display: block;
+    padding: 0;
+    border: none;
+    font-size: 13px;
+  }
+
+  #server-table .cell-select {
+    grid-area: select;
+    width: auto;
+    padding: 2px 0 0 !important;
+  }
+
+  #server-table .server-cell-main {
+    grid-area: main;
+    min-width: 0;
+  }
+
+  #server-table .server-cell-main .cell-title {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  #server-table .server-cell-address {
+    grid-area: address;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    word-break: break-all;
+  }
+
+  #server-table .server-cell-address .cell-desc {
+    max-width: none;
+    margin-top: 2px;
+  }
+
+  #server-table .server-cell-auth {
+    grid-area: auth;
+    justify-self: end;
+    align-self: start;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  #server-table .server-cell-trust {
+    grid-area: trust;
+    justify-self: end;
+    align-self: start;
+  }
+
+  #server-table .server-cell-actions {
+    grid-area: actions;
+    margin-top: 2px;
+    padding-top: 8px !important;
+    border-top: 1px dashed var(--border) !important;
+  }
+
+  #server-table .server-cell-actions .row-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+    gap: 6px;
+    justify-content: stretch;
+  }
+
+  #server-table .server-cell-actions .row-actions > .btn,
+  #server-table .server-cell-actions .row-actions > .inline-form {
+    width: 100%;
+  }
+
+  #server-table .server-cell-actions .row-actions > .inline-form {
+    display: flex;
+  }
+
+  #server-table .server-cell-actions .row-actions > .inline-form > .btn {
+    width: 100%;
+  }
+
+  #server-table .server-cell-actions .btn {
+    min-height: 38px;
+    padding: 6px 8px;
+  }
+
+  #server-table .cell-desc {
+    max-width: none;
+  }
+
+  /* 用户列表卡片 */
+  .users-table {
+    display: block;
+  }
+
+  .users-table thead {
+    display: none;
+  }
+
+  .users-table tbody {
+    display: block;
+  }
+
+  .users-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #eef2f7;
+  }
+
+  .users-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .users-table td {
+    display: block;
+    padding: 0;
+    border: none;
+    font-size: 13px;
+  }
+
+  .users-table td:nth-child(2) {
+    justify-self: end;
+  }
+
+  .users-table td:nth-child(3) {
+    display: none;
+  }
+
+  .users-table td:nth-child(4) {
+    grid-column: 1 / -1;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+  }
+
+  .users-table .row-actions {
+    justify-content: flex-start;
+  }
+
+  .users-table .row-actions .btn {
+    min-height: 38px;
+    padding: 6px 16px;
+  }
+
+  /* 服务器账号列表卡片 */
+  .account-table {
+    display: block;
+  }
+
+  .account-table thead {
+    display: none;
+  }
+
+  .account-table tbody {
+    display: block;
+  }
+
+  .account-table tr {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "default username auth"
+      "default desc desc"
+      "actions actions actions";
+    gap: 5px 10px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #ffffff;
+  }
+
+  .account-table tr + tr {
+    margin-top: 10px;
+  }
+
+  .account-table td {
+    display: block;
+    padding: 0;
+    border: none;
+    font-size: 13px;
+  }
+
+  .account-table td.cell-default {
+    grid-area: default;
+    width: auto;
+    padding: 1px 0 0 !important;
+    text-align: left !important;
+  }
+
+  .account-table td:nth-child(2) {
+    grid-area: username;
+    min-width: 0;
+  }
+
+  .account-table td:nth-child(3) {
+    grid-area: desc;
+    min-width: 0;
+  }
+
+  .account-table td:nth-child(3) .cell-desc {
+    margin-top: 0;
+  }
+
+  .account-table td:nth-child(4) {
+    grid-area: auth;
+    justify-self: end;
+    align-self: start;
+  }
+
+  .account-table td:nth-child(5) {
+    grid-area: actions;
+    padding-top: 8px !important;
+    border-top: 1px dashed var(--border) !important;
+  }
+
+  .account-table .row-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .account-table .row-actions .btn {
+    width: 100%;
+    min-height: 38px;
+  }
+
+  /* 项目卡片操作区 */
+  .project-admin-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .project-admin-actions > .btn,
+  .project-admin-actions > .inline-form {
+    width: 100%;
+  }
+
+  .project-admin-actions > .inline-form {
+    display: flex;
+  }
+
+  .project-admin-actions > .inline-form > .btn {
+    width: 100%;
+  }
+
+  .project-admin-actions .btn {
+    min-height: 38px;
+    padding: 6px 8px;
+  }
+
+  .project-enter {
+    flex: 1 1 100%;
+  }
+
+  .project-card {
+    padding: 18px 16px 14px;
+  }
+
+  /* 账号列表标题与新增按钮 */
+  .section-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .section-head > .btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  /* 表单操作按钮与弹窗按钮 */
+  .form-actions .btn,
+  .form-actions-inline .btn {
+    flex: 1 1 0;
+    min-height: 40px;
+  }
+
+  .field-submit .btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .modal-body {
+    padding: 18px 16px;
+  }
+
+  .modal-actions .btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+}
