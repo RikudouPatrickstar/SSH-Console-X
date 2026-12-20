@@ -26,6 +26,8 @@
   var reconnectBaseDelay = 1000;
   var reconnectMaxDelay = 30000;
   var reconnectMaxExponent = 5;
+  // 自动重连的最大尝试次数：超过后停止重试，改为提示用户手动重连或刷新页面。
+  var reconnectMaxAttempts = 5;
 
   // 全局界面元素
   var els = {
@@ -315,6 +317,13 @@
     if (!tab || tab.closed || tab.manualClose || !tab.autoReconnect) {
       return;
     }
+    if (tab.reconnectAttempts >= reconnectMaxAttempts) {
+      // 连续自动重连失败达到上限，停止重试并提示用户手动处理（例如会话过期需重新登录）。
+      tab.autoReconnect = false;
+      updateTabState(tab, 'error', '连接失败');
+      tab.terminal.write('\r\n\x1b[31m自动重连失败，请检查网络或刷新页面后重试。\x1b[0m\r\n');
+      return;
+    }
     var exponent = Math.min(tab.reconnectAttempts, reconnectMaxExponent);
     var delay = reconnectBaseDelay * Math.pow(2, exponent);
     if (delay > reconnectMaxDelay) {
@@ -582,6 +591,7 @@
 
   function reconnectAllTabs() {
     app.tabs.forEach(function (tab) {
+      tab.reconnectAttempts = 0;
       connectTab(tab);
     });
     if (app.activeTab) {
@@ -756,6 +766,7 @@
     });
     reconnectButton.addEventListener('click', function (event) {
       event.stopPropagation();
+      tab.reconnectAttempts = 0;
       connectTab(tab);
       if (tab === app.activeTab) {
         tab.terminal.focus();
