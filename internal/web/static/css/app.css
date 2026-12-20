@@ -1765,6 +1765,23 @@ body.terminal-body {
   background: #171717;
 }
 
+.terminal-header-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  flex-shrink: 0;
+  transition: grid-template-rows 0.2s ease;
+}
+
+.terminal-header-collapse > .terminal-bar {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 移动端上下滚动终端时收起标题栏，标签栏始终保持可见 */
+.terminal-page.is-header-hidden .terminal-header-collapse {
+  grid-template-rows: 0fr;
+}
+
 .terminal-bar {
   display: flex;
   align-items: center;

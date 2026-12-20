@@ -10,6 +10,7 @@
 </head>
 <body class="terminal-body">
   <div class="terminal-page" id="terminal-page" data-project-id="{{.Project.ID}}" data-max-tabs="{{.MaxTerminalTabs}}" data-max-upload-size-mb="{{.MaxUploadSizeMB}}" data-csrf="{{.CSRF}}">
+    <div class="terminal-header-collapse" id="terminal-header-collapse">
     <header class="terminal-bar">
       <div class="terminal-bar-left">
         <a class="terminal-back" href="/projects/{{.Project.ID}}" title="返回服务器列表">← 返回</a>
@@ -37,6 +38,7 @@
         </div>
       </div>
     </header>
+    </div>
     <div class="terminal-tabbar" id="terminal-tabbar">
       <button type="button" id="terminal-tabs-prev" class="terminal-tabs-nav" aria-label="向左滚动标签" title="向左滚动标签" hidden>‹</button>
       <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="终端标签"></div>

@@ -947,6 +947,116 @@
     return tab;
   }
 
+  // ===== 移动端滚动收起标题栏 =====
+
+  // 仅在窄屏移动端布局下启用标题栏自动收起，桌面端始终保持展开。
+  var mobileHeaderQuery = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
+  var headerHidden = false;
+
+  function isMobileTerminalLayout() {
+    return mobileHeaderQuery ? mobileHeaderQuery.matches : window.innerWidth <= 900;
+  }
+
+  function setTerminalHeaderHidden(hidden) {
+    var shouldHide = Boolean(hidden) && isMobileTerminalLayout();
+    if (headerHidden === shouldHide) {
+      return;
+    }
+    headerHidden = shouldHide;
+    if (els.page) {
+      els.page.classList.toggle('is-header-hidden', shouldHide);
+    }
+    // 标题栏收起或展开会改变终端可用高度，过渡结束后重新适配终端尺寸。
+    window.setTimeout(scheduleFit, 230);
+  }
+
+  // 监听当前活动终端视口的滚动方向：向下滚动收起标题栏，向上滚动展开。
+  var lastTerminalScrollTop = null;
+  var lastScrollTarget = null;
+  if (els.panesEl) {
+    els.panesEl.addEventListener('scroll', function (event) {
+      if (!isMobileTerminalLayout()) {
+        return;
+      }
+      var target = event.target;
+      if (!target || !target.classList || !target.classList.contains('xterm-viewport')) {
+        return;
+      }
+      if (!app.activeTab || !app.activeTab.paneEl || !app.activeTab.paneEl.contains(target)) {
+        return;
+      }
+      var top = target.scrollTop;
+      if (lastScrollTarget !== target) {
+        lastScrollTarget = target;
+        lastTerminalScrollTop = top;
+        return;
+      }
+      var delta = top - (lastTerminalScrollTop || 0);
+      lastTerminalScrollTop = top;
+      if (top <= 1) {
+        setTerminalHeaderHidden(false);
+        return;
+      }
+      if (delta > 4) {
+        setTerminalHeaderHidden(true);
+      } else if (delta < -4) {
+        setTerminalHeaderHidden(false);
+      }
+    }, true);
+
+    // 触摸滑动作为补充，部分移动浏览器在终端内不触发标准滚动事件。
+    var lastTouchY = null;
+    var lastTouchX = null;
+    els.panesEl.addEventListener('touchstart', function (event) {
+      if (!isMobileTerminalLayout() || event.touches.length !== 1) {
+        lastTouchY = null;
+        lastTouchX = null;
+        return;
+      }
+      lastTouchY = event.touches[0].clientY;
+      lastTouchX = event.touches[0].clientX;
+    }, { passive: true });
+    els.panesEl.addEventListener('touchmove', function (event) {
+      if (!isMobileTerminalLayout() || event.touches.length !== 1 || lastTouchY === null) {
+        lastTouchY = null;
+        lastTouchX = null;
+        return;
+      }
+      var viewport = app.activeTab && app.activeTab.paneEl ? app.activeTab.paneEl.querySelector('.xterm-viewport') : null;
+      if (!viewport || viewport.scrollHeight <= viewport.clientHeight + 1) {
+        return;
+      }
+      var currentY = event.touches[0].clientY;
+      var currentX = event.touches[0].clientX;
+      var deltaY = currentY - lastTouchY;
+      var deltaX = currentX - lastTouchX;
+      if (Math.abs(deltaY) < 18 || Math.abs(deltaX) > Math.abs(deltaY)) {
+        return;
+      }
+      lastTouchY = currentY;
+      lastTouchX = currentX;
+      // 手指向上滑动表示内容向下滚动，收起标题栏；手指向下滑动则展开。
+      setTerminalHeaderHidden(deltaY < 0);
+    }, { passive: true });
+    els.panesEl.addEventListener('touchend', function () {
+      lastTouchY = null;
+      lastTouchX = null;
+    }, { passive: true });
+  }
+
+  if (mobileHeaderQuery) {
+    var handleMobileHeaderChange = function () {
+      if (!isMobileTerminalLayout()) {
+        setTerminalHeaderHidden(false);
+      }
+    };
+    if (typeof mobileHeaderQuery.addEventListener === 'function') {
+      mobileHeaderQuery.addEventListener('change', handleMobileHeaderChange);
+    } else if (typeof mobileHeaderQuery.addListener === 'function') {
+      mobileHeaderQuery.addListener(handleMobileHeaderChange);
+    }
+  }
+
   // ===== 事件绑定 =====
 
   if (els.tabsPrevButton) {
