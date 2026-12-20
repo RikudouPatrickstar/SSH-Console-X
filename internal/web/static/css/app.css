@@ -2450,31 +2450,25 @@ body.terminal-body {
   scrollbar-color: #525252 #171717;
 }
 
-/* 移动端终端快捷键栏 */
+/* 移动端终端快捷键栏：平板单行，手机双行 */
 .terminal-special-keys {
   display: none;
   flex-shrink: 0;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
   background: #262626;
   border-top: 1px solid rgba(255, 255, 255, 0.09);
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: hidden;
   overscroll-behavior: contain;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.terminal-special-keys::-webkit-scrollbar {
-  display: none;
 }
 
 .terminal-special-key {
-  flex: 0 0 auto;
-  min-width: 42px;
+  min-width: 0;
+  width: 100%;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 4px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.08);
@@ -2491,8 +2485,7 @@ body.terminal-body {
 }
 
 .terminal-special-key-icon {
-  min-width: 36px;
-  padding: 0 8px;
+  padding: 0 2px;
   font-size: 15px;
 }
 
@@ -2508,7 +2501,24 @@ body.terminal-body {
 
 @media (max-width: 1024px), (pointer: coarse) {
   .terminal-special-keys {
-    display: flex;
+    display: grid;
+  }
+}
+
+@media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
+  .terminal-special-keys {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    padding: 5px 6px;
+  }
+
+  .terminal-special-key {
+    height: 32px;
+    font-size: 11px;
+  }
+
+  .terminal-special-key-icon {
+    font-size: 14px;
   }
 }
 
