@@ -11,12 +11,31 @@ import (
 	"ssh-console-x/internal/config"
 )
 
-// handleProjectsPage 展示当前用户有权访问的项目列表，同时也是登录后的首页。
+// handleHome 是登录后的统一入口：只有一个可访问项目时直接进入服务器列表，
+// 没有项目或有多个项目时展示项目列表/选择页。
+func (s *Server) handleHome(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	projects := s.store.ListProjectsForUser(user)
+	if len(projects) == 1 {
+		http.Redirect(w, r, "/projects/"+url.PathEscape(projects[0].ID), http.StatusSeeOther)
+		return
+	}
+	s.renderProjectsPage(w, r, sess, user, projects)
+}
+
+// handleProjectsPage 展示当前用户有权访问的项目列表，同时作为项目管理页。
 func (s *Server) handleProjectsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	s.renderProjectsPage(w, r, sess, user, s.store.ListProjectsForUser(user))
+}
+
+// renderProjectsPage 渲染项目列表；管理员看到“项目管理”，普通成员看到“选择项目”。
+func (s *Server) renderProjectsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, projects []*config.Project) {
 	data := s.newPageData(r, sess, user)
-	data.Title = "项目管理"
+	data.Title = "选择项目"
+	if user.IsAdmin() {
+		data.Title = "项目管理"
+	}
 	data.Active = "projects"
-	data.Projects = s.store.ListProjectsForUser(user)
+	data.Projects = projects
 	s.renderPage(w, "projects", "layout", data, http.StatusOK)
 }
 

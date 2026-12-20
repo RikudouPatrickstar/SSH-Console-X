@@ -82,6 +82,8 @@ type pageData struct {
 	TerminalTabs    []terminalTab
 	MaxTerminalTabs int
 	MaxUploadSizeMB int
+	// ProjectCount 是当前用户可访问的项目数量，用于决定服务器页是否显示项目列表入口。
+	ProjectCount int
 }
 
 // FormValue 安全读取表单回填值，键不存在时返回空字符串。
@@ -167,8 +169,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /login", s.handleLoginPost)
 	mux.HandleFunc("POST /logout", s.wrapAuthedPost(s.handleLogout))
 
-	// 登录后的管理页面：项目列表即首页
-	mux.HandleFunc("GET /{$}", s.wrapAuthed(s.handleProjectsPage))
+	// 登录后的管理页面：根路径根据可访问项目数量决定进入服务器列表或项目选择页
+	mux.HandleFunc("GET /{$}", s.wrapAuthed(s.handleHome))
 
 	// 个人账号
 	mux.HandleFunc("GET /account/password", s.wrapAuthed(s.handleAccountPasswordPage))

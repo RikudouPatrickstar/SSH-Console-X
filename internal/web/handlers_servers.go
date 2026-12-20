@@ -89,6 +89,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *a
 	data.Project = project
 	data.Servers = servers
 	data.ServerGroups = groupServers(servers)
+	data.ProjectCount = len(s.store.ListProjectsForUser(user))
 	data.MaxTerminalTabs = s.store.TerminalConfig().MaxTabs
 	if data.MaxTerminalTabs <= 0 {
 		data.MaxTerminalTabs = config.DefaultTerminalMaxTabs

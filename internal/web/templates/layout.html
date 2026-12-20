@@ -10,7 +10,7 @@
 <body>
   <header class="app-header">
     <div class="app-header-inner">
-      <a class="brand" href="/projects" aria-label="返回项目列表">
+      <a class="brand" href="/" aria-label="返回服务器列表或项目列表">
         <span class="brand-mark">&gt;_</span>
         <span class="brand-text">SSH控制台-X</span>
       </a>
@@ -30,6 +30,7 @@
             </div>
             <a class="dropdown-item" href="/account/password" role="menuitem">修改密码</a>
             {{if .User.IsAdmin}}
+            <a class="dropdown-item" href="/projects" role="menuitem">项目管理</a>
             <a class="dropdown-item" href="/users" role="menuitem">用户管理</a>
             {{end}}
             <div class="dropdown-divider" role="separator"></div>

@@ -19,7 +19,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess, user := s.authenticate(r); sess != nil && user != nil {
-		http.Redirect(w, r, "/projects", http.StatusSeeOther)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	data := pageData{
@@ -88,7 +88,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		s.renderLoginError(w, r, username, "登录失败，请稍后重试。", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/projects", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // renderLoginError 重新渲染登录页面并显示错误。

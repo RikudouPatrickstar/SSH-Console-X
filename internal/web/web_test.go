@@ -1381,32 +1381,32 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("错误密码应返回 401，实际：%d", resp.StatusCode)
 	}
 	resp = post("/login", url.Values{"_csrf": {loginCSRF}, "username": {"admin"}, "password": {"admin1234"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects" {
-		t.Fatalf("登录应成功并跳转项目列表首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+		t.Fatalf("登录应成功并跳转统一入口，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
 	project := store.ListProjects()[0]
 	projectID := project.ID
 
-	// 项目列表就是首页，顶部只保留品牌与账号下拉菜单
-	resp, body = get("/")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "项目管理") {
-		t.Fatalf("访问首页应直接展示项目列表，实际：%d", resp.StatusCode)
+	// 只有一个可访问项目时，首页直接进入服务器列表。
+	resp, _ = get("/")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects/"+projectID {
+		t.Fatalf("单项目首页应跳转服务器列表，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if !strings.Contains(body, `class="brand" href="/projects"`) {
-		t.Fatal("点击左上角品牌应返回项目列表首页")
+
+	// 项目列表页保留项目管理入口，顶部只保留品牌与账号下拉菜单。
+	resp, body = get("/projects")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "项目管理") || !strings.Contains(body, "生产项目") || !strings.Contains(body, "新增项目") {
+		t.Fatalf("项目列表页显示不正确：状态 %d", resp.StatusCode)
+	}
+	if !strings.Contains(body, `class="brand" href="/"`) {
+		t.Fatal("点击左上角品牌应返回服务器列表或项目列表")
 	}
 	if strings.Contains(body, `class="main-nav"`) || strings.Contains(body, `class="project-chip"`) {
 		t.Fatal("顶部导航栏不应再显示项目名称、项目、服务器与成员管理菜单")
 	}
-	if !strings.Contains(body, `id="user-menu-button"`) || !strings.Contains(body, "修改密码") || !strings.Contains(body, "用户管理") {
-		t.Fatal("管理员账号下拉菜单应包含修改密码与用户管理入口")
-	}
-
-	// 项目列表页
-	resp, body = get("/projects")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "项目管理") || !strings.Contains(body, "生产项目") || !strings.Contains(body, "新增项目") {
-		t.Fatalf("项目列表页显示不正确：状态 %d", resp.StatusCode)
+	if !strings.Contains(body, `id="user-menu-button"`) || !strings.Contains(body, "修改密码") || !strings.Contains(body, `href="/projects" role="menuitem">项目管理</a>`) || !strings.Contains(body, "用户管理") {
+		t.Fatal("管理员账号下拉菜单应包含修改密码、项目管理与用户管理入口")
 	}
 
 	// 项目下的服务器列表与新增页面
@@ -1785,8 +1785,140 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("旧密码应无法登录，实际：%d", resp.StatusCode)
 	}
 	resp = post("/login", url.Values{"_csrf": {newLoginCSRF}, "username": {"admin"}, "password": {"newpass1"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects" {
-		t.Fatalf("新密码应登录成功并跳转项目列表首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+		t.Fatalf("新密码应登录成功并跳转统一入口，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestHomeLandingBehavior(t *testing.T) {
+	store, _, projectA, _ := newTestStore(t, false)
+	admin := store.UserByUsername("admin")
+
+	memberOne, err := store.AddUser("member-one", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("创建单项目成员失败：%v", err)
+	}
+	memberMulti, err := store.AddUser("member-multi", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("创建多项目成员失败：%v", err)
+	}
+	memberNone, err := store.AddUser("member-none", "member1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("创建无项目成员失败：%v", err)
+	}
+	if err := store.UpdateProjectWithAccess(projectA.ID, projectA.Name, projectA.Description, []string{memberOne.ID, memberMulti.ID}); err != nil {
+		t.Fatalf("设置项目授权失败：%v", err)
+	}
+
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	newSession := func(user *config.User) string {
+		t.Helper()
+		session, sessionErr := webServer.sessions.Create(user.ID)
+		if sessionErr != nil {
+			t.Fatalf("创建用户 %s 的会话失败：%v", user.Username, sessionErr)
+		}
+		return session.ID
+	}
+	adminSession := newSession(admin)
+	memberOneSession := newSession(memberOne)
+	memberMultiSession := newSession(memberMulti)
+	memberNoneSession := newSession(memberNone)
+
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	get := func(sessionID, path string) (*http.Response, string) {
+		t.Helper()
+		req, reqErr := http.NewRequest(http.MethodGet, httpServer.URL+path, nil)
+		if reqErr != nil {
+			t.Fatalf("创建请求 GET %s 失败：%v", path, reqErr)
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionID})
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			t.Fatalf("请求 GET %s 失败：%v", path, doErr)
+		}
+		defer resp.Body.Close()
+		body, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			t.Fatalf("读取 GET %s 响应失败：%v", path, readErr)
+		}
+		return resp, string(body)
+	}
+
+	// 单项目管理员与单项目成员访问首页时应直达服务器列表。
+	for _, tc := range []struct {
+		name      string
+		sessionID string
+	}{
+		{"管理员", adminSession},
+		{"单项目成员", memberOneSession},
+	} {
+		resp, _ := get(tc.sessionID, "/")
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects/"+projectA.ID {
+			t.Fatalf("%s访问首页应直达服务器列表，实际：%d %s", tc.name, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+
+	// 无项目成员访问首页时显示项目选择空状态。
+	resp, body := get(memberNoneSession, "/")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "选择项目") || !strings.Contains(body, "当前没有可访问的项目") {
+		t.Fatalf("无项目成员首页应显示空状态：状态 %d，内容：%s", resp.StatusCode, body)
+	}
+
+	// 管理员服务器页与账号菜单应能进入项目管理。
+	resp, body = get(adminSession, "/projects/"+projectA.ID)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>"+projectA.Name+"</h1>") {
+		t.Fatalf("服务器页应显示项目名称：状态 %d，内容：%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, `class="back-link" href="/projects"`) {
+		t.Fatal("单项目服务器页不应显示项目列表返回链接")
+	}
+	if !strings.Contains(body, `href="/projects" role="menuitem">项目管理</a>`) {
+		t.Fatal("管理员账号菜单应包含项目管理入口")
+	}
+
+	// 新增第二个项目并只授权给多项目成员。
+	projectB, err := store.AddProjectWithAccess("第二项目", "第二个测试项目", []string{memberMulti.ID})
+	if err != nil {
+		t.Fatalf("创建第二项目失败：%v", err)
+	}
+
+	// 管理员拥有多个项目时，首页展示项目管理页。
+	resp, body = get(adminSession, "/")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "项目管理") || !strings.Contains(body, projectA.Name) || !strings.Contains(body, projectB.Name) {
+		t.Fatalf("多项目管理员首页应展示项目管理页：状态 %d，内容：%s", resp.StatusCode, body)
+	}
+
+	// 多项目普通成员进入项目选择页，服务器页显示项目列表返回链接。
+	resp, body = get(memberMultiSession, "/")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "选择项目") || !strings.Contains(body, projectA.Name) || !strings.Contains(body, projectB.Name) {
+		t.Fatalf("多项目成员首页应展示项目选择页：状态 %d，内容：%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, `href="/projects"`) {
+		t.Fatal("普通成员项目选择页不应包含项目管理入口")
+	}
+	resp, body = get(memberMultiSession, "/projects/"+projectA.ID)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `class="back-link" href="/projects"`) || !strings.Contains(body, "← 项目列表") {
+		t.Fatalf("多项目成员服务器页应显示项目列表返回链接：状态 %d，内容：%s", resp.StatusCode, body)
+	}
+
+	// 仅有一个项目的成员仍然直达服务器列表，且不显示项目列表返回链接。
+	resp, _ = get(memberOneSession, "/")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/projects/"+projectA.ID {
+		t.Fatalf("单项目成员新增其他项目后仍应直达原项目服务器列表，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, body = get(memberOneSession, "/projects/"+projectA.ID)
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, `class="back-link" href="/projects"`) {
+		t.Fatalf("单项目成员服务器页不应显示项目列表返回链接：状态 %d", resp.StatusCode)
 	}
 }
 

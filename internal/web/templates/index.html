@@ -1,10 +1,10 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <a class="back-link" href="/projects">← 全部项目</a>
-    <h1>服务器连接</h1>
+    {{if gt .ProjectCount 1}}<a class="back-link" href="/projects">← 项目列表</a>{{end}}
+    <h1>{{.Project.Name}}</h1>
     <p class="page-subtitle">
-      {{if .Project.Description}}{{.Project.Description}}{{else}}管理项目“{{.Project.Name}}”下的 SSH 服务器连接配置。{{end}}
+      服务器连接{{if .Project.Description}} · {{.Project.Description}}{{else}}：管理该项目的 SSH 服务器连接配置。{{end}}
     </p>
   </div>
   <div class="page-actions">
