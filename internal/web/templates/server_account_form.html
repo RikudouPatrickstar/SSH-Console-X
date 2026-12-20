@@ -18,12 +18,8 @@
     <h2>账号信息</h2>
     <div class="form-grid">
       <div class="field">
-        <label for="account-label">账号标签</label>
-        <input id="account-label" name="label" value="{{.FormValue "label"}}" maxlength="64" autofocus placeholder="可选，例如：运维 root">
-      </div>
-      <div class="field">
         <label for="account-username">SSH 用户名 <em>*</em></label>
-        <input id="account-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" placeholder="例如：deploy">
+        <input id="account-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" autofocus placeholder="例如：deploy">
       </div>
       <div class="field">
         <span class="field-label">认证方式 <em>*</em></span>

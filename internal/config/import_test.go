@@ -77,7 +77,6 @@ func TestImportProjectAtomicAndReencrypt(t *testing.T) {
 				defaultIndex = i
 			}
 			accounts = append(accounts, ServerAccountInput{
-				Label:       account.Label,
 				Username:    account.Username,
 				AuthType:    account.AuthType,
 				Password:    account.Password,

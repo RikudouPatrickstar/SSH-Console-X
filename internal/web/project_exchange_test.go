@@ -112,7 +112,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 		t.Fatalf("创建密码服务器失败：%v", err)
 	}
 	secondAccount, err := sourceStore.CreateServerAccount(sourceProject.ID, passwordServer.ID, config.ServerAccountInput{
-		Label: "部署账号", Username: "deploy", AuthType: config.AuthPassword, Password: "web-export-deploy-password",
+		Username: "deploy", AuthType: config.AuthPassword, Password: "web-export-deploy-password",
 	})
 	if err != nil {
 		t.Fatalf("创建第二个登录账号失败：%v", err)

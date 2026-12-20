@@ -100,7 +100,6 @@ type Server struct {
 
 // Account 是项目迁移包中服务器的一个 SSH 登录账号配置。
 type Account struct {
-	Label       string `yaml:"label,omitempty"`
 	Username    string `yaml:"username"`
 	AuthType    string `yaml:"auth_type"`
 	Password    string `yaml:"password,omitempty"`

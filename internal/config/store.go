@@ -914,7 +914,6 @@ func (s *Store) CreateServer(projectID string, input ServerInput, accountInput S
 		now := time.Now().UTC()
 		account := &ServerAccount{
 			ID:          newID(),
-			Label:       accountNormalized.Label,
 			Username:    accountNormalized.Username,
 			AuthType:    accountNormalized.AuthType,
 			Password:    accountNormalized.Password,
@@ -1023,7 +1022,6 @@ func (s *Store) CreateServerAccount(projectID, serverID string, input ServerAcco
 		now := time.Now().UTC()
 		created = &ServerAccount{
 			ID:          newID(),
-			Label:       normalized.Label,
 			Username:    normalized.Username,
 			AuthType:    normalized.AuthType,
 			Password:    normalized.Password,
@@ -1070,7 +1068,6 @@ func (s *Store) UpdateServerAccount(projectID, serverID, accountID string, input
 					return ErrAccountUsernameExists
 				}
 			}
-			account.Label = normalized.Label
 			account.Username = normalized.Username
 			account.AuthType = normalized.AuthType
 			account.Password = normalized.Password
@@ -1452,16 +1449,9 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 
 // normalizeServerAccountInput 校验并整理服务器登录账号输入。
 func normalizeServerAccountInput(input ServerAccountInput) (ServerAccountInput, error) {
-	input.Label = strings.TrimSpace(input.Label)
 	input.Username = strings.TrimSpace(input.Username)
 	input.Description = strings.TrimSpace(input.Description)
 
-	if len([]rune(input.Label)) > 64 {
-		return input, errors.New("账号标签不能超过 64 个字符")
-	}
-	if containsControlRune(input.Label) {
-		return input, errors.New("账号标签不能包含控制字符")
-	}
 	if input.Username == "" {
 		return input, errors.New("SSH 登录用户名不能为空")
 	}

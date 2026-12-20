@@ -1627,7 +1627,7 @@ func TestServerAccountsAndDefaultSelection(t *testing.T) {
 	server, err := store.CreateServer(project.ID, ServerInput{
 		Name: "多账号节点", Host: "192.0.2.30", Port: 22,
 	}, ServerAccountInput{
-		Label: "运维 root", Username: "root", AuthType: AuthPassword, Password: "root-password",
+		Username: "root", AuthType: AuthPassword, Password: "root-password",
 	})
 	if err != nil {
 		t.Fatalf("创建多账号服务器失败：%v", err)
@@ -1637,14 +1637,14 @@ func TestServerAccountsAndDefaultSelection(t *testing.T) {
 	}
 
 	second, err := store.CreateServerAccount(project.ID, server.ID, ServerAccountInput{
-		Label: "部署账号", Username: "Deploy", AuthType: AuthPrivateKey,
+		Username: "Deploy", AuthType: AuthPrivateKey,
 		PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\ndeploy-key\n-----END OPENSSH PRIVATE KEY-----",
 	})
 	if err != nil {
 		t.Fatalf("新增第二个账号失败：%v", err)
 	}
 	if _, err := store.CreateServerAccount(project.ID, server.ID, ServerAccountInput{
-		Label: "重复账号", Username: "deploy", AuthType: AuthPassword, Password: "x",
+		Username: "deploy", AuthType: AuthPassword, Password: "x",
 	}); err != ErrAccountUsernameExists {
 		t.Fatalf("同一服务器下重复 SSH 用户名应被拒绝，实际：%v", err)
 	}

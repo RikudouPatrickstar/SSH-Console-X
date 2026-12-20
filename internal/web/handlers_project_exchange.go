@@ -69,7 +69,6 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 				defaultIndex = i
 			}
 			accounts = append(accounts, projectexchange.Account{
-				Label:       account.Label,
 				Username:    account.Username,
 				AuthType:    string(account.AuthType),
 				Password:    account.Password,
@@ -173,7 +172,6 @@ func importedProjectFromDocument(document *projectexchange.Document) config.Impo
 		accounts := make([]config.ServerAccountInput, 0, len(server.Accounts))
 		for _, account := range server.Accounts {
 			accounts = append(accounts, config.ServerAccountInput{
-				Label:       account.Label,
 				Username:    account.Username,
 				AuthType:    config.AuthType(account.AuthType),
 				Password:    account.Password,

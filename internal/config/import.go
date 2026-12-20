@@ -96,7 +96,6 @@ func (s *Store) ImportProject(input ImportedProject) (*Project, error) {
 			for _, accountInput := range item.Accounts {
 				accounts = append(accounts, &ServerAccount{
 					ID:          newID(),
-					Label:       accountInput.Label,
 					Username:    accountInput.Username,
 					AuthType:    accountInput.AuthType,
 					Password:    accountInput.Password,

@@ -109,7 +109,6 @@ func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *a
 		"host":                "",
 		"port":                "22",
 		"description":         "",
-		"account_label":       "",
 		"username":            "",
 		"auth_type":           string(config.AuthPassword),
 		"account_description": "",
@@ -239,7 +238,6 @@ func (s *Server) handleServerAccountNew(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	form := map[string]string{
-		"label":       "",
 		"username":    "",
 		"auth_type":   string(config.AuthPassword),
 		"description": "",
@@ -395,7 +393,6 @@ func serverFormValues(server *config.Server) map[string]string {
 // serverAccountFormValues 将服务器登录账号转换为表单回填值（不包含敏感信息）。
 func serverAccountFormValues(account *config.ServerAccount) map[string]string {
 	return map[string]string{
-		"label":       account.Label,
 		"username":    account.Username,
 		"auth_type":   string(account.AuthType),
 		"description": account.Description,
@@ -416,7 +413,6 @@ func serverFormFromRequest(r *http.Request) map[string]string {
 		"port":                strings.TrimSpace(r.PostFormValue("port")),
 		"description":         strings.TrimSpace(r.PostFormValue("description")),
 		"default_account_id":  strings.TrimSpace(r.PostFormValue("default_account_id")),
-		"account_label":       strings.TrimSpace(r.PostFormValue("account_label")),
 		"username":            strings.TrimSpace(r.PostFormValue("username")),
 		"auth_type":           authType,
 		"account_description": strings.TrimSpace(r.PostFormValue("account_description")),
@@ -430,7 +426,6 @@ func serverAccountFormFromRequest(r *http.Request) map[string]string {
 		authType = string(config.AuthPassword)
 	}
 	return map[string]string{
-		"label":       strings.TrimSpace(r.PostFormValue("label")),
 		"username":    strings.TrimSpace(r.PostFormValue("username")),
 		"auth_type":   authType,
 		"description": strings.TrimSpace(r.PostFormValue("description")),
@@ -453,13 +448,12 @@ func serverInputFromRequest(r *http.Request) (config.ServerInput, error) {
 }
 
 // serverFirstAccountInputFromRequest 解析新增服务器表单中的首个登录账号字段。
-// 新增服务器与服务器基本信息共用同一个表单，因此账号标签与备注使用带前缀的字段名避免冲突。
+// 新增服务器与服务器基本信息共用同一个表单，因此账号备注使用带前缀的字段名避免与服务器备注冲突。
 func serverFirstAccountInputFromRequest(r *http.Request) (config.ServerAccountInput, error) {
 	input, err := serverAccountInputFromRequest(r)
 	if err != nil {
 		return input, err
 	}
-	input.Label = strings.TrimSpace(r.PostFormValue("account_label"))
 	input.Description = strings.TrimSpace(r.PostFormValue("account_description"))
 	return input, nil
 }
@@ -477,7 +471,6 @@ func serverAccountInputFromRequest(r *http.Request) (config.ServerAccountInput, 
 		privateKey = strings.TrimRight(strings.ReplaceAll(privateKey, "\r\n", "\n"), "\n") + "\n"
 	}
 	return config.ServerAccountInput{
-		Label:       strings.TrimSpace(r.PostFormValue("label")),
 		Username:    strings.TrimSpace(r.PostFormValue("username")),
 		AuthType:    authType,
 		Password:    r.PostFormValue("password"),

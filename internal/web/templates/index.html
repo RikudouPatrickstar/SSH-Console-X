@@ -48,7 +48,7 @@
         </tr>
         {{range .Servers}}
         {{$server := .}}{{$default := .DefaultAccount}}
-        <tr class="server-row" data-search="{{.Name}} {{if .Group}}{{.Group}}{{else}}未分组{{end}} {{.Host}} {{.Description}}{{range .Accounts}} {{.Username}} {{.Label}}{{end}}" data-default-account-id="{{.DefaultAccountID}}">
+        <tr class="server-row" data-search="{{.Name}} {{if .Group}}{{.Group}}{{else}}未分组{{end}} {{.Host}} {{.Description}}{{range .Accounts}} {{.Username}} {{.Description}}{{end}}" data-default-account-id="{{.DefaultAccountID}}">
           <td class="cell-select"><input type="checkbox" class="server-select" value="{{.ID}}" aria-label="选择服务器 {{.Name}}"></td>
           <td>
             <div class="cell-title">{{.Name}}</div>
@@ -81,8 +81,8 @@
                     <div class="connect-menu-title">选择登录账号</div>
                     {{range .Accounts}}
                     <a class="connect-menu-item" href="/projects/{{$.Project.ID}}/servers/{{$server.ID}}/terminal?account={{.ID}}" target="_blank" rel="noopener">
-                      <span class="connect-menu-name">{{.DisplayName}}</span>
-                      <span class="connect-menu-user mono">{{.Username}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</span>
+                      <span class="connect-menu-name mono">{{.Username}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</span>
+                      {{if .Description}}<span class="connect-menu-user">{{.Description}}</span>{{end}}
                     </a>
                     {{end}}
                   </div>
@@ -98,7 +98,7 @@
             </div>
             <template class="server-account-options">
               {{range .Accounts}}
-              <option value="{{.ID}}" data-label="{{.DisplayName}}" data-username="{{.Username}}">{{.DisplayName}}{{if ne .Label .Username}}（{{.Username}}）{{end}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</option>
+              <option value="{{.ID}}" data-username="{{.Username}}">{{.Username}}{{if .Description}} · {{.Description}}{{end}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</option>
               {{end}}
             </template>
           </td>

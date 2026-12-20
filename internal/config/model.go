@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -244,7 +243,6 @@ type Server struct {
 // ServerAccount 表示服务器上的一个 SSH 登录账号及其认证凭据。
 type ServerAccount struct {
 	ID          string    `yaml:"id"`
-	Label       string    `yaml:"label,omitempty"`
 	Username    string    `yaml:"username"`
 	AuthType    AuthType  `yaml:"auth_type"`
 	Password    string    `yaml:"password,omitempty"`
@@ -253,17 +251,6 @@ type ServerAccount struct {
 	Description string    `yaml:"description,omitempty"`
 	CreatedAt   time.Time `yaml:"created_at"`
 	UpdatedAt   time.Time `yaml:"updated_at"`
-}
-
-// DisplayName 返回账号在界面上的展示名称，未填写标签时使用 SSH 用户名。
-func (a *ServerAccount) DisplayName() string {
-	if a == nil {
-		return ""
-	}
-	if label := strings.TrimSpace(a.Label); label != "" {
-		return label
-	}
-	return a.Username
 }
 
 // Address 返回账号用于展示的连接地址。
@@ -314,7 +301,6 @@ type ServerInput struct {
 
 // ServerAccountInput 是新增或修改服务器登录账号时提交的数据。
 type ServerAccountInput struct {
-	Label       string
 	Username    string
 	AuthType    AuthType
 	Password    string

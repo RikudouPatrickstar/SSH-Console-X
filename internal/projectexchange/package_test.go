@@ -26,14 +26,12 @@ func testProject() Project {
 				Description:        "YAML 布尔样式密码",
 				Accounts: []Account{
 					{
-						Label:       "运维 root",
 						Username:    "root",
 						AuthType:    "password",
 						Password:    "true",
 						Description: "YAML 布尔样式密码",
 					},
 					{
-						Label:       "部署账号",
 						Username:    "deploy",
 						AuthType:    "key",
 						PrivateKey:  "-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-material\n-----END OPENSSH PRIVATE KEY-----\n",

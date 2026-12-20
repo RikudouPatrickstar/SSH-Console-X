@@ -2283,7 +2283,7 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 	created, err := store.CreateServer(project.ID, config.ServerInput{
 		Name: "双账号节点", Host: host, Port: port,
 	}, config.ServerAccountInput{
-		Label: "运维 root", Username: "root", AuthType: config.AuthPassword, Password: "root-password",
+		Username: "root", AuthType: config.AuthPassword, Password: "root-password",
 	})
 	if err != nil {
 		t.Fatalf("创建双账号服务器失败：%v", err)
@@ -2338,7 +2338,7 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 
 	// 新增第二个登录账号。
 	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID+"/accounts", url.Values{
-		"_csrf": {csrf}, "label": {"部署账号"}, "username": {"deploy"},
+		"_csrf": {csrf}, "username": {"deploy"},
 		"auth_type": {"password"}, "password": {"deploy-password"}, "description": {"发布专用"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -2401,14 +2401,14 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 		}
 	}
 	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID+"/accounts/"+rootAccount.ID, url.Values{
-		"_csrf": {csrf}, "label": {"运维 root（新）"}, "username": {"root"},
+		"_csrf": {csrf}, "username": {"root"},
 		"auth_type": {"password"}, "password": {""}, "description": {"更新说明"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("更新账号应成功：%d %s", resp.StatusCode, body)
 	}
 	updatedRoot, _ := store.GetServer(project.ID, created.ID)
-	if got := updatedRoot.AccountByID(rootAccount.ID); got == nil || got.Password != "root-password" || got.Label != "运维 root（新）" {
+	if got := updatedRoot.AccountByID(rootAccount.ID); got == nil || got.Password != "root-password" || got.Description != "更新说明" {
 		t.Fatalf("账号更新后应保留原密码：%+v", got)
 	}
 

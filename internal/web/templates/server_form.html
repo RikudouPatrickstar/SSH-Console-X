@@ -57,7 +57,6 @@
         <thead>
           <tr>
             <th class="th-default">默认</th>
-            <th>账号标签</th>
             <th>SSH 用户名</th>
             <th>认证方式</th>
             <th>备注</th>
@@ -68,13 +67,9 @@
           {{range .Server.Accounts}}
           <tr>
             <td class="cell-default">
-              <input type="radio" name="default_account_id" value="{{.ID}}" aria-label="将 {{.DisplayName}} 设为默认账号" {{if eq ($.FormValue "default_account_id") .ID}}checked{{end}}>
+              <input type="radio" name="default_account_id" value="{{.ID}}" aria-label="将 {{.Username}} 设为默认账号" {{if eq ($.FormValue "default_account_id") .ID}}checked{{end}}>
             </td>
-            <td>
-              <div class="cell-title">{{.DisplayName}}</div>
-              {{if not .Label}}<div class="cell-desc">未填写标签</div>{{end}}
-            </td>
-            <td><span class="mono">{{.Username}}</span></td>
+            <td><div class="cell-title mono">{{.Username}}</div></td>
             <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
             <td>{{if .Description}}<span class="cell-desc">{{.Description}}</span>{{else}}<span class="cell-desc">—</span>{{end}}</td>
             <td>
@@ -94,10 +89,6 @@
     <h2>首个登录账号</h2>
     <p class="hint form-hint">新服务器需要配置至少一个登录账号，保存后该账号自动成为默认账号，后续可在服务器编辑页继续添加其他账号。</p>
     <div class="form-grid">
-      <div class="field">
-        <label for="server-account-label">账号标签</label>
-        <input id="server-account-label" name="account_label" value="{{.FormValue "account_label"}}" maxlength="64" placeholder="可选，例如：运维 root">
-      </div>
       <div class="field">
         <label for="server-username">SSH 用户名 <em>*</em></label>
         <input id="server-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" placeholder="例如：root">
@@ -148,7 +139,7 @@
 
 {{if .IsEdit}}
 {{range .Server.Accounts}}
-<form id="delete-account-{{.ID}}" method="post" action="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/delete" hidden data-confirm="确定要删除登录账号“{{.DisplayName}}”（{{.Username}}）吗？此操作不可恢复。" data-confirm-title="删除登录账号" data-confirm-ok="删除" data-confirm-danger>
+<form id="delete-account-{{.ID}}" method="post" action="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/delete" hidden data-confirm="确定要删除登录账号“{{.Username}}”吗？此操作不可恢复。" data-confirm-title="删除登录账号" data-confirm-ok="删除" data-confirm-danger>
   <input type="hidden" name="_csrf" value="{{$.CSRF}}">
 </form>
 {{end}}
