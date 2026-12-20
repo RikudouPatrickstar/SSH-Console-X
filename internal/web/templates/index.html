@@ -74,10 +74,10 @@
             <div class="row-actions">
               {{if $default}}
               <div{{if gt (len .Accounts) 1}} class="connect-split"{{end}}>
-                <a class="btn btn-sm btn-primary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal?account={{$default.ID}}" target="_blank" rel="noopener" title="使用默认账号 {{$default.Username}} 连接">连接</a>
+                <a class="btn btn-sm btn-connect" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal?account={{$default.ID}}" target="_blank" rel="noopener" title="使用默认账号 {{$default.Username}} 连接">连接</a>
                 {{if gt (len .Accounts) 1}}
                 <details class="connect-menu">
-                  <summary class="btn btn-sm btn-primary connect-menu-toggle" aria-label="选择其他登录账号连接" title="选择登录账号">▾</summary>
+                  <summary class="btn btn-sm btn-connect connect-menu-toggle" aria-label="选择其他登录账号连接" title="选择登录账号">▾</summary>
                   <div class="connect-menu-panel">
                     <div class="connect-menu-title">选择登录账号</div>
                     {{range .Accounts}}
