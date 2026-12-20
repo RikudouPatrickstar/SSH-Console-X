@@ -24,10 +24,6 @@ const (
 	FileExtension = ".scx-proj"
 	// FormatName 是外层信封中标识文件类型的固定值。
 	FormatName = "ssh-console-x-project"
-	// FormatVersion 是外层信封格式版本。
-	FormatVersion = 1
-	// PayloadSchema 是解密后项目载荷的结构版本。
-	PayloadSchema = 2
 	// MinPasswordRunes 是设置导出密码时的最小字符数。
 	MinPasswordRunes = 6
 	// MaxPasswordRunes 是导出密码允许的最大字符数。
@@ -58,13 +54,12 @@ const (
 
 // 常见错误，便于 Web 层转换为对应的中文提示。
 var (
-	ErrInvalidPackage     = errors.New("项目迁移包格式无效")
-	ErrUnsupportedVersion = errors.New("不支持的项目迁移包版本")
-	ErrInvalidKDF         = errors.New("项目迁移包加密参数无效")
-	ErrDecrypt            = errors.New("导入密码错误或文件已损坏")
-	ErrInvalidPayload     = errors.New("项目迁移包内容无效")
-	ErrPackageTooLarge    = errors.New("项目迁移包超过大小限制")
-	ErrInvalidPassword    = errors.New("导出密码长度不符合要求")
+	ErrInvalidPackage  = errors.New("项目迁移包格式无效")
+	ErrInvalidKDF      = errors.New("项目迁移包加密参数无效")
+	ErrDecrypt         = errors.New("导入密码错误或文件已损坏")
+	ErrInvalidPayload  = errors.New("项目迁移包内容无效")
+	ErrPackageTooLarge = errors.New("项目迁移包超过大小限制")
+	ErrInvalidPassword = errors.New("导出密码长度不符合要求")
 )
 
 const packageHeader = `# SSH控制台-X 项目迁移包
@@ -74,7 +69,6 @@ const packageHeader = `# SSH控制台-X 项目迁移包
 
 // Document 是加密保存在项目迁移包中的完整载荷。
 type Document struct {
-	Schema     int       `yaml:"schema"`
 	ExportedAt time.Time `yaml:"exported_at"`
 	Project    Project   `yaml:"project"`
 }
@@ -111,7 +105,6 @@ type Account struct {
 // packageEnvelope 是项目迁移包的外层 YAML 信封。
 type packageEnvelope struct {
 	Format     string       `yaml:"format"`
-	Version    int          `yaml:"version"`
 	KDF        kdfConfig    `yaml:"kdf"`
 	Cipher     cipherConfig `yaml:"cipher"`
 	Ciphertext string       `yaml:"ciphertext"`
@@ -135,10 +128,9 @@ type cipherConfig struct {
 // authenticatedHeader 是参与 AES-GCM 附加认证的规范化头部结构。
 // 不直接认证原文件中的头部文本，避免 YAML 注释或缩进变化影响导入。
 type authenticatedHeader struct {
-	Format  string       `yaml:"format"`
-	Version int          `yaml:"version"`
-	KDF     kdfConfig    `yaml:"kdf"`
-	Cipher  cipherConfig `yaml:"cipher"`
+	Format string       `yaml:"format"`
+	KDF    kdfConfig    `yaml:"kdf"`
+	Cipher cipherConfig `yaml:"cipher"`
 }
 
 // generatedPasswordAlphabet 是自动生成导出密码使用的字符集（数字与大小写字母）。
@@ -183,7 +175,6 @@ func Encode(project Project, password string) ([]byte, error) {
 		project.Servers = []Server{}
 	}
 	document := Document{
-		Schema:     PayloadSchema,
 		ExportedAt: time.Now().UTC(),
 		Project:    project,
 	}
@@ -219,9 +210,6 @@ func Decode(data []byte, password string, maxBytes int64) (*Document, error) {
 	if envelope.Format != FormatName {
 		return nil, fmt.Errorf("%w：format 字段不正确", ErrInvalidPackage)
 	}
-	if envelope.Version != FormatVersion {
-		return nil, fmt.Errorf("%w：%d", ErrUnsupportedVersion, envelope.Version)
-	}
 	if envelope.Cipher.Algorithm != cipherAlgorithm {
 		return nil, fmt.Errorf("%w：不支持的加密算法", ErrInvalidPackage)
 	}
@@ -244,7 +232,7 @@ func Decode(data []byte, password string, maxBytes int64) (*Document, error) {
 	canonicalKDF.Salt = base64.StdEncoding.EncodeToString(salt)
 	canonicalCipher := envelope.Cipher
 	canonicalCipher.Nonce = base64.StdEncoding.EncodeToString(nonce)
-	aad, err := marshalHeader(envelope.Format, envelope.Version, canonicalKDF, canonicalCipher)
+	aad, err := marshalHeader(envelope.Format, canonicalKDF, canonicalCipher)
 	if err != nil {
 		return nil, fmt.Errorf("%w：%v", ErrInvalidPackage, err)
 	}
@@ -279,9 +267,6 @@ func Decode(data []byte, password string, maxBytes int64) (*Document, error) {
 	if err := decodeSingleYAMLDocument(plaintext, &document); err != nil {
 		return nil, fmt.Errorf("%w：%v", ErrInvalidPayload, err)
 	}
-	if document.Schema != PayloadSchema {
-		return nil, fmt.Errorf("%w：%d", ErrUnsupportedVersion, document.Schema)
-	}
 	if document.Project.Servers == nil {
 		document.Project.Servers = []Server{}
 	}
@@ -310,7 +295,7 @@ func sealPayload(payload []byte, password string) ([]byte, error) {
 		Algorithm: cipherAlgorithm,
 		Nonce:     base64.StdEncoding.EncodeToString(nonce),
 	}
-	aad, err := marshalHeader(FormatName, FormatVersion, kdf, cipherInfo)
+	aad, err := marshalHeader(FormatName, kdf, cipherInfo)
 	if err != nil {
 		return nil, fmt.Errorf("序列化迁移包头部失败：%w", err)
 	}
@@ -340,7 +325,6 @@ func sealPayload(payload []byte, password string) ([]byte, error) {
 
 	envelope := packageEnvelope{
 		Format:     FormatName,
-		Version:    FormatVersion,
 		KDF:        kdf,
 		Cipher:     cipherInfo,
 		Ciphertext: base64.StdEncoding.EncodeToString(ciphertext),
@@ -380,12 +364,11 @@ func validateKDF(kdf kdfConfig) ([]byte, error) {
 }
 
 // marshalHeader 将固定顺序的认证头部序列化，导出与导入使用相同结构生成 AAD。
-func marshalHeader(format string, version int, kdf kdfConfig, cipherInfo cipherConfig) ([]byte, error) {
+func marshalHeader(format string, kdf kdfConfig, cipherInfo cipherConfig) ([]byte, error) {
 	return marshalYAML(authenticatedHeader{
-		Format:  format,
-		Version: version,
-		KDF:     kdf,
-		Cipher:  cipherInfo,
+		Format: format,
+		KDF:    kdf,
+		Cipher: cipherInfo,
 	})
 }
 

@@ -93,6 +93,9 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		!strings.Contains(text, "ciphertext:") {
 		t.Fatalf("导出文件应包含完整 YAML 信封：%s", text)
 	}
+	if strings.Contains(text, "version:") {
+		t.Fatalf("导出文件不应包含格式版本字段：%s", text)
+	}
 	for _, plaintext := range []string{
 		"生产环境",
 		"192.0.2.10",
@@ -108,9 +111,6 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 	document, err := Decode(exported, password, testMaxPackageBytes)
 	if err != nil {
 		t.Fatalf("解密读取项目迁移包失败：%v", err)
-	}
-	if document.Schema != PayloadSchema {
-		t.Fatalf("载荷版本不正确：%d", document.Schema)
 	}
 	if document.ExportedAt.IsZero() || time.Since(document.ExportedAt) > time.Minute {
 		t.Fatalf("导出时间不正确：%v", document.ExportedAt)
@@ -170,11 +170,7 @@ func TestDecodeWrongPasswordAndTampering(t *testing.T) {
 		t.Fatalf("篡改密文应导致认证失败，实际：%v", err)
 	}
 
-	// 篡改格式版本、格式名称与 KDF 上限应返回明确错误。
-	unsupported := strings.Replace(text, "version: 1", "version: 2", 1)
-	if _, err := Decode([]byte(unsupported), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrUnsupportedVersion) {
-		t.Fatalf("不支持的版本应返回 ErrUnsupportedVersion，实际：%v", err)
-	}
+	// 篡改格式名称与 KDF 上限应返回明确错误。
 	badFormat := strings.Replace(text, "format: ssh-console-x-project", "format: other-format", 1)
 	if _, err := Decode([]byte(badFormat), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrInvalidPackage) {
 		t.Fatalf("错误格式标识应返回 ErrInvalidPackage，实际：%v", err)
@@ -219,13 +215,16 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 	}
 
 	// 外层未知字段应被拒绝。
-	unknownOuter := strings.Replace(string(exported), "version: 1\n", "version: 1\nextra_field: true\n", 1)
+	unknownOuter := strings.Replace(string(exported), "format: ssh-console-x-project\n", "format: ssh-console-x-project\nextra_field: true\n", 1)
+	if unknownOuter == string(exported) {
+		t.Fatal("测试未找到外层 format 字段")
+	}
 	if _, err := Decode([]byte(unknownOuter), password, testMaxPackageBytes); !errors.Is(err, ErrInvalidPackage) {
 		t.Fatalf("外层未知字段应返回 ErrInvalidPackage，实际：%v", err)
 	}
 
 	// 加密载荷中的未知字段应被拒绝。
-	payloadWithUnknown, err := sealPayload([]byte("schema: 2\nexported_at: 2026-12-20T00:00:00Z\nproject:\n  name: 测试\n  description: ''\n  servers: []\nextra_field: true\n"), password)
+	payloadWithUnknown, err := sealPayload([]byte("exported_at: 2026-12-20T00:00:00Z\nproject:\n  name: 测试\n  description: ''\n  servers: []\nextra_field: true\n"), password)
 	if err != nil {
 		t.Fatalf("生成测试载荷失败：%v", err)
 	}
@@ -233,14 +232,6 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 		t.Fatalf("载荷未知字段应返回 ErrInvalidPayload，实际：%v", err)
 	}
 
-	// 不支持的载荷 schema 应被拒绝。
-	payloadWithSchema, err := sealPayload([]byte("schema: 3\nexported_at: 2026-12-20T00:00:00Z\nproject:\n  name: 测试\n  description: ''\n  servers: []\n"), password)
-	if err != nil {
-		t.Fatalf("生成测试载荷失败：%v", err)
-	}
-	if _, err := Decode(payloadWithSchema, password, testMaxPackageBytes); !errors.Is(err, ErrUnsupportedVersion) {
-		t.Fatalf("不支持的载荷版本应返回 ErrUnsupportedVersion，实际：%v", err)
-	}
 }
 
 func TestEncodePasswordAndSizeValidation(t *testing.T) {

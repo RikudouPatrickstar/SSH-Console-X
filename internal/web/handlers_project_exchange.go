@@ -205,8 +205,6 @@ func friendlyProjectImportError(err error, maxMB int) (string, int) {
 	switch {
 	case errors.Is(err, projectexchange.ErrDecrypt):
 		return "导入密码错误，或项目迁移包已损坏或被篡改。", http.StatusUnprocessableEntity
-	case errors.Is(err, projectexchange.ErrUnsupportedVersion):
-		return "不支持该项目迁移包版本，请确认双方服务版本。", http.StatusUnprocessableEntity
 	case errors.Is(err, projectexchange.ErrInvalidKDF):
 		return "项目迁移包加密参数不合法或超出允许范围。", http.StatusBadRequest
 	case errors.Is(err, projectexchange.ErrPackageTooLarge):
@@ -214,7 +212,7 @@ func friendlyProjectImportError(err error, maxMB int) (string, int) {
 	case errors.Is(err, projectexchange.ErrInvalidPassword):
 		return fmt.Sprintf("导出密码长度需为 %d 到 %d 个字符。", projectexchange.MinPasswordRunes, projectexchange.MaxPasswordRunes), http.StatusUnprocessableEntity
 	case errors.Is(err, projectexchange.ErrInvalidPayload):
-		return "项目迁移包内容无效，请确认文件完整且由受支持的版本导出。", http.StatusBadRequest
+		return "项目迁移包内容无效，请确认文件完整且格式正确。", http.StatusBadRequest
 	default:
 		return "文件不是有效的 SSH控制台-X 项目迁移包，或文件已损坏。", http.StatusBadRequest
 	}
