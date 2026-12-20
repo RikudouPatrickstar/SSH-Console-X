@@ -34,6 +34,7 @@ var (
 	ErrLastAccount           = errors.New("服务器至少需要保留一个登录账号")
 	ErrDeleteDefaultAccount  = errors.New("不能删除当前默认账号，请先将其他账号设为默认并保存")
 	ErrAccountUsernameExists = errors.New("该服务器下已存在相同 SSH 用户名的账号")
+	ErrServerGroupNotFound   = errors.New("分组不存在或没有服务器")
 	ErrLastAdmin             = errors.New("系统中至少需要保留一名管理员")
 )
 
@@ -1217,6 +1218,62 @@ func (s *Store) DeleteServerAccount(projectID, serverID, accountID string) error
 		server.UpdatedAt = time.Now().UTC()
 		return nil
 	})
+}
+
+// RenameServerGroup 将项目内指定分组下的全部服务器修改为新的分组名称。
+// oldGroup 为界面展示的分组名；当其为“未分组”时同时匹配 Group 为空和显式分组为“未分组”的服务器。
+// newGroup 为空表示将服务器移入未分组。
+func (s *Store) RenameServerGroup(projectID, oldGroup, newGroup string) (int, error) {
+	oldGroup = strings.TrimSpace(oldGroup)
+	newGroup = strings.TrimSpace(newGroup)
+	if oldGroup == "" {
+		return 0, errors.New("原分组名称不能为空")
+	}
+	if oldGroup == newGroup || (oldGroup == ungroupedServerGroupName && newGroup == "") {
+		return 0, errors.New("新分组名称与原分组相同")
+	}
+	if len([]rune(newGroup)) > 64 {
+		return 0, errors.New("分组名称不能超过 64 个字符")
+	}
+	if containsControlRune(newGroup) {
+		return 0, errors.New("分组名称不能包含控制字符")
+	}
+	updated := 0
+	err := s.update(func(c *Config) error {
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
+		}
+		now := time.Now().UTC()
+		for _, server := range project.Servers {
+			if !serverBelongsToGroup(server, oldGroup) {
+				continue
+			}
+			server.Group = newGroup
+			server.UpdatedAt = now
+			updated++
+		}
+		if updated == 0 {
+			return ErrServerGroupNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return updated, nil
+}
+
+// serverBelongsToGroup 判断服务器是否属于指定展示分组。
+func serverBelongsToGroup(server *Server, group string) bool {
+	if server == nil {
+		return false
+	}
+	current := strings.TrimSpace(server.Group)
+	if group == ungroupedServerGroupName {
+		return current == "" || current == ungroupedServerGroupName
+	}
+	return current == group
 }
 
 // CloneServer 在指定项目内克隆一台服务器配置（包含全部登录账号与默认账号）到原分组中。

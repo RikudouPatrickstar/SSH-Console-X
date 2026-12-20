@@ -42,6 +42,12 @@
               <input type="checkbox" class="server-group-select" aria-label="选择分组 {{.Name}} 内全部服务器" title="选择分组内全部服务器">
               <span class="server-group-name">{{.Name}}</span>
               <span class="server-group-count">{{len .Servers}} 台服务器</span>
+              <button type="button" class="server-group-rename-button" data-group="{{.Name}}" aria-label="重命名分组 {{.Name}}" title="重命名分组">
+                <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 16h3.2L15.8 7.4a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L4 12.8V16Z"></path>
+                  <path d="M11.2 5.8 14.8 9.4"></path>
+                </svg>
+              </button>
             </div>
           </td>
         </tr>
@@ -136,6 +142,25 @@
       <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
     </div>
   </div>
+</dialog>
+<dialog id="rename-group-dialog" class="modal rename-group-dialog" aria-labelledby="rename-group-title">
+  <form method="post" action="/projects/{{.Project.ID}}/groups/rename" id="rename-group-form" class="modal-body form-stack">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="hidden" name="old_group" id="rename-group-old">
+    <div class="modal-head">
+      <h2 id="rename-group-title">重命名分组</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <p class="hint">将重命名分组“<strong id="rename-group-current"></strong>”内的所有服务器。</p>
+    <div class="field">
+      <label for="rename-group-input">新分组名称</label>
+      <input id="rename-group-input" name="new_group" maxlength="64" autocomplete="off" placeholder="例如：生产环境">
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </div>
+  </form>
 </dialog>
 {{if and .User.IsAdmin .Projects}}
 <dialog id="batch-export-dialog" class="modal batch-account-dialog" aria-labelledby="batch-export-title">

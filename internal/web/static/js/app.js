@@ -966,5 +966,39 @@
         });
       });
     }
+    // 服务器分组重命名弹窗
+    var renameGroupDialog = document.getElementById('rename-group-dialog');
+    var renameGroupForm = document.getElementById('rename-group-form');
+    var renameGroupOld = document.getElementById('rename-group-old');
+    var renameGroupInput = document.getElementById('rename-group-input');
+    var renameGroupCurrent = document.getElementById('rename-group-current');
+    if (renameGroupDialog && renameGroupForm) {
+      document.querySelectorAll('.server-group-rename-button').forEach(function (button) {
+        button.addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          var groupName = button.getAttribute('data-group') || '';
+          if (renameGroupOld) {
+            renameGroupOld.value = groupName;
+          }
+          if (renameGroupCurrent) {
+            renameGroupCurrent.textContent = groupName;
+          }
+          if (renameGroupInput) {
+            renameGroupInput.value = groupName === '未分组' ? '' : groupName;
+            renameGroupInput.placeholder = groupName === '未分组' ? '输入新的分组名称' : '留空将归入未分组';
+          }
+          if (typeof renameGroupDialog.showModal === 'function') {
+            renameGroupDialog.showModal();
+            if (renameGroupInput) {
+              window.setTimeout(function () {
+                renameGroupInput.focus();
+                renameGroupInput.select();
+              }, 0);
+            }
+          }
+        });
+      });
+    }
   });
 })();

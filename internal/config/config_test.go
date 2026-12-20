@@ -1966,3 +1966,77 @@ func TestExportServersToProjectGroupsAndCopies(t *testing.T) {
 		t.Fatalf("超长导出分组名应截断并保留时间后缀：%q（%d 字符）", longGroup, len([]rune(longGroup)))
 	}
 }
+
+func TestRenameServerGroupUpdatesAllServers(t *testing.T) {
+	store, dir, project := initializedStore(t)
+	otherProject, err := store.AddProject("其他项目", "")
+	if err != nil {
+		t.Fatalf("新增其他项目失败：%v", err)
+	}
+	create := func(projectID, name, group string) *Server {
+		server, err := store.CreateServer(projectID, ServerInput{
+			Name: name, Group: group, Host: "192.0.2.90", Port: 22,
+		}, ServerAccountInput{
+			Username: "root", AuthType: AuthPassword, Password: "password",
+		})
+		if err != nil {
+			t.Fatalf("创建服务器 %s 失败：%v", name, err)
+		}
+		return server
+	}
+	prod1 := create(project.ID, "prod1", "生产环境")
+	prod2 := create(project.ID, "prod2", "生产环境")
+	ungrouped := create(project.ID, "ungrouped", "")
+	explicitUngrouped := create(project.ID, "explicit", "未分组")
+	other := create(otherProject.ID, "other", "生产环境")
+
+	updated, err := store.RenameServerGroup(project.ID, "未分组", "测试组")
+	if err != nil || updated != 2 {
+		t.Fatalf("重命名未分组应更新 2 台服务器，实际 updated=%d err=%v", updated, err)
+	}
+	for _, id := range []string{ungrouped.ID, explicitUngrouped.ID} {
+		server, _ := store.GetServer(project.ID, id)
+		if server.Group != "测试组" {
+			t.Fatalf("未分组服务器 %s 分组未更新：%q", id, server.Group)
+		}
+	}
+
+	updated, err = store.RenameServerGroup(project.ID, "生产环境", "核心服务")
+	if err != nil || updated != 2 {
+		t.Fatalf("重命名生产环境应更新 2 台服务器，实际 updated=%d err=%v", updated, err)
+	}
+	for _, id := range []string{prod1.ID, prod2.ID} {
+		server, _ := store.GetServer(project.ID, id)
+		if server.Group != "核心服务" || len(server.Accounts) != 1 || server.DefaultAccount() == nil {
+			t.Fatalf("重命名分组不应影响服务器账号：%+v", server)
+		}
+	}
+	if got, _ := store.GetServer(otherProject.ID, other.ID); got.Group != "生产环境" {
+		t.Fatalf("不应修改其他项目的分组：%q", got.Group)
+	}
+
+	// 清空分组名称可将服务器移入未分组。
+	if updated, err := store.RenameServerGroup(project.ID, "核心服务", ""); err != nil || updated != 2 {
+		t.Fatalf("移入未分组失败：updated=%d err=%v", updated, err)
+	}
+	if got, _ := store.GetServer(project.ID, prod1.ID); got.Group != "" {
+		t.Fatalf("移入未分组后 Group 应为空：%q", got.Group)
+	}
+
+	if _, err := store.RenameServerGroup(project.ID, "不存在的分组", "新名字"); err != ErrServerGroupNotFound {
+		t.Fatalf("重命名不存在分回应返回 ErrServerGroupNotFound，实际：%v", err)
+	}
+	if _, err := store.RenameServerGroup(project.ID, "测试组", "测试组"); err == nil {
+		t.Fatal("原分组与新分组相同时应拒绝")
+	}
+	if _, err := store.RenameServerGroup(project.ID, "测试组", strings.Repeat("组", 65)); err == nil {
+		t.Fatal("过长分组名称应被拒绝")
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开存储失败：%v", err)
+	}
+	if got, _ := reopened.GetServer(project.ID, ungrouped.ID); got.Group != "测试组" {
+		t.Fatalf("分组重命名未持久化：%q", got.Group)
+	}
+}

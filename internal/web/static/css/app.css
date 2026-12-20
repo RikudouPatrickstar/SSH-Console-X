@@ -658,6 +658,42 @@ h3 {
   font-weight: 400;
 }
 
+.server-group-rename-button {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.server-group-rename-button:hover {
+  background: #e9eef6;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.server-group-rename-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.server-group-rename-button svg {
+  display: block;
+}
+
+.rename-group-dialog {
+  width: min(420px, calc(100vw - 32px));
+}
+
 .row-actions {
   display: flex;
   align-items: center;
@@ -3600,6 +3636,11 @@ body.terminal-body {
   #server-table .server-group-row td {
     display: block;
     padding: 10px 14px;
+  }
+
+  .server-group-rename-button {
+    width: 34px;
+    height: 34px;
   }
 
   #server-table tr.server-row {

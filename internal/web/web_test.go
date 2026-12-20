@@ -2699,3 +2699,79 @@ func TestServerBatchExportWeb(t *testing.T) {
 		t.Fatalf("导出到当前项目应返回中文校验错误：%d %s", resp.StatusCode, body)
 	}
 }
+
+func TestServerGroupRenameWeb(t *testing.T) {
+	store, _, project, _ := newTestStore(t, false)
+	serverA, err := store.CreateServer(project.ID, config.ServerInput{
+		Name: "节点 A", Group: "生产环境", Host: "192.0.2.95", Port: 22,
+	}, config.ServerAccountInput{Username: "root", AuthType: config.AuthPassword, Password: "password"})
+	if err != nil {
+		t.Fatalf("创建服务器 A 失败：%v", err)
+	}
+	serverB, err := store.CreateServer(project.ID, config.ServerInput{
+		Name: "节点 B", Host: "192.0.2.96", Port: 22,
+	}, config.ServerAccountInput{Username: "root", AuthType: config.AuthPassword, Password: "password"})
+	if err != nil {
+		t.Fatalf("创建服务器 B 失败：%v", err)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+	admin := store.UserByUsername("admin")
+	session, _ := webServer.sessions.Create(admin.ID)
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	do := func(method, requestPath string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, _ := http.NewRequest(method, httpServer.URL+requestPath, body)
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.ID})
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			t.Fatalf("请求失败：%v", reqErr)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp, string(data)
+	}
+
+	resp, body := do(http.MethodGet, "/projects/"+project.ID, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `class="server-group-rename-button"`) ||
+		!strings.Contains(body, `data-group="生产环境"`) || !strings.Contains(body, `id="rename-group-dialog"`) {
+		t.Fatalf("服务器列表应展示分组重命名按钮和弹窗：%d %s", resp.StatusCode, body)
+	}
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/groups/rename", url.Values{
+		"_csrf": {session.CSRF}, "old_group": {"生产环境"}, "new_group": {"核心服务"},
+	})
+	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/projects/"+project.ID) {
+		t.Fatalf("重命名分组应成功：%d %s", resp.StatusCode, body)
+	}
+	if got, _ := store.GetServer(project.ID, serverA.ID); got.Group != "核心服务" {
+		t.Fatalf("分组未更新：%q", got.Group)
+	}
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/groups/rename", url.Values{
+		"_csrf": {session.CSRF}, "old_group": {"未分组"}, "new_group": {"默认分组"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("重命名未分组应成功：%d %s", resp.StatusCode, body)
+	}
+	if got, _ := store.GetServer(project.ID, serverB.ID); got.Group != "默认分组" {
+		t.Fatalf("未分组服务器未更新：%q", got.Group)
+	}
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/groups/rename", url.Values{
+		"_csrf": {session.CSRF}, "old_group": {"不存在"}, "new_group": {"新组"},
+	})
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "分组不存在") {
+		t.Fatalf("不存在分组应返回 404：%d %s", resp.StatusCode, body)
+	}
+}

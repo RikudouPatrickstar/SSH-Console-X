@@ -239,6 +239,34 @@ func (s *Server) handleServerClone(w http.ResponseWriter, r *http.Request, sess 
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("已克隆服务器配置："+cloned.Name), http.StatusSeeOther)
 }
 
+// handleServerGroupRename 将项目内某个分组下的全部服务器重命名为新的分组名称。
+func (s *Server) handleServerGroupRename(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	oldGroup := strings.TrimSpace(r.PostFormValue("old_group"))
+	newGroup := strings.TrimSpace(r.PostFormValue("new_group"))
+	updated, err := s.store.RenameServerGroup(project.ID, oldGroup, newGroup)
+	if err != nil {
+		switch {
+		case errors.Is(err, config.ErrProjectNotFound):
+			s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
+		case errors.Is(err, config.ErrServerGroupNotFound):
+			s.renderError(w, r, http.StatusNotFound, "分组不存在", "该分组不存在或没有服务器。")
+		default:
+			s.renderError(w, r, http.StatusUnprocessableEntity, "重命名失败", err.Error())
+		}
+		return
+	}
+	log.Printf("用户 %s 在项目“%s”中将分组 %s 重命名为 %s（%d 台服务器）", user.Username, sanitizeLogField(project.Name), sanitizeLogField(oldGroup), sanitizeLogField(newGroup), updated)
+	message := "已重命名分组：“" + oldGroup + "” → “" + newGroup + "”"
+	if newGroup == "" {
+		message = "已将分组“" + oldGroup + "”移入未分组"
+	}
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)
+}
+
 // handleServerExport 将项目内勾选的一批服务器批量导出到另一个项目，仅管理员可用。
 func (s *Server) handleServerExport(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)
@@ -595,6 +623,8 @@ func friendlyServerError(err error) string {
 		return "服务器至少需要保留一个登录账号。"
 	case errors.Is(err, config.ErrDeleteDefaultAccount):
 		return "请先切换默认账号并保存后再删除。"
+	case errors.Is(err, config.ErrServerGroupNotFound):
+		return "该分组不存在或没有服务器。"
 	default:
 		return err.Error()
 	}
