@@ -347,15 +347,25 @@
     });
 
     // 项目导入与导出弹窗：打开对应对话框、关闭弹窗并填充选中项目的导出地址
+    var isDialogCloseBlocked = function (dialog) {
+      return dialog.id === 'project-export-dialog' && exportInFlight;
+    };
     document.querySelectorAll('dialog.modal').forEach(function (dialog) {
       dialog.querySelectorAll('[data-close-dialog]').forEach(function (button) {
         button.addEventListener('click', function () {
-          dialog.close();
+          if (!isDialogCloseBlocked(dialog)) {
+            dialog.close();
+          }
         });
       });
       dialog.addEventListener('click', function (event) {
-        if (event.target === dialog) {
+        if (event.target === dialog && !isDialogCloseBlocked(dialog)) {
           dialog.close();
+        }
+      });
+      dialog.addEventListener('cancel', function (event) {
+        if (isDialogCloseBlocked(dialog)) {
+          event.preventDefault();
         }
       });
     });
@@ -389,6 +399,8 @@
     var exportCopyButton = document.getElementById('project-export-copy');
     var exportError = document.getElementById('project-export-error');
     var exportSubmitButton = document.getElementById('project-export-submit');
+    var exportCancelButton = document.getElementById('project-export-cancel');
+    var exportInFlight = false;
     var exportCopyTimer = null;
 
     var setExportError = function (message) {
@@ -399,6 +411,7 @@
       exportError.textContent = message || '';
     };
     var resetExportDialog = function () {
+      exportInFlight = false;
       setExportError('');
       if (exportPasswordBox) {
         exportPasswordBox.hidden = true;
@@ -413,6 +426,9 @@
         exportSubmitButton.disabled = false;
         exportSubmitButton.textContent = '导出 .scx-proj';
       }
+      if (exportCancelButton) {
+        exportCancelButton.disabled = false;
+      }
       if (exportIntro) {
         exportIntro.hidden = false;
       }
@@ -426,6 +442,15 @@
         exportDoneActions.hidden = true;
       }
     };
+    if (exportDialog) {
+      exportDialog.addEventListener('close', function () {
+        exportInFlight = false;
+        // 关闭弹窗后清空密码，避免残留在页面 DOM 中。
+        if (exportPasswordInput) {
+          exportPasswordInput.value = '';
+        }
+      });
+    }
     var parseExportFileName = function (disposition) {
       if (!disposition) {
         return '';
@@ -509,10 +534,17 @@
     if (exportForm) {
       exportForm.addEventListener('submit', function (event) {
         event.preventDefault();
+        if (exportInFlight) {
+          return;
+        }
         resetExportDialog();
+        exportInFlight = true;
         if (exportSubmitButton) {
           exportSubmitButton.disabled = true;
           exportSubmitButton.textContent = '正在导出…';
+        }
+        if (exportCancelButton) {
+          exportCancelButton.disabled = true;
         }
         var csrfInput = exportForm.querySelector('input[name="_csrf"]');
         var params = new URLSearchParams();
@@ -528,7 +560,7 @@
             throw new Error('导出失败，请刷新页面后重试（HTTP ' + response.status + '）。');
           }
           var password = response.headers.get('X-Export-Password') || '';
-          if (!/^[0-9]{6}$/.test(password)) {
+          if (!/^[A-Za-z0-9]{6}$/.test(password)) {
             throw new Error('导出响应缺少有效的导出密码，请刷新页面后重试。');
           }
           var fileName = parseExportFileName(response.headers.get('Content-Disposition') || '');
@@ -537,6 +569,7 @@
             return password;
           });
         }).then(function (password) {
+          exportInFlight = false;
           if (exportPasswordInput) {
             exportPasswordInput.value = password;
           }
@@ -556,9 +589,13 @@
             exportDoneActions.hidden = false;
           }
         }).catch(function (error) {
+          exportInFlight = false;
           if (exportSubmitButton) {
             exportSubmitButton.disabled = false;
             exportSubmitButton.textContent = '导出 .scx-proj';
+          }
+          if (exportCancelButton) {
+            exportCancelButton.disabled = false;
           }
           setExportError(error && error.message ? error.message : '导出失败，请稍后重试。');
         });

@@ -40,7 +40,7 @@ func (s *Server) projectExchangeLimit() (int, int64) {
 }
 
 // handleProjectExport 导出单个项目及其服务器配置，仅管理员可用。
-// 导出密码由服务端自动生成 6 位随机数字，并通过响应头 X-Export-Password 返回给页面展示。
+// 导出密码由服务端自动生成 6 位随机字母数字，并通过响应头 X-Export-Password 返回给页面展示。
 func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	projectID := r.PathValue("id")
 	project, err := s.store.GetProject(projectID)

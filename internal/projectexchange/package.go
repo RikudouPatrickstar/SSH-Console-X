@@ -134,13 +134,25 @@ type authenticatedHeader struct {
 	Cipher  cipherConfig `yaml:"cipher"`
 }
 
-// GeneratePassword 使用加密安全随机源生成 6 位随机数字导出密码。
+// generatedPasswordAlphabet 是自动生成导出密码使用的字符集（数字与大小写字母）。
+const generatedPasswordAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+// generatedPasswordLength 是自动生成导出密码的长度。
+const generatedPasswordLength = 6
+
+// GeneratePassword 使用加密安全随机源生成 6 位随机字母数字导出密码。
 func GeneratePassword() (string, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
-	if err != nil {
-		return "", fmt.Errorf("生成导出密码失败：%w", err)
+	limit := big.NewInt(int64(len(generatedPasswordAlphabet)))
+	var builder strings.Builder
+	builder.Grow(generatedPasswordLength)
+	for i := 0; i < generatedPasswordLength; i++ {
+		index, err := rand.Int(rand.Reader, limit)
+		if err != nil {
+			return "", fmt.Errorf("生成导出密码失败：%w", err)
+		}
+		builder.WriteByte(generatedPasswordAlphabet[index.Int64()])
 	}
-	return fmt.Sprintf("%06d", n.Int64()), nil
+	return builder.String(), nil
 }
 
 // ValidatePassword 校验导出密码长度。

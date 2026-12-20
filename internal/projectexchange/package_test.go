@@ -264,11 +264,14 @@ func TestGeneratePasswordFormat(t *testing.T) {
 			t.Fatalf("生成导出密码失败：%v", err)
 		}
 		if len(password) != 6 {
-			t.Fatalf("导出密码应为 6 位数字，实际：%q", password)
+			t.Fatalf("导出密码应为 6 位字母数字，实际：%q", password)
 		}
 		for _, r := range password {
-			if r < '0' || r > '9' {
-				t.Fatalf("导出密码只能包含数字，实际：%q", password)
+			isDigit := r >= '0' && r <= '9'
+			isUpper := r >= 'A' && r <= 'Z'
+			isLower := r >= 'a' && r <= 'z'
+			if !isDigit && !isUpper && !isLower {
+				t.Fatalf("导出密码只能包含数字与大小写字母，实际：%q", password)
 			}
 		}
 		if err := ValidatePassword(password); err != nil {

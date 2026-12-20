@@ -183,7 +183,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 		t.Fatalf("缺少 CSRF 的导出请求应返回 403：%d", resp.StatusCode)
 	}
 
-	// 管理员导出项目迁移包：密码由服务端自动生成 6 位随机数字。
+	// 管理员导出项目迁移包：密码由服务端自动生成 6 位随机字母数字。
 	resp, exported := doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{
 		"_csrf": {sourceAdminSession.CSRF},
 	})
@@ -200,8 +200,8 @@ func TestProjectExportImportWeb(t *testing.T) {
 		t.Fatalf("导出响应应禁止缓存：%q", resp.Header.Get("Cache-Control"))
 	}
 	exportPassword := resp.Header.Get("X-Export-Password")
-	if !regexp.MustCompile(`^[0-9]{6}$`).MatchString(exportPassword) {
-		t.Fatalf("导出响应应返回 6 位随机数字密码，实际：%q", exportPassword)
+	if !regexp.MustCompile(`^[A-Za-z0-9]{6}$`).MatchString(exportPassword) {
+		t.Fatalf("导出响应应返回 6 位随机字母数字密码，实际：%q", exportPassword)
 	}
 	exportedText := string(exported)
 	if !strings.HasPrefix(exportedText, "# SSH控制台-X 项目迁移包") || !strings.Contains(exportedText, "format: ssh-console-x-project") {
