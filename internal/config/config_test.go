@@ -1532,3 +1532,21 @@ func TestRecordHostKeyFingerprintOnlyWritesWhenEmpty(t *testing.T) {
 		t.Fatalf("已有指纹时不应覆盖：current=%q recorded=%v err=%v", current, recorded, err)
 	}
 }
+
+func TestValidatePasswordByteLimit(t *testing.T) {
+	if err := validatePassword(strings.Repeat("a", 72)); err != nil {
+		t.Fatalf("72 字节密码应被允许，实际：%v", err)
+	}
+	if err := validatePassword(strings.Repeat("a", 73)); err == nil {
+		t.Fatal("73 字节密码应被拒绝")
+	}
+	if err := validatePassword(strings.Repeat("密", 24)); err != nil {
+		t.Fatalf("72 字节中文密码应被允许，实际：%v", err)
+	}
+	if err := validatePassword(strings.Repeat("密", 25)); err == nil {
+		t.Fatal("75 字节中文密码应被拒绝")
+	}
+	if err := validatePassword("12345"); err == nil {
+		t.Fatal("少于 6 个字符的密码应被拒绝")
+	}
+}

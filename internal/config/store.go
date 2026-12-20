@@ -36,6 +36,9 @@ var (
 // 密码哈希使用 bcrypt，默认成本为 10。
 const bcryptCost = bcrypt.DefaultCost
 
+// maxPasswordBytes 是 bcrypt 支持的最大密码字节数，超过该长度会在哈希阶段失败。
+const maxPasswordBytes = 72
+
 // 配置与业务数据统一使用 YAML 格式，分别保存到两个独立文件。
 const (
 	// configFileName 保存服务、日志与终端等静态配置，可由用户手动修改。
@@ -1389,12 +1392,14 @@ func validateUsername(username string) error {
 }
 
 // validatePassword 校验密码强度。
+// bcrypt 最多处理 72 字节密码，因此除最少 6 个字符外，还需限制总字节数不超过 72，
+// 避免中文等多字节密码在哈希阶段才失败。
 func validatePassword(password string) error {
 	if len([]rune(password)) < 6 {
 		return errors.New("密码长度不能少于 6 个字符")
 	}
-	if len([]rune(password)) > 128 {
-		return errors.New("密码长度不能超过 128 个字符")
+	if len(password) > maxPasswordBytes {
+		return errors.New("密码过长：最多支持 72 字节（约 72 个西文字符或 24 个中文字符）")
 	}
 	return nil
 }
