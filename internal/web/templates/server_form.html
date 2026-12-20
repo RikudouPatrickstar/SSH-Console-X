@@ -94,10 +94,6 @@
         <input id="server-username" name="username" value="{{.FormValue "username"}}" required maxlength="128" placeholder="例如：root">
       </div>
       <div class="field">
-        <label for="server-account-description">账号备注</label>
-        <input id="server-account-description" name="account_description" value="{{.FormValue "account_description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
-      </div>
-      <div class="field">
         <span class="field-label">认证方式 <em>*</em></span>
         <div class="auth-options">
           <label class="auth-option">
@@ -126,6 +122,11 @@
           <label for="server-passphrase">私钥口令 <small class="hint">私钥未加密时留空</small></label>
           <input id="server-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}} placeholder="可选">
         </div>
+      </div>
+
+      <div class="field field-full">
+        <label for="server-account-description">账号备注</label>
+        <input id="server-account-description" name="account_description" value="{{.FormValue "account_description"}}" maxlength="500" placeholder="可选，说明该账号的用途">
       </div>
     </div>
   </section>

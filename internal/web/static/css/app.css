@@ -1128,7 +1128,7 @@ h3 {
   grid-column: 1 / -1;
 }
 
-/* 账号信息表单：用户名输入框较短，备注输入框占据剩余宽度 */
+/* 账号信息表单：桌面端用户名与认证方式同排，备注独占一行并置于末尾 */
 .account-info-grid {
   grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
 }
