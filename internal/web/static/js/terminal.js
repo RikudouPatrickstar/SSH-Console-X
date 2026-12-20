@@ -827,27 +827,27 @@
       scrollback: 5000,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace',
       theme: {
-        background: '#0b1220',
-        foreground: '#dbe4f0',
-        cursor: '#38bdf8',
-        cursorAccent: '#0b1220',
-        selectionBackground: 'rgba(56, 189, 248, 0.3)',
-        black: '#1e293b',
+        background: '#171717',
+        foreground: '#e5e5e5',
+        cursor: '#d4d4d4',
+        cursorAccent: '#171717',
+        selectionBackground: 'rgba(212, 212, 212, 0.28)',
+        black: '#404040',
         red: '#f87171',
         green: '#4ade80',
         yellow: '#facc15',
         blue: '#60a5fa',
         magenta: '#c084fc',
         cyan: '#22d3ee',
-        white: '#e2e8f0',
-        brightBlack: '#64748b',
+        white: '#e5e5e5',
+        brightBlack: '#737373',
         brightRed: '#fca5a5',
         brightGreen: '#86efac',
         brightYellow: '#fde047',
         brightBlue: '#93c5fd',
         brightMagenta: '#d8b4fe',
         brightCyan: '#67e8f9',
-        brightWhite: '#f8fafc'
+        brightWhite: '#fafafa'
       }
     });
     var fitAddon = new FitAddon.FitAddon();
