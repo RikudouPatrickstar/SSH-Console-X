@@ -366,6 +366,10 @@
     } catch (error) {
       return;
     }
+    // 标题栏收起/展开或窗口变化会触发终端尺寸适配，重置滚动基线避免误判为滚动方向变化。
+    if (tab === app.activeTab) {
+      resetTerminalScrollBaseline();
+    }
     if (tab.socket && tab.socket.readyState === WebSocket.OPEN) {
       utils.sendJSON(tab, { type: 'resize', cols: tab.terminal.cols, rows: tab.terminal.rows });
     }
@@ -1063,6 +1067,7 @@
   var mobileHeaderQuery = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
   var headerHidden = false;
   var lastHeaderToggleAt = 0;
+  var headerScrollLockUntil = 0;
   var headerScrollAccum = 0;
   var lastTerminalScrollTop = null;
   var lastScrollTarget = null;
@@ -1081,12 +1086,32 @@
     }
     headerHidden = shouldHide;
     headerScrollAccum = 0;
+    // 收起/展开会改变终端高度并在过渡后触发 resize，锁定一小段时间忽略期间产生的滚动事件。
+    headerScrollLockUntil = Date.now() + 500;
+    resetTerminalScrollBaseline();
     if (els.page) {
       els.page.classList.toggle('is-header-hidden', shouldHide);
     }
     // 有 ResizeObserver 时由终端区域尺寸变化统一触发 fit；旧浏览器在过渡结束后补一次适配。
     if (typeof ResizeObserver === 'undefined') {
       window.setTimeout(scheduleFit, 230);
+    }
+  }
+
+  // 重置滚动方向基线，避免 resize 或标题栏切换引发的滚动位置变化被误判为用户滚动。
+  function resetTerminalScrollBaseline() {
+    headerScrollAccum = 0;
+    lastScrollTarget = null;
+    lastTerminalScrollTop = null;
+    lastTouchY = null;
+    lastTouchX = null;
+    touchCanScroll = false;
+    if (app.activeTab && app.activeTab.paneEl) {
+      var viewport = app.activeTab.paneEl.querySelector('.xterm-viewport');
+      if (viewport) {
+        lastScrollTarget = viewport;
+        lastTerminalScrollTop = viewport.scrollTop;
+      }
     }
   }
 
@@ -1121,6 +1146,13 @@
         return;
       }
       lastTerminalScrollEventAt = Date.now();
+      if (Date.now() < headerScrollLockUntil) {
+        lastScrollTarget = target;
+        lastTerminalScrollTop = target.scrollTop;
+        headerScrollAccum = 0;
+        pendingScrollTarget = null;
+        return;
+      }
       pendingScrollTarget = target;
       if (scrollRafId !== null) {
         return;
@@ -1133,6 +1165,12 @@
           return;
         }
         var top = currentTarget.scrollTop;
+        if (Date.now() < headerScrollLockUntil) {
+          lastScrollTarget = currentTarget;
+          lastTerminalScrollTop = top;
+          headerScrollAccum = 0;
+          return;
+        }
         if (lastScrollTarget !== currentTarget) {
           lastScrollTarget = currentTarget;
           lastTerminalScrollTop = top;
@@ -1179,6 +1217,11 @@
       }
       var currentY = event.touches[0].clientY;
       var currentX = event.touches[0].clientX;
+      if (Date.now() < headerScrollLockUntil) {
+        lastTouchY = currentY;
+        lastTouchX = currentX;
+        return;
+      }
       var deltaY = currentY - lastTouchY;
       var deltaX = currentX - lastTouchX;
       // 原生滚动事件已经生效时由滚动监听处理，避免两套逻辑重复触发。
