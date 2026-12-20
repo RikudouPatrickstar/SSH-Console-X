@@ -22,6 +22,11 @@
   var maxUploadSizeMB = !isNaN(rawMaxUploadMB) && rawMaxUploadMB > 0 ? rawMaxUploadMB : 500;
   var backUrl = '/projects/' + encodeURIComponent(projectId);
 
+  // 断线自动重连参数：指数退避，首帧约 1s，封顶 30s，并叠加少量随机抖动避免多标签同时重连。
+  var reconnectBaseDelay = 1000;
+  var reconnectMaxDelay = 30000;
+  var reconnectMaxExponent = 5;
+
   // 全局界面元素
   var els = {
     page: page,
@@ -264,6 +269,8 @@
       }
       if (message.type === 'connected') {
         tab.failed = false;
+        tab.autoReconnect = true;
+        tab.reconnectAttempts = 0;
         updateTabState(tab, 'connected', '已连接');
         setConnected(tab, true);
         fitAndResize(tab);
@@ -285,11 +292,13 @@
         }
       } else if (message.type === 'error') {
         tab.failed = true;
+        tab.autoReconnect = false;
         setConnected(tab, false);
         updateTabState(tab, 'error', '连接失败');
         tab.terminal.write('\r\n\x1b[31m连接失败：' + message.message + '\x1b[0m\r\n');
       } else if (message.type === 'closed') {
         tab.remoteClosed = true;
+        tab.autoReconnect = false;
         setConnected(tab, false);
         updateTabState(tab, 'closed', '已断开');
         tab.terminal.write('\r\n\x1b[33m' + (message.message || '远程会话已结束') + '\x1b[0m\r\n');
@@ -302,14 +311,39 @@
     app.files.noteTerminalOutput(tab);
   }
 
+  function scheduleReconnect(tab) {
+    if (!tab || tab.closed || tab.manualClose || !tab.autoReconnect) {
+      return;
+    }
+    var exponent = Math.min(tab.reconnectAttempts, reconnectMaxExponent);
+    var delay = reconnectBaseDelay * Math.pow(2, exponent);
+    if (delay > reconnectMaxDelay) {
+      delay = reconnectMaxDelay;
+    }
+    // 叠加最多 30% 的随机抖动，避免多个标签在同一时刻集中重连。
+    delay = delay + Math.floor(Math.random() * delay * 0.3);
+    tab.reconnectAttempts++;
+    updateTabState(tab, 'connecting', '连接中断，' + Math.max(1, Math.round(delay / 1000)) + ' 秒后自动重连…');
+    tab.reconnectTimer = window.setTimeout(function () {
+      tab.reconnectTimer = null;
+      if (tab.closed || tab.manualClose || !tab.autoReconnect) {
+        return;
+      }
+      connectTab(tab);
+    }, delay);
+  }
+
   function connectTab(tab) {
     if (!tab || tab.closed) {
       return;
     }
+    window.clearTimeout(tab.reconnectTimer);
+    tab.reconnectTimer = null;
     closeSocket(tab);
     tab.manualClose = false;
     tab.failed = false;
     tab.remoteClosed = false;
+    tab.autoReconnect = true;
     setConnected(tab, false);
     updateTabState(tab, 'connecting', '正在连接…');
 
@@ -355,12 +389,22 @@
         updateTabState(tab, 'closed', '已断开');
         return;
       }
+      if (tab.remoteClosed) {
+        updateTabState(tab, 'closed', '已断开');
+        return;
+      }
       if (tab.failed) {
+        // 网络层错误（onerror）走到这里时，若未被服务端明确拒绝，则自动重连。
+        if (tab.autoReconnect) {
+          scheduleReconnect(tab);
+          return;
+        }
         updateTabState(tab, 'error', '连接失败');
         return;
       }
-      if (tab.remoteClosed) {
-        updateTabState(tab, 'closed', '已断开');
+      // 意外断开（未收到服务端 error/closed 消息）：自动重连。
+      if (tab.autoReconnect) {
+        scheduleReconnect(tab);
         return;
       }
       updateTabState(tab, 'closed', '连接已断开');
@@ -373,6 +417,9 @@
       return;
     }
     tab.manualClose = true;
+    tab.autoReconnect = false;
+    window.clearTimeout(tab.reconnectTimer);
+    tab.reconnectTimer = null;
     closeSocket(tab);
     setConnected(tab, false);
     updateTabState(tab, 'closed', '已断开');
@@ -461,6 +508,9 @@
     if (app.tabs.length <= 1) {
       tab.closed = true;
       tab.manualClose = true;
+      tab.autoReconnect = false;
+      window.clearTimeout(tab.reconnectTimer);
+      tab.reconnectTimer = null;
       closeSocket(tab);
       closeTerminalPage();
       return;
@@ -471,6 +521,9 @@
     }
     tab.closed = true;
     tab.manualClose = true;
+    tab.autoReconnect = false;
+    window.clearTimeout(tab.reconnectTimer);
+    tab.reconnectTimer = null;
     closeSocket(tab);
     app.uploads.cancelTabTransfers(tab);
     if (tab.el.root.parentNode) {
@@ -653,6 +706,9 @@
       manualClose: false,
       failed: false,
       remoteClosed: false,
+      autoReconnect: true,
+      reconnectAttempts: 0,
+      reconnectTimer: null,
       connected: false,
       status: 'connecting',
       syncEnabled: true,
@@ -775,6 +831,9 @@
   window.addEventListener('beforeunload', function () {
     app.tabs.forEach(function (tab) {
       tab.manualClose = true;
+      tab.autoReconnect = false;
+      window.clearTimeout(tab.reconnectTimer);
+      tab.reconnectTimer = null;
       closeSocket(tab);
     });
   });
