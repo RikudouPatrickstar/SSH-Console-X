@@ -1267,6 +1267,9 @@ func TestServerGroupingDisplayAndForm(t *testing.T) {
 	if !strings.Contains(production, `data-search="Alpha Web 生产环境`) {
 		t.Fatalf("服务器搜索数据应包含分组名称：%s", production)
 	}
+	if !strings.Contains(production, `class="server-group-select"`) {
+		t.Fatalf("分组标题应提供全选分组内服务器的复选框：%s", production)
+	}
 	database := groupBodies["数据库"]
 	if !strings.Contains(database, "Core DB") || !strings.Contains(database, "1 台服务器") || strings.Contains(database, "Alpha Web") {
 		t.Fatalf("数据库分组内容不正确：%s", database)

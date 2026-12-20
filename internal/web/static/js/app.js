@@ -120,6 +120,7 @@
     var batchForm = document.getElementById('batch-open-form');
     var selectAllCheckbox = document.getElementById('server-select-all');
     var serverCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-select'));
+    var groupCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-group-select'));
     var maxBatchTabs = batchButton ? parseInt(batchButton.getAttribute('data-max-tabs') || '', 10) : 0;
     if (!maxBatchTabs || maxBatchTabs < 1) {
       maxBatchTabs = 8;
@@ -153,6 +154,20 @@
         selectAllCheckbox.indeterminate = visibleChecked > 0 && visibleChecked < visibleCheckboxes.length;
         selectAllCheckbox.disabled = visibleCheckboxes.length === 0;
       }
+      // 同步每个分组标题上的选择框状态，仅统计当前搜索可见的服务器。
+      groupCheckboxes.forEach(function (groupCheckbox) {
+        var group = groupCheckbox.closest('tbody.server-group');
+        if (!group) {
+          return;
+        }
+        var groupVisible = Array.prototype.slice.call(group.querySelectorAll('.server-select')).filter(isServerRowVisible);
+        var groupChecked = groupVisible.filter(function (checkbox) {
+          return checkbox.checked;
+        }).length;
+        groupCheckbox.checked = groupVisible.length > 0 && groupChecked === groupVisible.length;
+        groupCheckbox.indeterminate = groupChecked > 0 && groupChecked < groupVisible.length;
+        groupCheckbox.disabled = groupVisible.length === 0;
+      });
     };
     var uncheckHiddenServers = function () {
       serverCheckboxes.forEach(function (checkbox) {
@@ -175,6 +190,18 @@
         updateBatchSelection();
       });
     }
+    groupCheckboxes.forEach(function (groupCheckbox) {
+      groupCheckbox.addEventListener('change', function () {
+        var group = groupCheckbox.closest('tbody.server-group');
+        if (!group) {
+          return;
+        }
+        Array.prototype.slice.call(group.querySelectorAll('.server-select')).filter(isServerRowVisible).forEach(function (checkbox) {
+          checkbox.checked = groupCheckbox.checked;
+        });
+        updateBatchSelection();
+      });
+    });
     // 批量连接前先统一选择每台服务器的登录账号
     var batchDialog = document.getElementById('batch-account-dialog');
     var batchAccountForm = document.getElementById('batch-account-form');
