@@ -32,6 +32,40 @@
     window.setTimeout(pinTerminalViewport, 50);
   });
 
+  // 同步可视视口高度，使底部快捷键栏跟随移动端输入法抬起并在收起后恢复。
+  var updateTerminalViewportHeight = function () {
+    var viewport = window.visualViewport;
+    var height = viewport ? viewport.height : window.innerHeight;
+    if (!height || height <= 0) {
+      return;
+    }
+    document.documentElement.style.setProperty('--terminal-viewport-height', Math.round(height) + 'px');
+  };
+  updateTerminalViewportHeight();
+  window.addEventListener('resize', function () {
+    updateTerminalViewportHeight();
+    scheduleFit();
+    pinTerminalViewport();
+  });
+  window.addEventListener('orientationchange', function () {
+    window.setTimeout(function () {
+      updateTerminalViewportHeight();
+      scheduleFit();
+      pinTerminalViewport();
+    }, 150);
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', function () {
+      updateTerminalViewportHeight();
+      scheduleFit();
+      pinTerminalViewport();
+    });
+    window.visualViewport.addEventListener('scroll', function () {
+      updateTerminalViewportHeight();
+      pinTerminalViewport();
+    });
+  }
+
   var ns = global.SSHConsoleTerminal = global.SSHConsoleTerminal || {};
   var utils = ns.utils;
 

@@ -1774,6 +1774,7 @@ body.terminal-body {
 .terminal-page {
   height: 100%;
   height: 100dvh;
+  height: var(--terminal-viewport-height, 100dvh);
   width: 100%;
   overflow: hidden;
   overscroll-behavior: none;
