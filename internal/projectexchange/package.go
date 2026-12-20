@@ -27,8 +27,6 @@ const (
 	FormatVersion = 1
 	// PayloadSchema 是解密后项目载荷的结构版本。
 	PayloadSchema = 1
-	// MaxPackageBytes 是允许导入的项目迁移包最大字节数。
-	MaxPackageBytes = 16 << 20
 	// MinPasswordRunes 是设置导出密码时的最小字符数。
 	MinPasswordRunes = 8
 	// MaxPasswordRunes 是导出密码允许的最大字符数。
@@ -172,8 +170,9 @@ func Encode(project Project, password string) ([]byte, error) {
 }
 
 // Decode 校验并解密项目迁移包，返回内部项目载荷。
-func Decode(data []byte, password string) (*Document, error) {
-	if len(data) > MaxPackageBytes {
+// maxBytes 为调用方配置的迁移包最大字节数，小于等于 0 时表示不额外限制。
+func Decode(data []byte, password string, maxBytes int64) (*Document, error) {
+	if maxBytes > 0 && int64(len(data)) > maxBytes {
 		return nil, ErrPackageTooLarge
 	}
 	if len(bytes.TrimSpace(data)) == 0 {

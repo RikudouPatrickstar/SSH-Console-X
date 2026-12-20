@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"ssh-console-x/internal/config"
+	"ssh-console-x/internal/projectexchange"
 )
 
 // doExchangeFormRequest 发送带会话 Cookie 的表单请求，并禁止自动跟随重定向。
@@ -154,6 +155,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 		!bytes.Contains(body, []byte("project-import-dialog")) ||
 		!bytes.Contains(body, []byte("data-file-dropzone")) ||
 		!bytes.Contains(body, []byte("file-dropzone-filename")) ||
+		!bytes.Contains(body, []byte("单个迁移包最大 16 MiB")) ||
 		!bytes.Contains(body, []byte("data-export-project")) {
 		t.Fatalf("管理员项目页应展示项目导入导出入口：状态 %d，内容：%s", resp.StatusCode, string(body))
 	}
@@ -360,5 +362,61 @@ func TestProjectExportImportWeb(t *testing.T) {
 	joined := strings.Join(names, "|")
 	if !strings.Contains(joined, "测试项目（导入 2）") {
 		t.Fatalf("重复导入应生成递增后缀项目名，实际项目：%s", joined)
+	}
+}
+
+func TestProjectImportUsesConfiguredPackageLimit(t *testing.T) {
+	dir := t.TempDir()
+	configYAML := `project_exchange:
+  max_package_mb: 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	store, err := config.Open(dir)
+	if err != nil {
+		t.Fatalf("打开测试配置失败：%v", err)
+	}
+	if err := store.Initialize("限额测试项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	if got := store.ProjectExchangeConfig().MaxPackageMB; got != 1 {
+		t.Fatalf("项目迁移包大小配置未生效：%d", got)
+	}
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	_, body := doExchangeFormRequest(t, client, httpServer.URL, session.ID, http.MethodGet, "/projects", nil)
+	if !strings.Contains(string(body), "单个迁移包最大 1 MiB") {
+		t.Fatalf("项目页应展示配置后的迁移包大小限制：%s", string(body))
+	}
+
+	// 超过 1 MiB 的文件应被拒绝，且在服务端校验阶段返回配置后的限制提示。
+	oversized := bytes.Repeat([]byte("x"), 1<<20+1)
+	resp, body := doExchangeMultipartRequest(t, client, httpServer.URL, session.ID, "/projects/import",
+		map[string]string{"_csrf": session.CSRF, "password": "export-pass-1234"}, "oversized"+projectexchange.FileExtension, oversized)
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), "项目迁移包超过 1 MiB 的大小限制") {
+		t.Fatalf("超过配置限制的迁移包应返回 413 提示：%d %s", resp.StatusCode, string(body))
+	}
+
+	// 请求体明显超过配置限额加 multipart 预留空间时，也应由外层请求限制拦截。
+	huge := bytes.Repeat([]byte("y"), 3<<20)
+	resp, body = doExchangeMultipartRequest(t, client, httpServer.URL, session.ID, "/projects/import",
+		map[string]string{"_csrf": session.CSRF, "password": "export-pass-1234"}, "huge"+projectexchange.FileExtension, huge)
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), "上传的项目迁移包超过 1 MiB 的大小限制") {
+		t.Fatalf("超过请求体限制的迁移包应返回 413 提示：%d %s", resp.StatusCode, string(body))
 	}
 }

@@ -73,6 +73,8 @@ const (
 	MaxTerminalMaxTabs = 15
 	// DefaultTerminalMaxUploadSizeMB 是终端文件传输默认的单文件上传大小上限（单位：MB）。
 	DefaultTerminalMaxUploadSizeMB = 500
+	// DefaultProjectExchangeMaxPackageMB 是项目迁移包默认允许的最大大小（单位：MB）。
+	DefaultProjectExchangeMaxPackageMB = 16
 	// DefaultLoginWindowMinutes 是登录失败统计的默认时间窗口（分钟）。
 	DefaultLoginWindowMinutes = 5
 	// DefaultLoginLockMinutes 是触发登录限流后的默认锁定时长（分钟）。
@@ -152,6 +154,17 @@ func defaultTerminalConfig() TerminalConfig {
 	}
 }
 
+// ProjectExchangeConfig 是项目迁移包导入导出配置，可在配置文件中手动修改，重启服务后生效。
+type ProjectExchangeConfig struct {
+	// MaxPackageMB 是允许导入的项目迁移包最大大小（单位：MB）。
+	MaxPackageMB int `yaml:"max_package_mb"`
+}
+
+// defaultProjectExchangeConfig 返回默认项目迁移包配置。
+func defaultProjectExchangeConfig() ProjectExchangeConfig {
+	return ProjectExchangeConfig{MaxPackageMB: DefaultProjectExchangeMaxPackageMB}
+}
+
 // Config 是运行时的内存配置，聚合服务静态配置与业务数据。
 // 持久化时拆分为 config.yaml（Server、Log、Terminal）与 data.yaml（Users、Projects）。
 type Config struct {
@@ -161,6 +174,8 @@ type Config struct {
 	Log LogConfig `yaml:"log"`
 	// Terminal 保存终端页面配置。
 	Terminal TerminalConfig `yaml:"terminal"`
+	// ProjectExchange 保存项目迁移包导入导出配置。
+	ProjectExchange ProjectExchangeConfig `yaml:"project_exchange"`
 	// Users 保存系统的全部登录用户。
 	Users []*User `yaml:"users"`
 	// Projects 保存系统中的全部项目，每个项目下管理各自的服务器连接配置。
@@ -169,9 +184,10 @@ type Config struct {
 
 // configFile 是 config.yaml 的持久化结构，只保存可由用户手动维护的静态配置。
 type configFile struct {
-	Server   ServerConfig   `yaml:"server"`
-	Log      LogConfig      `yaml:"log"`
-	Terminal TerminalConfig `yaml:"terminal"`
+	Server          ServerConfig          `yaml:"server"`
+	Log             LogConfig             `yaml:"log"`
+	Terminal        TerminalConfig        `yaml:"terminal"`
+	ProjectExchange ProjectExchangeConfig `yaml:"project_exchange"`
 }
 
 // dataFile 是 data.yaml 的持久化结构，保存由系统自动维护的用户、项目与服务器配置。
@@ -182,11 +198,12 @@ type dataFile struct {
 
 // legacyConfigFile 用于读取旧版将业务数据合并保存在 config.yaml 中的配置。
 type legacyConfigFile struct {
-	Server   ServerConfig   `yaml:"server"`
-	Log      LogConfig      `yaml:"log"`
-	Terminal TerminalConfig `yaml:"terminal"`
-	Users    []*User        `yaml:"users"`
-	Projects []*Project     `yaml:"projects"`
+	Server          ServerConfig          `yaml:"server"`
+	Log             LogConfig             `yaml:"log"`
+	Terminal        TerminalConfig        `yaml:"terminal"`
+	ProjectExchange ProjectExchangeConfig `yaml:"project_exchange"`
+	Users           []*User               `yaml:"users"`
+	Projects        []*Project            `yaml:"projects"`
 }
 
 // Project 表示一个项目，项目下包含若干服务器连接配置。
@@ -258,11 +275,12 @@ func clone(c *Config) *Config {
 		return nil
 	}
 	return &Config{
-		Server:   cloneServerConfig(c.Server),
-		Log:      c.Log,
-		Terminal: c.Terminal,
-		Users:    cloneUsers(c.Users),
-		Projects: cloneProjects(c.Projects),
+		Server:          cloneServerConfig(c.Server),
+		Log:             c.Log,
+		Terminal:        c.Terminal,
+		ProjectExchange: c.ProjectExchange,
+		Users:           cloneUsers(c.Users),
+		Projects:        cloneProjects(c.Projects),
 	}
 }
 

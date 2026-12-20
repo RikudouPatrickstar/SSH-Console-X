@@ -152,7 +152,7 @@ projects:
 - 导入项目会生成新的本地项目 ID 与服务器 ID，默认不授权任何普通成员（仅管理员可访问），导入成功后可在项目编辑页为本地成员勾选授权。
 - 导入时会完整校验项目和所有服务器配置；任意一项校验失败或解密失败都会整体拒绝导入，不会写入部分项目或服务器。
 - 服务器凭据在导入时使用目标服务自己的 `secret.key` 重新加密后写入 `data.yaml`；已保存的主机密钥指纹会一并保留，如目标服务器主机密钥已变化，可在服务器编辑页点击「清除指纹」。
-- 迁移包最大支持 16 MiB；不支持版本、被篡改、密码错误或 KDF 参数超出范围的迁移包会被拒绝并显示中文提示。
+- 迁移包最大大小由 `config.yaml` 中的 `project_exchange.max_package_mb` 控制，默认 16 MiB；不支持版本、被篡改、密码错误或 KDF 参数超出范围的迁移包会被拒绝并显示中文提示。
 - 如果目标是将整套服务（含全部项目、用户、授权与静态配置）迁移到另一台由你控制的服务器，更直接的方式是停止服务后一并复制 `config.yaml`、`data.yaml` 与 `secret.key`；`.scx-proj` 适用于在相互独立运行的服务之间安全传递单个项目。
 
 ### 多标签终端与同步输入
@@ -205,7 +205,7 @@ projects:
 | `logs/` | 与数据目录同级的日志目录，默认保存按天生成的 `app-YYYY-MM-DD.log` 日志文件。 |
 
 - 首次初始化完成后，`config.yaml` 与 `data.yaml` 会分别生成并保持 `0600` 权限；修改用户、项目或服务器配置时只更新 `data.yaml`，不会覆盖 `config.yaml` 中手动修改的静态设置。
-- 如果检测到旧版合并保存在 `config.yaml` 中的 `users` 或 `projects` 数据，启动时会自动将业务数据迁移到 `data.yaml`，将原文件原样备份为 `config.yaml.legacy-YYYYMMDD-HHMMSS.bak`，并把 `config.yaml` 重写为仅包含 `server`、`log`、`terminal` 的静态配置。迁移后将服务器凭据以当前 `secret.key` 重新加密保存；确认迁移无误后可以删除旧配置备份文件。
+- 如果检测到旧版合并保存在 `config.yaml` 中的 `users` 或 `projects` 数据，启动时会自动将业务数据迁移到 `data.yaml`，将原文件原样备份为 `config.yaml.legacy-YYYYMMDD-HHMMSS.bak`，并把 `config.yaml` 重写为仅包含 `server`、`log`、`terminal`、`project_exchange` 的静态配置。迁移后将服务器凭据以当前 `secret.key` 重新加密保存；确认迁移无误后可以删除旧配置备份文件。
 - 如果迁移在写入 `data.yaml` 后中断，下次启动会以已生成的 `data.yaml` 为准，并自动清理 `config.yaml` 中残留的业务字段。旧版 `config.json` 不会被读取，也没有自动迁移逻辑。
 
 #### 服务端口配置
@@ -227,6 +227,8 @@ log:
 terminal:
   max_tabs: 8             # 终端页面一次最多同时打开的服务器标签数，范围 1-15，默认 8
   max_upload_size_mb: 500 # 终端文件传输允许上传的单个文件最大大小（MB），默认 500
+project_exchange:
+  max_package_mb: 16      # 项目迁移包 .scx-proj 允许的最大大小（MB），默认 16
 # 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护
 ```
 
@@ -265,10 +267,18 @@ terminal:
 - 服务器列表的批量选择与「批量打开」按钮会按 `terminal.max_tabs` 限制选中数量，服务端打开多标签终端页时也会再次校验，超过上限时返回中文提示。
 - 在界面中修改项目、用户或服务器配置时，系统只更新 `data.yaml`，不会覆盖 `config.yaml` 中手动设置的 `terminal` 段。
 
+#### 项目迁移包配置
+
+`config.yaml` 中的 `project_exchange` 段用于限制 `.scx-proj` 项目迁移包导入时的最大大小，修改后重启服务生效：
+
+- `project_exchange.max_package_mb` 的单位是 MB，未填写或为 `0` 时默认 `16`；填写负数会导致服务拒绝启动并提示配置错误。
+- 导入接口会同时限制 multipart 请求体与迁移包文件大小，项目管理页导入弹窗中的大小提示也会跟随该配置显示。
+- 超过内存阈值的迁移包会由标准库暂存到临时文件并在请求结束后清理，不会长期保留在磁盘上。
+
 #### 备份与注意事项
 
 - 配置文件与业务数据文件统一使用 YAML 格式，分别保存在 `config.yaml` 与 `data.yaml`；旧版 `config.json` 不会被读取，旧版合并格式的 `config.yaml` 会在首次启动时自动拆分并保留备份。
-- `config.yaml`、`data.yaml` 与 `secret.key` 必须**一起备份**：缺少 `data.yaml` 会丢失用户、项目与服务器配置；缺少或替换 `secret.key` 将无法解密 `data.yaml` 中已保存的服务器凭据；`config.yaml` 缺失时可用默认值重新生成，但手动调整过的端口、日志与终端配置也会恢复默认。`logs/` 仅保存运行日志，不影响业务数据恢复。
+- `config.yaml`、`data.yaml` 与 `secret.key` 必须**一起备份**：缺少 `data.yaml` 会丢失用户、项目与服务器配置；缺少或替换 `secret.key` 将无法解密 `data.yaml` 中已保存的服务器凭据；`config.yaml` 缺失时可用默认值重新生成，但手动调整过的端口、日志、终端与项目迁移包配置也会恢复默认。`logs/` 仅保存运行日志，不影响业务数据恢复。
 - 数据目录、密钥文件与日志目录均不会提交到 Git（已在 `.gitignore` 中忽略 `data/` 与 `logs/`）。
 - 登录会话仅保存在内存中，服务重启后需要重新登录；项目、用户、服务器配置与日志不受影响。
 

@@ -52,6 +52,7 @@ const configFileHeader = `# SSH控制台-X 配置文件
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
 # terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-15），修改后需要重启服务生效。
 # terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MB，默认 500），修改后需要重启服务生效。
+# project_exchange.max_package_mb 为项目迁移包 .scx-proj 允许的最大大小（MB，默认 16），修改后需要重启服务生效。
 # 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护。
 `
 
@@ -78,16 +79,17 @@ type Store struct {
 // defaultConfig 返回带有默认静态配置与空业务数据的内存配置。
 func defaultConfig() *Config {
 	return &Config{
-		Server:   defaultServerConfig(),
-		Log:      defaultLogConfig(),
-		Terminal: defaultTerminalConfig(),
-		Users:    []*User{},
-		Projects: []*Project{},
+		Server:          defaultServerConfig(),
+		Log:             defaultLogConfig(),
+		Terminal:        defaultTerminalConfig(),
+		ProjectExchange: defaultProjectExchangeConfig(),
+		Users:           []*User{},
+		Projects:        []*Project{},
 	}
 }
 
 // Open 打开或初始化数据目录。
-// 目录结构：config.yaml 保存服务、日志与终端静态配置，data.yaml 保存用户、项目与服务器配置，
+// 目录结构：config.yaml 保存服务、日志、终端与项目迁移包等静态配置，data.yaml 保存用户、项目与服务器配置，
 // secret.key 保存 AES 加密密钥；日志默认保存在数据目录同级的 logs/ 目录中。
 // 如果检测到旧版合并保存在 config.yaml 中的业务数据，会自动迁移到 data.yaml 并保留旧文件备份。
 func Open(dir string) (*Store, error) {
@@ -134,6 +136,7 @@ func Open(dir string) (*Store, error) {
 		cfg.Server = loaded.Server
 		cfg.Log = loaded.Log
 		cfg.Terminal = loaded.Terminal
+		cfg.ProjectExchange = loaded.ProjectExchange
 		// 仅在 data.yaml 不存在时读取旧 config.yaml 中的业务数据，确保 data.yaml 始终优先。
 		if !dataExists {
 			cfg.Users = loaded.Users
@@ -172,6 +175,13 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	if terminalChanged {
+		changed = true
+	}
+	projectExchangeChanged, err := normalizeProjectExchangeConfig(&cfg.ProjectExchange)
+	if err != nil {
+		return nil, err
+	}
+	if projectExchangeChanged {
 		changed = true
 	}
 	normalizeDataSlices(cfg)
@@ -355,6 +365,18 @@ func normalizeTerminalConfig(c *TerminalConfig) (bool, error) {
 	return changed, nil
 }
 
+// normalizeProjectExchangeConfig 校验项目迁移包配置并补齐默认值；返回是否做了修改。
+func normalizeProjectExchangeConfig(c *ProjectExchangeConfig) (bool, error) {
+	if c.MaxPackageMB < 0 {
+		return false, errors.New("项目迁移包大小限制不能小于 0")
+	}
+	if c.MaxPackageMB == 0 {
+		c.MaxPackageMB = DefaultProjectExchangeMaxPackageMB
+		return true, nil
+	}
+	return false, nil
+}
+
 func normalizeLogConfig(c *LogConfig) (bool, error) {
 	if c.RetentionDays < 0 {
 		return false, errors.New("日志保留天数不能小于 0")
@@ -394,6 +416,13 @@ func (s *Store) TerminalConfig() TerminalConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cfg.Terminal
+}
+
+// ProjectExchangeConfig 返回当前项目迁移包配置副本。
+func (s *Store) ProjectExchangeConfig() ProjectExchangeConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.ProjectExchange
 }
 
 // ConfigPath 返回静态配置文件 config.yaml 的路径，便于日志输出。
@@ -1050,12 +1079,13 @@ func (s *Store) updateInternal(fn func(*Config) error, ensureConfig bool) error 
 	return nil
 }
 
-// saveConfig 将服务、日志与终端静态配置以 YAML 格式原子写入 config.yaml。
+// saveConfig 将服务、日志、终端与项目迁移包静态配置以 YAML 格式原子写入 config.yaml。
 func (s *Store) saveConfig(c *Config) error {
 	doc := configFile{
-		Server:   cloneServerConfig(c.Server),
-		Log:      c.Log,
-		Terminal: c.Terminal,
+		Server:          cloneServerConfig(c.Server),
+		Log:             c.Log,
+		Terminal:        c.Terminal,
+		ProjectExchange: c.ProjectExchange,
 	}
 	data, err := marshalYAML(configFileHeader, doc)
 	if err != nil {

@@ -84,6 +84,8 @@ type pageData struct {
 	MaxUploadSizeMB int
 	// ProjectCount 是当前用户可访问的项目数量，用于决定服务器页是否显示项目列表入口。
 	ProjectCount int
+	// ProjectPackageMaxMB 是当前配置允许导入的项目迁移包最大大小（MB）。
+	ProjectPackageMaxMB int
 }
 
 // FormValue 安全读取表单回填值，键不存在时返回空字符串。
@@ -180,7 +182,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /projects", s.wrapAuthed(s.handleProjectsPage))
 	mux.HandleFunc("GET /projects/new", s.wrapAdmin(s.handleProjectNew))
 	mux.HandleFunc("POST /projects", s.wrapAdminPost(s.handleProjectCreate))
-	mux.HandleFunc("POST /projects/import", s.wrapAdminPostMultipart(maxProjectImportBodyBytes, maxProjectImportBodyBytes, s.handleProjectImport))
+	mux.HandleFunc("POST /projects/import", s.wrapAdminPostMultipart(s.handleProjectImport))
 	mux.HandleFunc("GET /projects/{id}", s.wrapAuthed(s.handleDashboard))
 	mux.HandleFunc("GET /projects/{id}/edit", s.wrapAdmin(s.handleProjectEdit))
 	mux.HandleFunc("POST /projects/{id}", s.wrapAdminPost(s.handleProjectUpdate))
@@ -277,18 +279,24 @@ func (s *Server) wrapAdminPost(h authedHandler) http.HandlerFunc {
 	})
 }
 
-// wrapAdminPostMultipart 仅允许管理员提交 multipart 表单，并使用独立的大小限制。
-// maxMemory 限制内存中保留的表单数据大小，超过限制的文件部分由标准库暂存并自动清理。
-func (s *Server) wrapAdminPostMultipart(maxBytes, maxMemory int64, h authedHandler) http.HandlerFunc {
+// wrapAdminPostMultipart 仅允许管理员提交 multipart 表单，并按配置限制项目迁移包大小。
+// 超过内存阈值的文件部分由标准库暂存并自动清理。
+func (s *Server) wrapAdminPostMultipart(h authedHandler) http.HandlerFunc {
 	return s.wrapAdmin(func(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-		if err := r.ParseMultipartForm(maxMemory); err != nil {
+		maxMB, maxPackageBytes := s.projectExchangeLimit()
+		maxBodyBytes := maxPackageBytes + projectImportMultipartOverhead
+		maxMemoryBytes := maxBodyBytes
+		if maxMemoryBytes > projectImportMaxMemoryBytes {
+			maxMemoryBytes = projectImportMaxMemoryBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		if err := r.ParseMultipartForm(maxMemoryBytes); err != nil {
 			if r.MultipartForm != nil {
 				_ = r.MultipartForm.RemoveAll()
 			}
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				s.renderError(w, r, http.StatusRequestEntityTooLarge, "文件过大", "上传的项目迁移包超过大小限制（最大 16 MiB）。")
+				s.renderError(w, r, http.StatusRequestEntityTooLarge, "文件过大", fmt.Sprintf("上传的项目迁移包超过 %d MiB 的大小限制。", maxMB))
 				return
 			}
 			s.renderError(w, r, http.StatusBadRequest, "请求无效", "上传内容无法解析，请选择有效的 .scx-proj 项目迁移包。")

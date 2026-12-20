@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// testMaxPackageBytes 是测试中使用的迁移包大小上限（16 MiB）。
+const testMaxPackageBytes = 16 << 20
+
 // testProject 返回包含密码、私钥与易混淆 YAML 标量的测试项目。
 func testProject() Project {
 	return Project{
@@ -79,7 +82,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		}
 	}
 
-	document, err := Decode(exported, password)
+	document, err := Decode(exported, password, testMaxPackageBytes)
 	if err != nil {
 		t.Fatalf("解密读取项目迁移包失败：%v", err)
 	}
@@ -101,7 +104,7 @@ func TestDecodeWrongPasswordAndTampering(t *testing.T) {
 	}
 	text := string(exported)
 
-	if _, err := Decode(exported, "wrong-password"); !errors.Is(err, ErrDecrypt) {
+	if _, err := Decode(exported, "wrong-password", testMaxPackageBytes); !errors.Is(err, ErrDecrypt) {
 		t.Fatalf("错误密码应返回 ErrDecrypt，实际：%v", err)
 	}
 
@@ -110,7 +113,7 @@ func TestDecodeWrongPasswordAndTampering(t *testing.T) {
 	if tamperedHeader == text {
 		t.Fatal("测试未找到 KDF time 字段")
 	}
-	if _, err := Decode([]byte(tamperedHeader), "export-pass-1234"); !errors.Is(err, ErrDecrypt) {
+	if _, err := Decode([]byte(tamperedHeader), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrDecrypt) {
 		t.Fatalf("篡改 KDF 参数应导致认证失败，实际：%v", err)
 	}
 
@@ -140,25 +143,25 @@ func TestDecodeWrongPasswordAndTampering(t *testing.T) {
 	if !changed {
 		t.Fatal("测试未找到单行密文字段")
 	}
-	if _, err := Decode([]byte(strings.Join(tamperedCiphertext, "\n")), "export-pass-1234"); !errors.Is(err, ErrDecrypt) {
+	if _, err := Decode([]byte(strings.Join(tamperedCiphertext, "\n")), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrDecrypt) {
 		t.Fatalf("篡改密文应导致认证失败，实际：%v", err)
 	}
 
 	// 篡改格式版本、格式名称与 KDF 上限应返回明确错误。
 	unsupported := strings.Replace(text, "version: 1", "version: 2", 1)
-	if _, err := Decode([]byte(unsupported), "export-pass-1234"); !errors.Is(err, ErrUnsupportedVersion) {
+	if _, err := Decode([]byte(unsupported), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrUnsupportedVersion) {
 		t.Fatalf("不支持的版本应返回 ErrUnsupportedVersion，实际：%v", err)
 	}
 	badFormat := strings.Replace(text, "format: ssh-console-x-project", "format: other-format", 1)
-	if _, err := Decode([]byte(badFormat), "export-pass-1234"); !errors.Is(err, ErrInvalidPackage) {
+	if _, err := Decode([]byte(badFormat), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrInvalidPackage) {
 		t.Fatalf("错误格式标识应返回 ErrInvalidPackage，实际：%v", err)
 	}
 	hugeKDF := strings.Replace(text, "memory_kib: 65536", "memory_kib: 1048576", 1)
-	if _, err := Decode([]byte(hugeKDF), "export-pass-1234"); !errors.Is(err, ErrInvalidKDF) {
+	if _, err := Decode([]byte(hugeKDF), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrInvalidKDF) {
 		t.Fatalf("超出范围的 KDF 参数应返回 ErrInvalidKDF，实际：%v", err)
 	}
 	badAlgorithm := strings.Replace(text, "algorithm: argon2id", "algorithm: scrypt", 1)
-	if _, err := Decode([]byte(badAlgorithm), "export-pass-1234"); !errors.Is(err, ErrInvalidKDF) {
+	if _, err := Decode([]byte(badAlgorithm), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrInvalidKDF) {
 		t.Fatalf("不支持的 KDF 算法应返回 ErrInvalidKDF，实际：%v", err)
 	}
 }
@@ -170,7 +173,7 @@ func TestDecodeAllowsYAMLFormattingChanges(t *testing.T) {
 	}
 	// 注释、空行与 CRLF 换行不影响按规范化头部计算的 AAD。
 	reformatted := "# 额外注释\r\n\r\n" + strings.ReplaceAll(string(exported), "\n", "\r\n")
-	document, err := Decode([]byte(reformatted), "export-pass-1234")
+	document, err := Decode([]byte(reformatted), "export-pass-1234", testMaxPackageBytes)
 	if err != nil {
 		t.Fatalf("YAML 注释与换行变化不应影响导入：%v", err)
 	}
@@ -188,13 +191,13 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 
 	// 多文档 YAML 应被拒绝。
 	multiDoc := append(append([]byte{}, exported...), []byte("\n---\nformat: ssh-console-x-project\n")...)
-	if _, err := Decode(multiDoc, password); !errors.Is(err, ErrInvalidPackage) {
+	if _, err := Decode(multiDoc, password, testMaxPackageBytes); !errors.Is(err, ErrInvalidPackage) {
 		t.Fatalf("多文档信封应返回 ErrInvalidPackage，实际：%v", err)
 	}
 
 	// 外层未知字段应被拒绝。
 	unknownOuter := strings.Replace(string(exported), "version: 1\n", "version: 1\nextra_field: true\n", 1)
-	if _, err := Decode([]byte(unknownOuter), password); !errors.Is(err, ErrInvalidPackage) {
+	if _, err := Decode([]byte(unknownOuter), password, testMaxPackageBytes); !errors.Is(err, ErrInvalidPackage) {
 		t.Fatalf("外层未知字段应返回 ErrInvalidPackage，实际：%v", err)
 	}
 
@@ -203,7 +206,7 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("生成测试载荷失败：%v", err)
 	}
-	if _, err := Decode(payloadWithUnknown, password); !errors.Is(err, ErrInvalidPayload) {
+	if _, err := Decode(payloadWithUnknown, password, testMaxPackageBytes); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("载荷未知字段应返回 ErrInvalidPayload，实际：%v", err)
 	}
 
@@ -212,7 +215,7 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("生成测试载荷失败：%v", err)
 	}
-	if _, err := Decode(payloadWithSchema, password); !errors.Is(err, ErrUnsupportedVersion) {
+	if _, err := Decode(payloadWithSchema, password, testMaxPackageBytes); !errors.Is(err, ErrUnsupportedVersion) {
 		t.Fatalf("不支持的载荷版本应返回 ErrUnsupportedVersion，实际：%v", err)
 	}
 }
@@ -227,10 +230,13 @@ func TestEncodePasswordAndSizeValidation(t *testing.T) {
 	if err := ValidatePassword(strings.Repeat("密", 129)); err == nil || !strings.Contains(err.Error(), "不能超过 128") {
 		t.Fatalf("过长的导出密码应校验失败，实际：%v", err)
 	}
-	if _, err := Decode([]byte(" \n\t"), "export-pass-1234"); !errors.Is(err, ErrInvalidPackage) {
+	if _, err := Decode([]byte(" \n\t"), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrInvalidPackage) {
 		t.Fatalf("空文件应返回 ErrInvalidPackage，实际：%v", err)
 	}
-	if _, err := Decode(make([]byte, MaxPackageBytes+1), "export-pass-1234"); !errors.Is(err, ErrPackageTooLarge) {
+	if _, err := Decode(make([]byte, testMaxPackageBytes+1), "export-pass-1234", testMaxPackageBytes); !errors.Is(err, ErrPackageTooLarge) {
 		t.Fatalf("超大文件应返回 ErrPackageTooLarge，实际：%v", err)
+	}
+	if _, err := Decode(make([]byte, 1024), "export-pass-1234", 512); !errors.Is(err, ErrPackageTooLarge) {
+		t.Fatalf("超过调用方限制的文件应返回 ErrPackageTooLarge，实际：%v", err)
 	}
 }

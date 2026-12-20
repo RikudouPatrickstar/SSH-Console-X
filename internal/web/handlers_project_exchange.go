@@ -18,8 +18,26 @@ import (
 	"ssh-console-x/internal/projectexchange"
 )
 
-// maxProjectImportBodyBytes 为 multipart 表单与文件内容预留额外空间。
-const maxProjectImportBodyBytes = projectexchange.MaxPackageBytes + (1 << 20)
+// projectImportMultipartOverhead 为 multipart 表单字段与边界预留额外空间。
+const projectImportMultipartOverhead = 1 << 20
+
+// projectImportMaxMemoryBytes 限制 multipart 解析时驻留内存的最大字节数，超出部分自动暂存到临时文件。
+const projectImportMaxMemoryBytes = 16 << 20
+
+// projectExchangeLimitMB 返回当前配置允许的项目迁移包最大大小（MB）。
+func (s *Server) projectExchangeLimitMB() int {
+	mb := s.store.ProjectExchangeConfig().MaxPackageMB
+	if mb <= 0 {
+		mb = config.DefaultProjectExchangeMaxPackageMB
+	}
+	return mb
+}
+
+// projectExchangeLimit 返回项目迁移包大小限制的 MB 数值与字节数。
+func (s *Server) projectExchangeLimit() (int, int64) {
+	mb := s.projectExchangeLimitMB()
+	return mb, int64(mb) * 1024 * 1024
+}
 
 // handleProjectExport 导出单个项目及其服务器配置，仅管理员可用。
 func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
@@ -96,11 +114,12 @@ func (s *Server) handleProjectImport(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	defer file.Close()
-	if header.Size > projectexchange.MaxPackageBytes {
-		renderError("项目迁移包超过 16 MiB 的大小限制。", http.StatusRequestEntityTooLarge)
+	maxMB, maxPackageBytes := s.projectExchangeLimit()
+	if header.Size > maxPackageBytes {
+		renderError(fmt.Sprintf("项目迁移包超过 %d MiB 的大小限制。", maxMB), http.StatusRequestEntityTooLarge)
 		return
 	}
-	data, err := io.ReadAll(io.LimitReader(file, projectexchange.MaxPackageBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxPackageBytes+1))
 	if err != nil {
 		log.Printf("读取上传的项目迁移包失败：%v", err)
 		renderError("读取项目迁移包失败，请重试。", http.StatusBadRequest)
@@ -110,8 +129,8 @@ func (s *Server) handleProjectImport(w http.ResponseWriter, r *http.Request, ses
 		renderError("上传的项目迁移包为空，请重新选择文件。", http.StatusUnprocessableEntity)
 		return
 	}
-	if len(data) > projectexchange.MaxPackageBytes {
-		renderError("项目迁移包超过 16 MiB 的大小限制。", http.StatusRequestEntityTooLarge)
+	if int64(len(data)) > maxPackageBytes {
+		renderError(fmt.Sprintf("项目迁移包超过 %d MiB 的大小限制。", maxMB), http.StatusRequestEntityTooLarge)
 		return
 	}
 	password := r.FormValue("password")
@@ -120,9 +139,9 @@ func (s *Server) handleProjectImport(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 
-	document, err := projectexchange.Decode(data, password)
+	document, err := projectexchange.Decode(data, password, maxPackageBytes)
 	if err != nil {
-		message, status := friendlyProjectImportError(err)
+		message, status := friendlyProjectImportError(err, maxMB)
 		renderError(message, status)
 		return
 	}
@@ -164,7 +183,7 @@ func importedProjectFromDocument(document *projectexchange.Document) config.Impo
 }
 
 // friendlyProjectImportError 将迁移包解密与解析错误转换为中文提示和 HTTP 状态码。
-func friendlyProjectImportError(err error) (string, int) {
+func friendlyProjectImportError(err error, maxMB int) (string, int) {
 	switch {
 	case errors.Is(err, projectexchange.ErrDecrypt):
 		return "导入密码错误，或项目迁移包已损坏或被篡改。", http.StatusUnprocessableEntity
@@ -173,7 +192,7 @@ func friendlyProjectImportError(err error) (string, int) {
 	case errors.Is(err, projectexchange.ErrInvalidKDF):
 		return "项目迁移包加密参数不合法或超出允许范围。", http.StatusBadRequest
 	case errors.Is(err, projectexchange.ErrPackageTooLarge):
-		return "项目迁移包超过 16 MiB 的大小限制。", http.StatusRequestEntityTooLarge
+		return fmt.Sprintf("项目迁移包超过 %d MiB 的大小限制。", maxMB), http.StatusRequestEntityTooLarge
 	case errors.Is(err, projectexchange.ErrInvalidPayload):
 		return "项目迁移包内容无效，请确认文件完整且由受支持的版本导出。", http.StatusBadRequest
 	default:

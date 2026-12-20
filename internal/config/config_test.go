@@ -57,11 +57,12 @@ func combineSplitFilesIntoLegacy(t *testing.T, dir string) []byte {
 		t.Fatalf("解析 data.yaml 失败：%v", err)
 	}
 	legacy := legacyConfigFile{
-		Server:   staticDoc.Server,
-		Log:      staticDoc.Log,
-		Terminal: staticDoc.Terminal,
-		Users:    dataDoc.Users,
-		Projects: dataDoc.Projects,
+		Server:          staticDoc.Server,
+		Log:             staticDoc.Log,
+		Terminal:        staticDoc.Terminal,
+		ProjectExchange: staticDoc.ProjectExchange,
+		Users:           dataDoc.Users,
+		Projects:        dataDoc.Projects,
 	}
 	legacyRaw, err := yaml.Marshal(legacy)
 	if err != nil {
@@ -725,6 +726,102 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	}
 	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "上传大小限制") {
 		t.Fatalf("负数上传大小限制应返回校验错误，实际：%v", err)
+	}
+}
+
+func TestProjectExchangeConfigDefaultsAndPersistence(t *testing.T) {
+	store, dir := tempStore(t)
+	if got := store.ProjectExchangeConfig(); got != defaultProjectExchangeConfig() {
+		t.Fatalf("默认项目迁移包配置不正确：%+v", got)
+	}
+	if got := store.ProjectExchangeConfig().MaxPackageMB; got != 16 {
+		t.Fatalf("默认项目迁移包大小限制应为 16 MB，实际：%d", got)
+	}
+	if err := store.Initialize("迁移配置测试项目", "", "admin", "admin1234"); err != nil {
+		t.Fatalf("初始化失败：%v", err)
+	}
+	configPath := filepath.Join(dir, "config.yaml")
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取配置文件失败：%v", err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("解析配置文件失败：%v", err)
+	}
+	exchangeSection, ok := doc["project_exchange"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置文件缺少 project_exchange 段：%s", string(raw))
+	}
+	if exchangeSection["max_package_mb"] != DefaultProjectExchangeMaxPackageMB {
+		t.Fatalf("默认项目迁移包大小限制写入不正确：%+v", exchangeSection)
+	}
+
+	// 手动修改项目迁移包大小限制后重新打开应生效。
+	exchangeSection["max_package_mb"] = 64
+	updated, err := yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化测试配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入测试配置失败：%v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开配置失败：%v", err)
+	}
+	want := ProjectExchangeConfig{MaxPackageMB: 64}
+	if got := reopened.ProjectExchangeConfig(); got != want {
+		t.Fatalf("自定义项目迁移包配置未生效，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 保存业务数据不应覆盖手动设置的项目迁移包配置。
+	if _, err := reopened.AddProject("另一个项目", ""); err != nil {
+		t.Fatalf("新增项目失败：%v", err)
+	}
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatalf("再次打开配置失败：%v", err)
+	}
+	if got := again.ProjectExchangeConfig(); got != want {
+		t.Fatalf("保存业务数据后项目迁移包配置被覆盖，期望 %+v，实际 %+v", want, got)
+	}
+
+	// 缺少 project_exchange 段的旧配置应自动补齐默认值并写回。
+	delete(doc, "project_exchange")
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化无项目迁移包配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入无项目迁移包配置失败：%v", err)
+	}
+	normalized, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开无项目迁移包配置失败：%v", err)
+	}
+	if got := normalized.ProjectExchangeConfig(); got != defaultProjectExchangeConfig() {
+		t.Fatalf("缺少 project_exchange 段时应使用默认配置，实际 %+v", got)
+	}
+	raw, err = os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取补齐后的配置失败：%v", err)
+	}
+	if !strings.Contains(string(raw), "max_package_mb: 16") {
+		t.Fatalf("补齐后的配置文件应包含默认项目迁移包配置：%s", string(raw))
+	}
+
+	// 负数大小限制应报错。
+	doc["project_exchange"] = map[string]any{"max_package_mb": -1}
+	updated, err = yaml.Marshal(doc)
+	if err != nil {
+		t.Fatalf("序列化非法项目迁移包配置失败：%v", err)
+	}
+	if err := os.WriteFile(configPath, updated, 0o600); err != nil {
+		t.Fatalf("写入非法项目迁移包配置失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "项目迁移包大小限制") {
+		t.Fatalf("负数项目迁移包大小限制应返回校验错误，实际：%v", err)
 	}
 }
 
@@ -1539,9 +1636,10 @@ func TestLegacyMigrationRecoveryUsesDataFile(t *testing.T) {
 	}
 	// 模拟迁移在写完 data.yaml 后中断：config.yaml 仍残留旧的业务数据字段。
 	legacy := legacyConfigFile{
-		Server:   staticDoc.Server,
-		Log:      staticDoc.Log,
-		Terminal: staticDoc.Terminal,
+		Server:          staticDoc.Server,
+		Log:             staticDoc.Log,
+		Terminal:        staticDoc.Terminal,
+		ProjectExchange: staticDoc.ProjectExchange,
 		Users: []*User{{
 			ID:           "stale-user",
 			Username:     "stale",

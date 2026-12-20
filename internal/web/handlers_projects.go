@@ -49,6 +49,7 @@ func (s *Server) renderProjectsPageWithState(w http.ResponseWriter, r *http.Requ
 	}
 	data.Active = "projects"
 	data.Projects = projects
+	data.ProjectPackageMaxMB = s.projectExchangeLimitMB()
 	data.Error = errorMessage
 	s.renderPage(w, "projects", "layout", data, status)
 }
