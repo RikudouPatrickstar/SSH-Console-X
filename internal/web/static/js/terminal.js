@@ -441,6 +441,19 @@
     });
   }
 
+  function closeTerminalPage() {
+    try {
+      window.close();
+    } catch (error) {
+      // 忽略关闭异常，继续执行回退逻辑。
+    }
+    window.setTimeout(function () {
+      if (!window.closed) {
+        window.location.replace(backUrl);
+      }
+    }, 200);
+  }
+
   function closeTab(tab) {
     if (!tab || tab.closed) {
       return;
@@ -449,7 +462,7 @@
       tab.closed = true;
       tab.manualClose = true;
       closeSocket(tab);
-      window.location.href = backUrl;
+      closeTerminalPage();
       return;
     }
     var index = app.tabs.indexOf(tab);
