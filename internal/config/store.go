@@ -35,10 +35,15 @@ var (
 // 密码哈希使用 bcrypt，默认成本为 10。
 const bcryptCost = bcrypt.DefaultCost
 
-// configFileName 是配置文件名称，配置文件统一使用 YAML 格式。
-const configFileName = "config.yaml"
+// 配置与业务数据统一使用 YAML 格式，分别保存到两个独立文件。
+const (
+	// configFileName 保存服务、日志与终端等静态配置，可由用户手动修改。
+	configFileName = "config.yaml"
+	// dataFileName 保存用户、项目与服务器等业务数据，由系统自动维护。
+	dataFileName = "data.yaml"
+)
 
-// configFileHeader 是写入 YAML 配置文件时的说明注释。
+// configFileHeader 是写入 config.yaml 时的说明注释。
 const configFileHeader = `# SSH控制台-X 配置文件
 # server.port 为 HTTP 服务监听端口（1-65535），修改后需要重启服务生效。
 # server.trusted_proxies 为可信反向代理的 IP 或 CIDR 列表（例如 ["127.0.0.1", "::1"]），留空时仅使用直连 IP。
@@ -47,24 +52,44 @@ const configFileHeader = `# SSH控制台-X 配置文件
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
 # terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-15），修改后需要重启服务生效。
 # terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MB，默认 500），修改后需要重启服务生效。
+# 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护。
+`
+
+// dataFileHeader 是写入 data.yaml 时的说明注释。
+const dataFileHeader = `# SSH控制台-X 业务数据文件
+# 由系统自动维护，建议通过网页管理用户、项目与服务器配置。
+# 服务器密码、私钥与私钥口令均使用 enc:v1: 前缀的加密文本保存，请与 secret.key 一起备份。
 `
 
 // 用于在用户名不存在时执行一次哈希比较，降低时序差异带来的信息泄露。
 var dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("用于对齐登录耗时的占位密码"), bcryptCost)
 
-// Store 负责配置文件与加密密钥的读写。
+// Store 负责配置文件、业务数据文件与加密密钥的读写。
 // 所有对外方法都返回配置副本，避免调用方直接修改内部状态。
 type Store struct {
-	mu   sync.RWMutex
-	dir  string
-	path string
-	key  []byte
-	cfg  *Config
+	mu       sync.RWMutex
+	dir      string
+	path     string
+	dataPath string
+	key      []byte
+	cfg      *Config
+}
+
+// defaultConfig 返回带有默认静态配置与空业务数据的内存配置。
+func defaultConfig() *Config {
+	return &Config{
+		Server:   defaultServerConfig(),
+		Log:      defaultLogConfig(),
+		Terminal: defaultTerminalConfig(),
+		Users:    []*User{},
+		Projects: []*Project{},
+	}
 }
 
 // Open 打开或初始化数据目录。
-// 目录结构：config.yaml 保存业务配置与日志配置，secret.key 保存 AES 加密密钥；
-// 日志默认保存在数据目录同级的 logs/ 目录中。
+// 目录结构：config.yaml 保存服务、日志与终端静态配置，data.yaml 保存用户、项目与服务器配置，
+// secret.key 保存 AES 加密密钥；日志默认保存在数据目录同级的 logs/ 目录中。
+// 如果检测到旧版合并保存在 config.yaml 中的业务数据，会自动迁移到 data.yaml 并保留旧文件备份。
 func Open(dir string) (*Store, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("数据目录不能为空")
@@ -79,41 +104,54 @@ func Open(dir string) (*Store, error) {
 	}
 
 	store := &Store{
-		dir:  dir,
-		path: filepath.Join(dir, configFileName),
-		key:  key,
-		cfg: &Config{
-			Server:   defaultServerConfig(),
-			Log:      defaultLogConfig(),
-			Terminal: defaultTerminalConfig(),
-			Users:    []*User{},
-			Projects: []*Project{},
-		},
+		dir:      dir,
+		path:     filepath.Join(dir, configFileName),
+		dataPath: filepath.Join(dir, dataFileName),
+		key:      key,
+		cfg:      defaultConfig(),
 	}
+	cfg := store.cfg
 
-	data, err := os.ReadFile(store.path)
+	configRaw, configExists, err := readOptionalFile(store.path, "配置文件")
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return store, nil
-		}
-		return nil, fmt.Errorf("读取配置文件失败：%w", err)
+		return nil, err
 	}
-	if len(data) == 0 {
-		return store, nil
+	dataRaw, dataExists, err := readOptionalFile(store.dataPath, "数据文件")
+	if err != nil {
+		return nil, err
 	}
 
-	var loaded Config
-	if err := yaml.Unmarshal(data, &loaded); err != nil {
-		return nil, fmt.Errorf("解析配置文件失败：%w", err)
+	legacyFields := false
+	if configExists && len(bytes.TrimSpace(configRaw)) > 0 {
+		var loaded legacyConfigFile
+		if err := yaml.Unmarshal(configRaw, &loaded); err != nil {
+			return nil, fmt.Errorf("解析配置文件失败：%w", err)
+		}
+		legacyFields, err = hasLegacyDataFields(configRaw)
+		if err != nil {
+			return nil, fmt.Errorf("解析配置文件失败：%w", err)
+		}
+		cfg.Server = loaded.Server
+		cfg.Log = loaded.Log
+		cfg.Terminal = loaded.Terminal
+		// 仅在 data.yaml 不存在时读取旧 config.yaml 中的业务数据，确保 data.yaml 始终优先。
+		if !dataExists {
+			cfg.Users = loaded.Users
+			cfg.Projects = loaded.Projects
+		}
 	}
-	cfg := &Config{
-		Server:   loaded.Server,
-		Log:      loaded.Log,
-		Terminal: loaded.Terminal,
-		Users:    loaded.Users,
-		Projects: loaded.Projects,
+	if dataExists {
+		if len(bytes.TrimSpace(dataRaw)) == 0 {
+			return nil, errors.New("数据文件为空，请从备份恢复，或确认无需保留数据后删除 data.yaml 再重新初始化")
+		}
+		var loaded dataFile
+		if err := yaml.Unmarshal(dataRaw, &loaded); err != nil {
+			return nil, fmt.Errorf("解析数据文件失败：%w", err)
+		}
+		cfg.Users = loaded.Users
+		cfg.Projects = loaded.Projects
 	}
-	store.cfg = cfg
+
 	changed := false
 	serverChanged, err := normalizeServerConfig(&cfg.Server)
 	if err != nil {
@@ -136,29 +174,81 @@ func Open(dir string) (*Store, error) {
 	if terminalChanged {
 		changed = true
 	}
-	if cfg.Users == nil {
-		cfg.Users = []*User{}
-	}
-	if cfg.Projects == nil {
-		cfg.Projects = []*Project{}
-	}
-	for _, project := range cfg.Projects {
-		if project.Servers == nil {
-			project.Servers = []*Server{}
-		}
-	}
+	normalizeDataSlices(cfg)
 
 	if err := store.decryptSecrets(cfg); err != nil {
 		return nil, err
 	}
 
-	// 默认服务配置、日志配置等发生补齐时立即写回 YAML。
-	if changed {
-		if err := store.save(cfg); err != nil {
-			return nil, fmt.Errorf("保存配置失败：%w", err)
+	switch {
+	case configExists && legacyFields:
+		if !dataExists {
+			// 先备份旧配置，再写入新的 data.yaml，最后将 config.yaml 重写为纯静态配置。
+			if _, err := store.backupLegacyConfig(configRaw); err != nil {
+				return nil, err
+			}
+			if err := store.saveData(cfg); err != nil {
+				return nil, fmt.Errorf("迁移旧配置写入数据文件失败：%w", err)
+			}
+		}
+		if err := store.saveConfig(cfg); err != nil {
+			if !dataExists {
+				return nil, fmt.Errorf("迁移旧配置写入配置文件失败：%w", err)
+			}
+			return nil, fmt.Errorf("清理旧配置中的业务数据失败：%w", err)
+		}
+	case configExists && changed:
+		if err := store.saveConfig(cfg); err != nil {
+			return nil, fmt.Errorf("保存配置文件失败：%w", err)
+		}
+	case !configExists && dataExists:
+		// data.yaml 已存在但 config.yaml 缺失时，自动补回默认静态配置文件。
+		if err := store.saveConfig(cfg); err != nil {
+			return nil, fmt.Errorf("保存配置文件失败：%w", err)
 		}
 	}
 	return store, nil
+}
+
+// readOptionalFile 读取指定路径的文件；文件不存在时返回 exists=false。
+func readOptionalFile(path, label string) ([]byte, bool, error) {
+	data, err := os.ReadFile(path)
+	if err == nil {
+		return data, true, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	return nil, false, fmt.Errorf("读取%s失败：%w", label, err)
+}
+
+// hasLegacyDataFields 判断 config.yaml 中是否仍包含旧版合并保存的 users 或 projects 字段。
+func hasLegacyDataFields(raw []byte) (bool, error) {
+	var doc map[string]yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return false, err
+	}
+	if doc == nil {
+		return false, nil
+	}
+	_, hasUsers := doc["users"]
+	_, hasProjects := doc["projects"]
+	return hasUsers || hasProjects, nil
+}
+
+// normalizeDataSlices 确保业务数据列表与服务器列表不为 nil，便于统一序列化。
+func normalizeDataSlices(c *Config) {
+	if c.Users == nil {
+		c.Users = []*User{}
+	}
+	if c.Projects == nil {
+		c.Projects = []*Project{}
+	}
+	for _, project := range c.Projects {
+		if project != nil && project.Servers == nil {
+			project.Servers = []*Server{}
+		}
+	}
 }
 
 // normalizeServerConfig 校验服务配置并补齐默认值；返回是否做了修改。
@@ -306,9 +396,14 @@ func (s *Store) TerminalConfig() TerminalConfig {
 	return s.cfg.Terminal
 }
 
-// ConfigPath 返回配置文件路径，便于日志输出。
+// ConfigPath 返回静态配置文件 config.yaml 的路径，便于日志输出。
 func (s *Store) ConfigPath() string {
 	return s.path
+}
+
+// DataPath 返回业务数据文件 data.yaml 的路径，便于日志输出。
+func (s *Store) DataPath() string {
+	return s.dataPath
 }
 
 // DataDir 返回数据目录。
@@ -429,7 +524,7 @@ func (s *Store) Initialize(name, description, adminUsername, adminPassword strin
 		return fmt.Errorf("生成密码哈希失败：%w", err)
 	}
 
-	return s.update(func(c *Config) error {
+	return s.updateEnsureConfig(func(c *Config) error {
 		if len(c.Users) > 0 || len(c.Projects) > 0 {
 			return ErrAlreadyInitialized
 		}
@@ -916,69 +1011,161 @@ func findProject(c *Config, projectID string) *Project {
 	return nil
 }
 
-// update 在配置副本上执行修改，写入磁盘成功后才替换内存状态。
+// update 在配置副本上执行修改，仅将业务数据写入 data.yaml，成功后替换内存状态。
 func (s *Store) update(fn func(*Config) error) error {
+	return s.updateInternal(fn, false)
+}
+
+// updateEnsureConfig 用于首次初始化：在写入 data.yaml 前确保静态配置文件 config.yaml 存在。
+func (s *Store) updateEnsureConfig(fn func(*Config) error) error {
+	return s.updateInternal(fn, true)
+}
+
+func (s *Store) updateInternal(fn func(*Config) error, ensureConfig bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	next := clone(s.cfg)
 	if next == nil {
-		next = &Config{Server: defaultServerConfig(), Log: defaultLogConfig(), Terminal: defaultTerminalConfig(), Users: []*User{}, Projects: []*Project{}}
+		next = defaultConfig()
 	}
 	if err := fn(next); err != nil {
 		return err
 	}
-	if err := s.save(next); err != nil {
-		return err
+	// 首次初始化时若 config.yaml 尚不存在，则先写出当前默认静态配置，使三个运行文件齐备。
+	if ensureConfig {
+		if _, err := os.Stat(s.path); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("检查配置文件失败：%w", err)
+			}
+			if err := s.saveConfig(next); err != nil {
+				return fmt.Errorf("保存配置文件失败：%w", err)
+			}
+		}
+	}
+	if err := s.saveData(next); err != nil {
+		return fmt.Errorf("保存数据文件失败：%w", err)
 	}
 	s.cfg = next
 	return nil
 }
 
-// save 将配置加密后以 YAML 格式原子写入磁盘。
-func (s *Store) save(c *Config) error {
-	disk := clone(c)
+// saveConfig 将服务、日志与终端静态配置以 YAML 格式原子写入 config.yaml。
+func (s *Store) saveConfig(c *Config) error {
+	doc := configFile{
+		Server:   cloneServerConfig(c.Server),
+		Log:      c.Log,
+		Terminal: c.Terminal,
+	}
+	data, err := marshalYAML(configFileHeader, doc)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomically(s.dir, s.path, ".config-*.tmp", data)
+}
+
+// saveData 将用户、项目与服务器配置加密后以 YAML 格式原子写入 data.yaml。
+func (s *Store) saveData(c *Config) error {
+	disk := &Config{
+		Users:    cloneUsers(c.Users),
+		Projects: cloneProjects(c.Projects),
+	}
+	normalizeDataSlices(disk)
 	if err := s.encryptSecrets(disk); err != nil {
 		return err
 	}
+	doc := dataFile{Users: disk.Users, Projects: disk.Projects}
+	data, err := marshalYAML(dataFileHeader, doc)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomically(s.dir, s.dataPath, ".data-*.tmp", data)
+}
+
+// marshalYAML 将持久化结构序列化为带说明注释的 YAML 文本。
+func marshalYAML(header string, value any) ([]byte, error) {
 	var buf bytes.Buffer
-	buf.WriteString(configFileHeader)
+	buf.WriteString(header)
 	encoder := yaml.NewEncoder(&buf)
 	encoder.SetIndent(2)
-	if err := encoder.Encode(disk); err != nil {
-		return fmt.Errorf("序列化配置失败：%w", err)
+	if err := encoder.Encode(value); err != nil {
+		return nil, fmt.Errorf("序列化配置失败：%w", err)
 	}
 	if err := encoder.Close(); err != nil {
-		return fmt.Errorf("序列化配置失败：%w", err)
+		return nil, fmt.Errorf("序列化配置失败：%w", err)
 	}
-	data := buf.Bytes()
+	return buf.Bytes(), nil
+}
 
-	tmp, err := os.CreateTemp(s.dir, ".config-*.tmp")
+// writeFileAtomically 通过同目录临时文件、同步与原子重命名写入 0600 权限的文件。
+func writeFileAtomically(dir, target, tmpPattern string, data []byte) error {
+	tmp, err := os.CreateTemp(dir, tmpPattern)
 	if err != nil {
-		return fmt.Errorf("创建临时配置文件失败：%w", err)
+		return fmt.Errorf("创建临时文件失败：%w", err)
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 
 	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
-		return fmt.Errorf("设置临时配置文件权限失败：%w", err)
+		return fmt.Errorf("设置临时文件权限失败：%w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
-		return fmt.Errorf("写入临时配置文件失败：%w", err)
+		return fmt.Errorf("写入临时文件失败：%w", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return fmt.Errorf("同步临时配置文件失败：%w", err)
+		return fmt.Errorf("同步临时文件失败：%w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("关闭临时配置文件失败：%w", err)
+		return fmt.Errorf("关闭临时文件失败：%w", err)
 	}
-	if err := os.Rename(tmpName, s.path); err != nil {
-		return fmt.Errorf("替换配置文件失败：%w", err)
+	if err := os.Rename(tmpName, target); err != nil {
+		return fmt.Errorf("替换文件失败：%w", err)
 	}
 	return nil
+}
+
+// backupLegacyConfig 将旧版合并保存的 config.yaml 原样备份为 0600 权限的 .bak 文件。
+// 备份文件名格式：config.yaml.legacy-YYYYMMDD-HHMMSS.bak，同一秒内重复时追加序号。
+func (s *Store) backupLegacyConfig(raw []byte) (string, error) {
+	stamp := time.Now().UTC().Format("20060102-150405")
+	for seq := 0; seq < 1000; seq++ {
+		name := fmt.Sprintf("%s.legacy-%s.bak", configFileName, stamp)
+		if seq > 0 {
+			name = fmt.Sprintf("%s.legacy-%s-%d.bak", configFileName, stamp, seq+1)
+		}
+		backupPath := filepath.Join(s.dir, name)
+		file, err := os.OpenFile(backupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			if errors.Is(err, os.ErrExist) {
+				continue
+			}
+			return "", fmt.Errorf("创建旧配置备份失败：%w", err)
+		}
+		if err := file.Chmod(0o600); err != nil {
+			file.Close()
+			os.Remove(backupPath)
+			return "", fmt.Errorf("设置旧配置备份权限失败：%w", err)
+		}
+		if _, err := file.Write(raw); err != nil {
+			file.Close()
+			os.Remove(backupPath)
+			return "", fmt.Errorf("写入旧配置备份失败：%w", err)
+		}
+		if err := file.Sync(); err != nil {
+			file.Close()
+			os.Remove(backupPath)
+			return "", fmt.Errorf("同步旧配置备份失败：%w", err)
+		}
+		if err := file.Close(); err != nil {
+			os.Remove(backupPath)
+			return "", fmt.Errorf("关闭旧配置备份失败：%w", err)
+		}
+		return backupPath, nil
+	}
+	return "", errors.New("创建旧配置备份失败：同名备份文件数量过多")
 }
 
 // encryptSecrets 在写入磁盘前加密敏感字段。

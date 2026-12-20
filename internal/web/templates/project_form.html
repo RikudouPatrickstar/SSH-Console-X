@@ -52,7 +52,7 @@
       <div><dt>创建时间</dt><dd>{{formatTime .Project.CreatedAt}}</dd></div>
       <div><dt>服务器数量</dt><dd>{{len .Project.Servers}} 台</dd></div>
     </dl>
-    <p class="hint">项目访问授权（<code>allowed_users</code>）与服务器连接配置保存在服务端的 <code>config.yaml</code> 中，服务器密码、私钥与口令均经过加密后存储。</p>
+    <p class="hint">项目访问授权（<code>allowed_users</code>）与服务器连接配置保存在服务端的 <code>data.yaml</code> 中，服务器密码、私钥与口令均经过加密后存储。</p>
   </section>
   {{end}}
 </div>

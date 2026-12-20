@@ -152,7 +152,8 @@ func defaultTerminalConfig() TerminalConfig {
 	}
 }
 
-// Config 是持久化到文件的顶层配置。
+// Config 是运行时的内存配置，聚合服务静态配置与业务数据。
+// 持久化时拆分为 config.yaml（Server、Log、Terminal）与 data.yaml（Users、Projects）。
 type Config struct {
 	// Server 保存 HTTP 服务配置。
 	Server ServerConfig `yaml:"server"`
@@ -164,6 +165,28 @@ type Config struct {
 	Users []*User `yaml:"users"`
 	// Projects 保存系统中的全部项目，每个项目下管理各自的服务器连接配置。
 	Projects []*Project `yaml:"projects"`
+}
+
+// configFile 是 config.yaml 的持久化结构，只保存可由用户手动维护的静态配置。
+type configFile struct {
+	Server   ServerConfig   `yaml:"server"`
+	Log      LogConfig      `yaml:"log"`
+	Terminal TerminalConfig `yaml:"terminal"`
+}
+
+// dataFile 是 data.yaml 的持久化结构，保存由系统自动维护的用户、项目与服务器配置。
+type dataFile struct {
+	Users    []*User    `yaml:"users"`
+	Projects []*Project `yaml:"projects"`
+}
+
+// legacyConfigFile 用于读取旧版将业务数据合并保存在 config.yaml 中的配置。
+type legacyConfigFile struct {
+	Server   ServerConfig   `yaml:"server"`
+	Log      LogConfig      `yaml:"log"`
+	Terminal TerminalConfig `yaml:"terminal"`
+	Users    []*User        `yaml:"users"`
+	Projects []*Project     `yaml:"projects"`
 }
 
 // Project 表示一个项目，项目下包含若干服务器连接配置。

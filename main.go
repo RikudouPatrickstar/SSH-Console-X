@@ -23,7 +23,7 @@ import (
 // main 启动基于 Web 的 SSH 工具服务。
 func main() {
 	addr := flag.String("addr", "", "HTTP 监听地址，可选；留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:8080")
-	dataDir := flag.String("data", "./data", "数据目录，保存 config.yaml 与 secret.key；日志默认保存在同级 logs 目录")
+	dataDir := flag.String("data", "./data", "数据目录，保存 config.yaml、data.yaml 与 secret.key；日志默认保存在同级 logs 目录")
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)
@@ -64,6 +64,7 @@ func main() {
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("配置文件：%s", store.ConfigPath())
+		log.Printf("业务数据文件：%s", store.DataPath())
 		log.Printf("日志文件：%s（每天生成一个文件，最多保留 %d 天）", logWriter.FilePath(), logCfg.RetentionDays)
 		if store.Initialized() {
 			projects := store.ListProjects()
