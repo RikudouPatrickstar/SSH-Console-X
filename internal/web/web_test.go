@@ -2236,3 +2236,20 @@ func TestTerminalWebSocketDisconnectsWhenSessionInvalidated(t *testing.T) {
 		t.Fatalf("会话失效后终端应提示并断开，实际：%s", message["message"])
 	}
 }
+
+func TestTerminalRegistryShutdownAll(t *testing.T) {
+	registry := newTerminalRegistry()
+	ctx := &terminalContext{token: "token-1", userID: "u1", projectID: "p1", serverID: "s1"}
+	if err := registry.register(ctx); err != nil {
+		t.Fatalf("注册终端上下文失败：%v", err)
+	}
+	registry.shutdownAll()
+	ctx.mu.Lock()
+	closed := ctx.closed
+	ctx.mu.Unlock()
+	if !closed {
+		t.Fatal("shutdownAll 应关闭所有已注册的终端上下文")
+	}
+	registry.unregister(ctx)
+	registry.waitEmpty(time.Second)
+}

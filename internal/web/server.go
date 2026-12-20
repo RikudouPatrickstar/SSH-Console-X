@@ -179,7 +179,12 @@ func (s *Server) SetupToken() string {
 }
 
 // Close 释放 Web 服务持有的后台资源（例如会话与限流记录定时清理协程）。
+// 服务关闭时会主动断开活跃终端会话并等待其完成注销，便于向浏览器发送结束提示。
 func (s *Server) Close() {
+	if s.terminals != nil {
+		s.terminals.shutdownAll()
+		s.terminals.waitEmpty(2 * time.Second)
+	}
 	if s.stopCleanup != nil {
 		s.stopCleanup()
 		s.stopCleanup = nil

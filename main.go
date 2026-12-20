@@ -95,6 +95,8 @@ func main() {
 			log.Printf("关闭服务时出错：%v", err)
 		}
 		_ = httpServer.Close()
+		// 主动断开活跃终端并等待其收尾，再关闭日志文件，确保终端结束日志可以写入。
+		handler.Close()
 		log.Printf("服务已退出")
 		if err := logWriter.Close(); err != nil {
 			fmt.Fprintf(os.Stderr, "关闭日志文件失败：%v\n", err)

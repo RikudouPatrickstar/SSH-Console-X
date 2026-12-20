@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -70,6 +71,33 @@ func (r *terminalRegistry) get(token string) *terminalContext {
 	return r.byToken[token]
 }
 
+// shutdownAll 关闭所有已注册的终端上下文，用于服务关闭时主动断开活跃终端。
+func (r *terminalRegistry) shutdownAll() {
+	r.mu.Lock()
+	contexts := make([]*terminalContext, 0, len(r.byToken))
+	for _, ctx := range r.byToken {
+		contexts = append(contexts, ctx)
+	}
+	r.mu.Unlock()
+	for _, ctx := range contexts {
+		ctx.shutdown()
+	}
+}
+
+// waitEmpty 在超时时间内等待所有已注册终端完成注销。
+func (r *terminalRegistry) waitEmpty(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for {
+		r.mu.Lock()
+		empty := len(r.byToken) == 0
+		r.mu.Unlock()
+		if empty || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // terminalContext 保存一次终端连接的 SSH 客户端、SFTP 客户端与 Shell 进程号。
 type terminalContext struct {
 	token     string
@@ -83,6 +111,8 @@ type terminalContext struct {
 	pid         int
 	closed      bool
 	cwdFallback bool
+	// sftpMu 串行化 SFTP 客户端的延迟创建，避免持有主锁执行网络握手。
+	sftpMu sync.Mutex
 }
 
 // setPID 记录首次从终端输出中解析到的 Shell 进程号，返回是否为首次设置。
@@ -97,24 +127,50 @@ func (c *terminalContext) setPID(pid int) bool {
 }
 
 // sftpClient 延迟创建并复用当前 SSH 连接上的 SFTP 客户端。
+// 创建过程不持有主锁，避免网络握手期间阻塞 setPID、shutdown 等操作。
 func (c *terminalContext) sftpClient() (*sftp.Client, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
+		c.mu.Unlock()
 		return nil, errTerminalClosed
 	}
 	if c.sftp != nil {
-		return c.sftp, nil
+		client := c.sftp
+		c.mu.Unlock()
+		return client, nil
 	}
-	if c.client == nil {
+	c.mu.Unlock()
+
+	c.sftpMu.Lock()
+	defer c.sftpMu.Unlock()
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, errTerminalClosed
+	}
+	if c.sftp != nil {
+		client := c.sftp
+		c.mu.Unlock()
+		return client, nil
+	}
+	sshClient := c.client
+	c.mu.Unlock()
+	if sshClient == nil {
 		return nil, errors.New("终端会话尚未就绪")
 	}
-	client, err := sftp.NewClient(c.client, sftp.UseConcurrentWrites(true))
+	client, err := sftp.NewClient(sshClient, sftp.UseConcurrentWrites(true))
 	if err != nil {
 		return nil, fmt.Errorf("启动远程 SFTP 子系统失败：%w", err)
 	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		_ = client.Close()
+		return nil, errTerminalClosed
+	}
 	c.sftp = client
-	return c.sftp, nil
+	c.mu.Unlock()
+	return client, nil
 }
 
 // currentWorkingDir 读取交互式 Shell 的当前工作目录。
