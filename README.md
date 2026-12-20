@@ -335,6 +335,7 @@ project_exchange:
 │       └── static/
 │           ├── css/app.css         # 页面、终端与文件面板样式
 │           ├── js/app.js           # 表单交互、搜索、批量选择与确认提示
+│           ├── js/modal.js         # 全局确认与提示模态框
 │           ├── js/terminal-utils.js  # 终端通用工具函数与图标
 │           ├── js/terminal-files.js  # 终端目录追踪与远程文件面板逻辑
 │           ├── js/terminal-upload.js # 上传任务队列、进度托盘与拖拽上传逻辑

@@ -68,7 +68,7 @@
     {{end}}
   </div>
   {{if not .IsSelf}}
-  <form method="post" action="/users/{{.Target.ID}}/delete" class="inline-form" data-confirm="确定要删除成员“{{.Target.Username}}”吗？此操作不可恢复。" data-confirm-title="删除用户" data-confirm-ok="删除">
+  <form method="post" action="/users/{{.Target.ID}}/delete" class="inline-form" data-confirm="确定要删除成员“{{.Target.Username}}”吗？此操作不可恢复。" data-confirm-title="删除用户" data-confirm-ok="删除" data-confirm-danger>
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     <button type="submit" class="btn btn-danger">删除用户</button>
   </form>

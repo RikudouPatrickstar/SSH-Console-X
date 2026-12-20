@@ -38,7 +38,7 @@
     body.appendChild(head);
 
     messageEl = document.createElement('p');
-    messageEl.className = 'hint';
+    messageEl.className = 'confirm-message';
     body.appendChild(messageEl);
 
     var actions = document.createElement('div');
@@ -93,6 +93,7 @@
     messageEl.hidden = !options.message;
     cancelButton.hidden = options.mode === 'alert';
     confirmButton.textContent = options.confirmText || '确定';
+    confirmButton.className = options.danger ? 'btn btn-danger' : 'btn btn-primary';
     activeResolve = item.resolve;
     dialog.showModal();
   }

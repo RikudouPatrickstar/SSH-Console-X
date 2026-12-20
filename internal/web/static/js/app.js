@@ -65,7 +65,8 @@
         window.SSHConsoleModal.confirm({
           title: title,
           message: message,
-          confirmText: confirmText
+          confirmText: confirmText,
+          danger: form.hasAttribute('data-confirm-danger')
         }).then(function (confirmed) {
           if (confirmed) {
             form.submit();

@@ -66,7 +66,7 @@
             <div class="row-actions">
               <a class="btn btn-sm btn-primary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal" target="_blank" rel="noopener">连接</a>
               <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/edit">编辑</a>
-              <form method="post" action="/projects/{{$.Project.ID}}/servers/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除服务器“{{.Name}}”吗？此操作不可恢复。" data-confirm-title="删除服务器" data-confirm-ok="删除">
+              <form method="post" action="/projects/{{$.Project.ID}}/servers/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除服务器“{{.Name}}”吗？此操作不可恢复。" data-confirm-title="删除服务器" data-confirm-ok="删除" data-confirm-danger>
                 <input type="hidden" name="_csrf" value="{{$.CSRF}}">
                 <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
               </form>
