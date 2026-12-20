@@ -587,7 +587,7 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	}
 
 	// 手动修改终端最大标签数与上传大小上限后重新打开应生效
-	terminalSection["max_tabs"] = 15
+	terminalSection["max_tabs"] = MaxTerminalMaxTabs
 	terminalSection["max_upload_size_mb"] = 1024
 	updated, err := yaml.Marshal(doc)
 	if err != nil {
@@ -600,7 +600,7 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新打开配置失败：%v", err)
 	}
-	want := TerminalConfig{MaxTabs: 15, MaxUploadSizeMB: 1024}
+	want := TerminalConfig{MaxTabs: MaxTerminalMaxTabs, MaxUploadSizeMB: 1024}
 	if got := reopened.TerminalConfig(); got != want {
 		t.Fatalf("自定义终端配置未生效，期望 %+v，实际 %+v", want, got)
 	}
@@ -637,7 +637,7 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取补齐后的配置失败：%v", err)
 	}
-	if !strings.Contains(string(raw), "max_tabs: 8") || !strings.Contains(string(raw), "max_upload_size_mb: 500") {
+	if !strings.Contains(string(raw), "max_tabs: 12") || !strings.Contains(string(raw), "max_upload_size_mb: 500") {
 		t.Fatalf("补齐后的配置文件应包含默认终端配置：%s", string(raw))
 	}
 
@@ -657,7 +657,7 @@ func TestTerminalConfigDefaultsAndPersistence(t *testing.T) {
 	}
 
 	// 负数的上传大小限制应报错
-	doc["terminal"] = map[string]any{"max_tabs": 8, "max_upload_size_mb": -1}
+	doc["terminal"] = map[string]any{"max_tabs": 12, "max_upload_size_mb": -1}
 	updated, err = yaml.Marshal(doc)
 	if err != nil {
 		t.Fatalf("序列化非法上传限制配置失败：%v", err)

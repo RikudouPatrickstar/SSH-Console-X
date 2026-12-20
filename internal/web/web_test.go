@@ -503,8 +503,8 @@ func TestTerminalWebSocketRequiresSameOrigin(t *testing.T) {
 
 func TestTerminalMultiTabPage(t *testing.T) {
 	store, _, project, _ := newTestStore(t, false)
-	servers := make([]*config.Server, 0, 9)
-	for i := 1; i <= 9; i++ {
+	servers := make([]*config.Server, 0, 13)
+	for i := 1; i <= 13; i++ {
 		server, err := store.CreateServer(project.ID, config.ServerInput{
 			Name: fmt.Sprintf("节点 %d", i),
 			Host: fmt.Sprintf("192.0.2.%d", i),
@@ -560,7 +560,7 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("访问项目页失败：%d", resp.StatusCode)
 	}
-	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `class="server-select"`, `id="batch-account-dialog"`, `data-max-tabs="8"`, "批量连接"} {
+	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `class="server-select"`, `id="batch-account-dialog"`, `data-max-tabs="12"`, "批量连接"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("项目页缺少批量连接相关元素 %q", want)
 		}
@@ -613,13 +613,13 @@ func TestTerminalMultiTabPage(t *testing.T) {
 		t.Fatalf("未选择服务器应返回 400 中文提示：%d %s", resp.StatusCode, body)
 	}
 
-	// 超过默认最大 8 台时应被服务端拒绝。
+	// 超过默认最大 12 台时应被服务端拒绝。
 	tooMany := make(url.Values)
 	for _, server := range servers {
 		tooMany.Add("target", server.ID+":"+server.DefaultAccountID)
 	}
 	resp, body = get("/projects/" + project.ID + "/terminals?" + tooMany.Encode())
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "终端数量超出限制") || !strings.Contains(body, "最多同时打开 8 台") {
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "终端数量超出限制") || !strings.Contains(body, "最多同时打开 12 台") {
 		t.Fatalf("超过最大标签数应返回 400 中文提示：%d %s", resp.StatusCode, body)
 	}
 

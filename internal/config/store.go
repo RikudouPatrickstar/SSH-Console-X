@@ -58,7 +58,7 @@ const configFileHeader = `# SSH控制台-X 配置文件
 # server.auth.login_* 为登录与修改密码防爆破限流参数，修改后需要重启服务生效。
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级）。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
-# terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-15），修改后需要重启服务生效。
+# terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-30），修改后需要重启服务生效。
 # terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MB，默认 500），修改后需要重启服务生效。
 # project_exchange.max_package_mb 为项目迁移包 .scx-proj 允许的最大大小（MB，默认 16），修改后需要重启服务生效。
 # 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护。

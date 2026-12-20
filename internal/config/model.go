@@ -68,9 +68,9 @@ const (
 	// DefaultLogRetentionDays 是默认的日志保留天数（含当天）。
 	DefaultLogRetentionDays = 90
 	// DefaultTerminalMaxTabs 是终端页面默认同时打开的最大标签数。
-	DefaultTerminalMaxTabs = 8
+	DefaultTerminalMaxTabs = 12
 	// MaxTerminalMaxTabs 是终端页面同时打开的最大标签数上限。
-	MaxTerminalMaxTabs = 15
+	MaxTerminalMaxTabs = 30
 	// DefaultTerminalMaxUploadSizeMB 是终端文件传输默认的单文件上传大小上限（单位：MB）。
 	DefaultTerminalMaxUploadSizeMB = 500
 	// DefaultProjectExchangeMaxPackageMB 是项目迁移包默认允许的最大大小（单位：MB）。

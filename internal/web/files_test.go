@@ -768,7 +768,7 @@ func TestTerminalFileUploadRespectsSizeLimit(t *testing.T) {
 	}
 	updated := strings.Replace(string(raw), "max_upload_size_mb: 500", "max_upload_size_mb: 1", 1)
 	if updated == string(raw) {
-		updated = "terminal:\n  max_tabs: 8\n  max_upload_size_mb: 1\n" + string(raw)
+		updated = "terminal:\n  max_tabs: 12\n  max_upload_size_mb: 1\n" + string(raw)
 	}
 	if err := os.WriteFile(env.store.ConfigPath(), []byte(updated), 0o600); err != nil {
 		t.Fatalf("写入测试配置失败：%v", err)
