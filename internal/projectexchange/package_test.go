@@ -256,3 +256,23 @@ func TestDecodeRejectsInvalidPasswordLength(t *testing.T) {
 		t.Fatalf("过长的导入密码应返回 ErrInvalidPassword，实际：%v", err)
 	}
 }
+
+func TestGeneratePasswordFormat(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		password, err := GeneratePassword()
+		if err != nil {
+			t.Fatalf("生成导出密码失败：%v", err)
+		}
+		if len(password) != 6 {
+			t.Fatalf("导出密码应为 6 位数字，实际：%q", password)
+		}
+		for _, r := range password {
+			if r < '0' || r > '9' {
+				t.Fatalf("导出密码只能包含数字，实际：%q", password)
+			}
+		}
+		if err := ValidatePassword(password); err != nil {
+			t.Fatalf("自动生成的导出密码应通过校验：%v", err)
+		}
+	}
+}

@@ -77,24 +77,19 @@
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
     <p class="hint">将导出项目“<strong id="project-export-name"></strong>”及其全部服务器连接配置。导出文件为加密的 <code>.scx-proj</code> 迁移包，不包含用户账号、项目授权、服务配置与 <code>secret.key</code>。</p>
-    <div class="field">
-      <label for="project-export-password">导出密码 <em>*</em></label>
+    <div class="field" id="project-export-password-box" hidden>
+      <label for="project-export-password">自动生成的导出密码</label>
       <div class="password-wrap">
-        <input id="project-export-password" type="password" name="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="至少 6 个字符，请勿复用登录密码">
-        <button type="button" class="password-toggle" data-toggle-password>显示</button>
+        <input id="project-export-password" type="text" readonly value="" class="mono" aria-label="自动生成的导出密码">
+        <button type="button" id="project-export-copy" class="password-toggle">复制</button>
       </div>
+      <p class="hint">上方为系统自动生成的 6 位随机数字密码，请立即复制并通过其他渠道告知导入方；关闭弹窗后不会再次显示，重新导出会生成新的密码。</p>
     </div>
-    <div class="field">
-      <label for="project-export-password-confirm">确认导出密码 <em>*</em></label>
-      <div class="password-wrap">
-        <input id="project-export-password-confirm" type="password" name="password_confirm" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="再次输入导出密码">
-        <button type="button" class="password-toggle" data-toggle-password>显示</button>
-      </div>
-    </div>
-    <p class="hint">导入方需要输入相同的导出密码才能解密迁移包。请通过不同渠道分别传递迁移包与导出密码；导出密码丢失后文件无法恢复。</p>
+    <div id="project-export-error" class="alert alert-error" role="alert" hidden></div>
+    <p class="hint">导出密码由系统自动生成（6 位随机数字），导入方需要输入相同的导出密码才能解密迁移包。请通过不同渠道分别传递迁移包与导出密码；导出密码丢失后文件无法恢复。</p>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
-      <button type="submit" class="btn btn-primary">导出 .scx-proj</button>
+      <button type="submit" class="btn btn-primary" id="project-export-submit">导出 .scx-proj</button>
     </div>
   </form>
 </dialog>
@@ -121,7 +116,7 @@
     <div class="field">
       <label for="project-import-password">导出密码 <em>*</em></label>
       <div class="password-wrap">
-        <input id="project-import-password" type="password" name="password" required maxlength="128" autocomplete="off" placeholder="请输入导出时设置的导出密码">
+        <input id="project-import-password" type="password" name="password" required maxlength="128" autocomplete="off" placeholder="请输入导出方提供的 6 位导出密码">
         <button type="button" class="password-toggle" data-toggle-password>显示</button>
       </div>
     </div>

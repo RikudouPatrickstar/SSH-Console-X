@@ -40,6 +40,7 @@ func (s *Server) projectExchangeLimit() (int, int64) {
 }
 
 // handleProjectExport 导出单个项目及其服务器配置，仅管理员可用。
+// 导出密码由服务端自动生成 6 位随机数字，并通过响应头 X-Export-Password 返回给页面展示。
 func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	projectID := r.PathValue("id")
 	project, err := s.store.GetProject(projectID)
@@ -48,14 +49,10 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 
-	password := r.PostFormValue("password")
-	confirm := r.PostFormValue("password_confirm")
-	if err := projectexchange.ValidatePassword(password); err != nil {
-		s.renderProjectsPageWithError(w, r, sess, user, s.store.ListProjectsForUser(user), err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
-	if password != confirm {
-		s.renderProjectsPageWithError(w, r, sess, user, s.store.ListProjectsForUser(user), "两次输入的导出密码不一致。", http.StatusUnprocessableEntity)
+	password, err := projectexchange.GeneratePassword()
+	if err != nil {
+		log.Printf("导出项目失败：%s，错误：%v", project.ID, err)
+		s.renderError(w, r, http.StatusInternalServerError, "导出失败", "生成导出密码时发生错误，请稍后重试。")
 		return
 	}
 
@@ -95,6 +92,7 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Export-Password", password)
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write(data); err != nil {
 		log.Printf("写入导出项目迁移包失败：%s，错误：%v", project.ID, err)

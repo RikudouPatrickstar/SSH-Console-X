@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"strings"
 	"time"
 	"unicode"
@@ -131,6 +132,15 @@ type authenticatedHeader struct {
 	Version int          `yaml:"version"`
 	KDF     kdfConfig    `yaml:"kdf"`
 	Cipher  cipherConfig `yaml:"cipher"`
+}
+
+// GeneratePassword 使用加密安全随机源生成 6 位随机数字导出密码。
+func GeneratePassword() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", fmt.Errorf("生成导出密码失败：%w", err)
+	}
+	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
 // ValidatePassword 校验导出密码长度。

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -176,29 +177,15 @@ func TestProjectExportImportWeb(t *testing.T) {
 		t.Fatalf("普通成员导入项目应返回 403：%d", resp.StatusCode)
 	}
 
-	// 导出密码校验：过短、确认不一致与缺少 CSRF 均应失败。
-	resp, body = doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{
-		"_csrf": {sourceAdminSession.CSRF}, "password": {"12345"}, "password_confirm": {"12345"},
-	})
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "导出密码长度不能少于 6 个字符") {
-		t.Fatalf("过短导出密码应返回 422：%d %s", resp.StatusCode, string(body))
-	}
-	resp, body = doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{
-		"_csrf": {sourceAdminSession.CSRF}, "password": {"export-pass-1234"}, "password_confirm": {"export-pass-5678"},
-	})
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "两次输入的导出密码不一致") {
-		t.Fatalf("导出密码确认不一致应返回 422：%d %s", resp.StatusCode, string(body))
-	}
-	resp, _ = doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{
-		"password": {"export-pass-1234"}, "password_confirm": {"export-pass-1234"},
-	})
+	// 缺少 CSRF 的导出请求应被拒绝。
+	resp, _ = doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("缺少 CSRF 的导出请求应返回 403：%d", resp.StatusCode)
 	}
 
-	// 管理员导出项目迁移包。
+	// 管理员导出项目迁移包：密码由服务端自动生成 6 位随机数字。
 	resp, exported := doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{
-		"_csrf": {sourceAdminSession.CSRF}, "password": {"export-pass-1234"}, "password_confirm": {"export-pass-1234"},
+		"_csrf": {sourceAdminSession.CSRF},
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("导出项目失败：%d %s", resp.StatusCode, string(exported))
@@ -211,6 +198,10 @@ func TestProjectExportImportWeb(t *testing.T) {
 	}
 	if !strings.Contains(resp.Header.Get("Cache-Control"), "no-store") {
 		t.Fatalf("导出响应应禁止缓存：%q", resp.Header.Get("Cache-Control"))
+	}
+	exportPassword := resp.Header.Get("X-Export-Password")
+	if !regexp.MustCompile(`^[0-9]{6}$`).MatchString(exportPassword) {
+		t.Fatalf("导出响应应返回 6 位随机数字密码，实际：%q", exportPassword)
 	}
 	exportedText := string(exported)
 	if !strings.HasPrefix(exportedText, "# SSH控制台-X 项目迁移包") || !strings.Contains(exportedText, "format: ssh-console-x-project") {
@@ -239,12 +230,12 @@ func TestProjectExportImportWeb(t *testing.T) {
 
 	// 缺少 CSRF、缺少文件与错误密码均应失败且不改动目标项目数据。
 	resp, body = doExchangeMultipartRequest(t, noRedirect, targetHTTP.URL, targetAdminSession.ID, "/projects/import",
-		map[string]string{"password": "export-pass-1234"}, "project.scx-proj", exported)
+		map[string]string{"password": exportPassword}, "project.scx-proj", exported)
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "请求已失效") {
 		t.Fatalf("缺少 CSRF 的导入请求应返回 403：%d %s", resp.StatusCode, string(body))
 	}
 	resp, body = doExchangeMultipartRequest(t, noRedirect, targetHTTP.URL, targetAdminSession.ID, "/projects/import",
-		map[string]string{"_csrf": targetAdminSession.CSRF, "password": "export-pass-1234"}, "", nil)
+		map[string]string{"_csrf": targetAdminSession.CSRF, "password": exportPassword}, "", nil)
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "请选择有效的 .scx-proj 项目迁移包文件") {
 		t.Fatalf("缺少迁移包文件应返回 422：%d %s", resp.StatusCode, string(body))
 	}
@@ -258,7 +249,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 	}
 
 	resp, body = doExchangeMultipartRequest(t, noRedirect, targetHTTP.URL, targetAdminSession.ID, "/projects/import",
-		map[string]string{"_csrf": targetAdminSession.CSRF, "password": "export-pass-1234"}, "project.scx-proj", exported)
+		map[string]string{"_csrf": targetAdminSession.CSRF, "password": exportPassword}, "project.scx-proj", exported)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("导入项目应成功并跳转：%d %s", resp.StatusCode, string(body))
 	}
@@ -351,7 +342,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 
 	// 再次导入同名项目时应自动生成递增后缀名称。
 	resp, body = doExchangeMultipartRequest(t, noRedirect, targetHTTP.URL, targetAdminSession.ID, "/projects/import",
-		map[string]string{"_csrf": targetAdminSession.CSRF, "password": "export-pass-1234"}, "project.scx-proj", exported)
+		map[string]string{"_csrf": targetAdminSession.CSRF, "password": exportPassword}, "project.scx-proj", exported)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("重复导入项目应成功：%d %s", resp.StatusCode, string(body))
 	}
