@@ -69,7 +69,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	log.Printf("管理员 %s 创建了项目：%s（授权 %d 名成员）", user.Username, sanitizeLogField(created.Name), len(created.AllowedUsers))
-	http.Redirect(w, r, "/projects/"+url.PathEscape(created.ID)+"?msg="+url.QueryEscape("项目已创建"), http.StatusSeeOther)
+	http.Redirect(w, r, "/projects?msg="+url.QueryEscape("项目已创建"), http.StatusSeeOther)
 }
 
 // handleProjectEdit 展示编辑项目表单，仅管理员可用。
@@ -100,7 +100,7 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	log.Printf("管理员 %s 修改了项目信息：%s（授权 %d 名成员）", user.Username, sanitizeLogField(form["name"]), len(allowedUsers))
-	http.Redirect(w, r, "/projects/"+url.PathEscape(projectID)+"?msg="+url.QueryEscape("项目信息已保存"), http.StatusSeeOther)
+	http.Redirect(w, r, "/projects?msg="+url.QueryEscape("项目信息已保存"), http.StatusSeeOther)
 }
 
 // handleProjectClone 克隆指定项目及其服务器配置，仅管理员可用。

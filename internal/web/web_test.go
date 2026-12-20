@@ -1624,8 +1624,8 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		"name":        {"测试项目二"},
 		"description": {"第二个项目"},
 	})
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/projects/") {
-		t.Fatalf("新增项目应成功，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/projects?msg=") {
+		t.Fatalf("新增项目应成功并返回项目管理页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	projects := store.ListProjects()
 	if len(projects) != 2 || projects[1].Name != "测试项目二" {
@@ -1651,8 +1651,8 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		"name":        {"测试项目二（新）"},
 		"description": {"更新描述"},
 	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("修改项目应成功，实际：%d", resp.StatusCode)
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/projects?msg=") {
+		t.Fatalf("修改项目应成功并返回项目管理页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if got, err := store.GetProject(second.ID); err != nil || got.Name != "测试项目二（新）" || got.Description != "更新描述" {
 		t.Fatalf("项目修改结果不正确：%+v，错误：%v", got, err)
