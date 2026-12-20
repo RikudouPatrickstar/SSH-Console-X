@@ -3,9 +3,7 @@
   <div>
     {{if gt .ProjectCount 1}}<a class="back-link" href="/projects">← 项目列表</a>{{end}}
     <h1>{{.Project.Name}}</h1>
-    <p class="page-subtitle">
-      服务器连接{{if .Project.Description}} · {{.Project.Description}}{{else}}：管理该项目的 SSH 服务器连接配置。{{end}}
-    </p>
+    <p class="page-subtitle">管理服务器连接与登录账号</p>
   </div>
   <div class="page-actions">
     {{if and .User.IsAdmin .Projects}}<button type="button" id="batch-export-button" class="btn btn-secondary" disabled>批量导出</button>{{end}}

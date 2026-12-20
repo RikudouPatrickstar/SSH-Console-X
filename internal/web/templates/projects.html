@@ -2,9 +2,7 @@
 <div class="page-head">
   <div>
     <h1>{{if .User.IsAdmin}}项目管理{{else}}选择项目{{end}}</h1>
-    <p class="page-subtitle">
-      {{if .User.IsAdmin}}按项目归类管理 SSH 服务器连接。管理员可以创建、编辑和删除项目，并为每个项目配置允许访问的成员；普通成员只能看到并进入被授权的项目。{{else}}选择一个项目进入服务器列表。这里只展示管理员已授权给你的项目。{{end}}
-    </p>
+    <p class="page-subtitle">{{if .User.IsAdmin}}管理项目与成员访问权限{{else}}选择要进入的项目{{end}}</p>
   </div>
   {{if .User.IsAdmin}}
   <div class="page-actions">
