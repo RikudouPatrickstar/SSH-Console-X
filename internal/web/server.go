@@ -59,6 +59,8 @@ type Server struct {
 	// hostKeyMu 与 hostKeyLocks 用于按服务器串行化首次信任（TOFU）决策，避免并发首连竞态。
 	hostKeyMu    sync.Mutex
 	hostKeyLocks map[string]*sync.Mutex
+	// setupToken 是系统未初始化时的一次性初始化令牌，仅通过启动日志提供给运维人员。
+	setupToken string
 }
 
 // pageData 是所有页面模板共用的数据结构。
@@ -129,7 +131,7 @@ func New(store *config.Store) (*Server, error) {
 	cleanupCtx, cancelCleanup := context.WithCancel(context.Background())
 	stopSessions := sessions.StartCleanup(cleanupCtx, sessionCleanupInterval)
 	stopLimiter := loginLimiter.StartCleanup(cleanupCtx, 5*time.Minute)
-	return &Server{
+	server := &Server{
 		store:          store,
 		sessions:       sessions,
 		loginLimiter:   loginLimiter,
@@ -143,7 +145,26 @@ func New(store *config.Store) (*Server, error) {
 		static:       http.FileServer(http.FS(staticRoot)),
 		assetVersion: assetVersion,
 		terminals:    newTerminalRegistry(),
-	}, nil
+	}
+	if !store.Initialized() {
+		// 系统尚未初始化时生成一次性初始化令牌，仅在启动日志中输出，
+		// 防止服务对外暴露后他人抢先完成首次初始化并接管系统。
+		token, err := auth.RandomToken(32)
+		if err != nil {
+			server.Close()
+			return nil, fmt.Errorf("生成初始化令牌失败：%w", err)
+		}
+		server.setupToken = token
+	}
+	return server, nil
+}
+
+// SetupToken 返回尚未初始化系统的一次性初始化令牌；系统已初始化时返回空字符串。
+func (s *Server) SetupToken() string {
+	if s.store.Initialized() {
+		return ""
+	}
+	return s.setupToken
 }
 
 // Close 释放 Web 服务持有的后台资源（例如会话与限流记录定时清理协程）。

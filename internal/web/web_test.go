@@ -1400,8 +1400,16 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("未初始化访问登录页应跳转初始化页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	// 首次初始化
+	// 未初始化时应生成非空初始化令牌。
+	if webServer.SetupToken() == "" {
+		t.Fatal("未初始化时应生成初始化令牌")
+	}
+
+	// 首次初始化：缺少或错误的初始化令牌应被拒绝，且系统保持未初始化。
 	_, body := get("/setup")
+	if strings.Contains(body, webServer.SetupToken()) {
+		t.Fatal("初始化页面不应包含初始化令牌本身")
+	}
 	csrf := extractCSRF(t, []byte(body))
 	resp = post("/setup", url.Values{
 		"_csrf":            {csrf},
@@ -1411,8 +1419,42 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		"password":         {"admin1234"},
 		"password_confirm": {"admin1234"},
 	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("缺少初始化令牌应返回 403，实际：%d", resp.StatusCode)
+	}
+	if store.Initialized() {
+		t.Fatal("缺少初始化令牌不应完成初始化")
+	}
+	resp = post("/setup", url.Values{
+		"_csrf":            {csrf},
+		"setup_token":      {"错误的令牌"},
+		"project_name":     {"生产项目"},
+		"description":      {"自动化测试项目"},
+		"username":         {"admin"},
+		"password":         {"admin1234"},
+		"password_confirm": {"admin1234"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("错误的初始化令牌应返回 403，实际：%d", resp.StatusCode)
+	}
+	if store.Initialized() {
+		t.Fatal("错误的初始化令牌不应完成初始化")
+	}
+	// 正确令牌可完成初始化。
+	resp = post("/setup", url.Values{
+		"_csrf":            {csrf},
+		"setup_token":      {webServer.SetupToken()},
+		"project_name":     {"生产项目"},
+		"description":      {"自动化测试项目"},
+		"username":         {"admin"},
+		"password":         {"admin1234"},
+		"password_confirm": {"admin1234"},
+	})
 	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/login") {
 		t.Fatalf("初始化应成功并跳转登录页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if webServer.SetupToken() != "" {
+		t.Fatal("初始化完成后初始化令牌应失效")
 	}
 	// 重复访问初始化页应跳转登录页
 	resp, _ = get("/setup")

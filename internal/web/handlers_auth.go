@@ -149,8 +149,14 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		"description":  description,
 		"username":     username,
 	}
+	// 必须提供启动日志中打印的一次性初始化令牌，避免服务暴露后他人抢先初始化。
+	if !verifyToken(r.PostFormValue("setup_token"), s.setupToken) {
+		log.Printf("来源 %s 提交了无效的初始化令牌", s.clientIP(r))
+		s.renderSetupError(w, r, form, http.StatusForbidden, "初始化令牌无效，请查看服务启动日志中打印的初始化令牌后重试。")
+		return
+	}
 	if password != passwordConfirm {
-		s.renderSetupError(w, r, form, "两次输入的密码不一致。")
+		s.renderSetupError(w, r, form, http.StatusBadRequest, "两次输入的密码不一致。")
 		return
 	}
 	if err := s.store.Initialize(projectName, description, username, password); err != nil {
@@ -158,7 +164,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		s.renderSetupError(w, r, form, err.Error())
+		s.renderSetupError(w, r, form, http.StatusBadRequest, err.Error())
 		return
 	}
 	log.Printf("系统初始化完成，首个项目：%s，管理员：%s", sanitizeLogField(projectName), username)
@@ -166,12 +172,12 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderSetupError 重新渲染初始化页面并显示错误。
-func (s *Server) renderSetupError(w http.ResponseWriter, r *http.Request, form map[string]string, message string) {
+func (s *Server) renderSetupError(w http.ResponseWriter, r *http.Request, form map[string]string, status int, message string) {
 	data := pageData{
 		Title: "初始化项目",
 		CSRF:  s.guestCSRF(w, r),
 		Error: message,
 		Form:  form,
 	}
-	s.renderPage(w, "setup", "auth_layout", data, http.StatusBadRequest)
+	s.renderPage(w, "setup", "auth_layout", data, status)
 }

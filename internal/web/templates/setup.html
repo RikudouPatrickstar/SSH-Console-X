@@ -10,8 +10,13 @@
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     <div class="form-grid">
       <div class="field field-full">
+        <label for="setup-token">初始化令牌 <em>*</em></label>
+        <input id="setup-token" name="setup_token" required autofocus autocomplete="off" placeholder="请输入服务启动日志中打印的初始化令牌">
+        <p class="hint">为安全起见，首次初始化需要输入服务启动日志中打印的一次性初始化令牌。</p>
+      </div>
+      <div class="field field-full">
         <label for="project-name">首个项目名称 <em>*</em></label>
-        <input id="project-name" name="project_name" value="{{.FormValue "project_name"}}" required maxlength="64" autofocus placeholder="例如：生产环境运维">
+        <input id="project-name" name="project_name" value="{{.FormValue "project_name"}}" required maxlength="64" placeholder="例如：生产环境运维">
       </div>
       <div class="field field-full">
         <label for="project-desc">项目描述</label>

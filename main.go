@@ -77,6 +77,9 @@ func main() {
 			log.Printf("服务已启动，请访问：%s", url)
 		} else {
 			log.Printf("尚未初始化系统，请访问 %s/setup 完成初始化", url)
+			if token := handler.SetupToken(); token != "" {
+				log.Printf("初始化令牌：%s（请在初始化页面填写，系统初始化完成后自动失效）", token)
+			}
 		}
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
