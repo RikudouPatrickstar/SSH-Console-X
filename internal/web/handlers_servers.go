@@ -130,7 +130,7 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request, sess
 		s.renderServerForm(w, r, sess, user, project, nil, false, form, friendlyServerError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	log.Printf("用户 %s 在项目“%s”中新增了服务器配置：%s", user.Username, project.Name, input.Name)
+	log.Printf("用户 %s 在项目“%s”中新增了服务器配置：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(input.Name))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("服务器配置已创建"), http.StatusSeeOther)
 }
 
@@ -169,7 +169,7 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess
 		if err == nil {
 			// 主机地址或端口变化时，UpdateServer 已在同一事务中自动清除旧的主机密钥指纹。
 			fingerprintCleared := (existing.Host != updated.Host || existing.Port != updated.Port) && existing.HostKeyFingerprint != ""
-			log.Printf("用户 %s 修改了项目“%s”中的服务器配置：%s", user.Username, project.Name, updated.Name)
+			log.Printf("用户 %s 修改了项目“%s”中的服务器配置：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(updated.Name))
 			message := "服务器配置已更新"
 			if fingerprintCleared {
 				message = "服务器配置已更新；主机地址已变更，已清除旧的主机密钥指纹"
@@ -197,7 +197,7 @@ func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess
 		s.renderError(w, r, http.StatusInternalServerError, "删除失败", "删除服务器配置时发生错误，请稍后重试。")
 		return
 	}
-	log.Printf("用户 %s 在项目“%s”中删除了服务器配置：%s", user.Username, project.Name, serverID)
+	log.Printf("用户 %s 在项目“%s”中删除了服务器配置：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(serverID))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("服务器配置已删除"), http.StatusSeeOther)
 }
 
@@ -217,7 +217,7 @@ func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request
 		s.renderError(w, r, http.StatusInternalServerError, "操作失败", "清除主机密钥指纹时发生错误，请稍后重试。")
 		return
 	}
-	log.Printf("用户 %s 清除了服务器 %s 的主机密钥指纹", user.Username, serverID)
+	log.Printf("用户 %s 清除了服务器 %s 的主机密钥指纹", user.Username, sanitizeLogField(serverID))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("已清除主机密钥指纹，下次连接时将重新信任新的主机密钥"), http.StatusSeeOther)
 }
 

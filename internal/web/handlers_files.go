@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -394,21 +393,22 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	if disposition == "" {
 		disposition = "attachment"
 	}
+	// 不设置 Content-Length，由标准库使用分块传输，避免文件在下载期间变化导致响应头与响应体长度不一致。
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", disposition)
-	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 
 	written, copyErr := file.WriteTo(w)
+	safePath := sanitizeLogField(remotePath)
 	if copyErr != nil {
-		log.Printf("用户 %s 从服务器 %s 下载文件 %s 失败：%v", user.Username, ctx.serverID, remotePath, copyErr)
+		log.Printf("用户 %s 从服务器 %s 下载文件 %s 失败：%v", user.Username, ctx.serverID, safePath, copyErr)
 		return
 	}
 	if written != info.Size() {
-		log.Printf("用户 %s 从服务器 %s 下载文件 %s 时大小发生变化（预期 %d，实际 %d）", user.Username, ctx.serverID, remotePath, info.Size(), written)
+		log.Printf("用户 %s 从服务器 %s 下载文件 %s 时大小发生变化（预期 %d，实际 %d）", user.Username, ctx.serverID, safePath, info.Size(), written)
 	}
-	log.Printf("用户 %s 从服务器 %s 下载文件 %s（%d 字节）", user.Username, ctx.serverID, remotePath, written)
+	log.Printf("用户 %s 从服务器 %s 下载文件 %s（%d 字节）", user.Username, ctx.serverID, safePath, written)
 }
 
 // handleFileUpload 接收流式上传请求并写入终端当前目录或指定目录。
@@ -455,6 +455,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	finalPath := path.Join(dir, name)
+	safeFinalPath := sanitizeLogField(finalPath)
 	if existing, statErr := client.Stat(finalPath); statErr == nil {
 		if existing.IsDir() {
 			writeJSONError(w, http.StatusConflict, "目标位置已存在同名目录，无法上传文件。", "is_directory")
@@ -491,24 +492,24 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	if copyErr != nil || (r.ContentLength >= 0 && written != r.ContentLength) {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(copyErr, &maxBytesErr) {
-			log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：超过大小限制（%d MB）", user.Username, ctx.serverID, finalPath, maxMB)
+			log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：超过大小限制（%d MB）", user.Username, ctx.serverID, safeFinalPath, maxMB)
 			writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MB）。", maxMB), "file_too_large")
 			return
 		}
 		if errors.Is(copyErr, errUploadAccessRevoked) {
-			log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, finalPath)
+			log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, safeFinalPath)
 			writeJSONError(w, http.StatusForbidden, "项目访问权限已被撤销，上传已中止。", "forbidden")
 			return
 		}
 		if copyErr == nil {
 			copyErr = io.ErrUnexpectedEOF
 		}
-		log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：%v", user.Username, ctx.serverID, finalPath, copyErr)
+		log.Printf("用户 %s 向服务器 %s 上传文件 %s 失败：%v", user.Username, ctx.serverID, safeFinalPath, copyErr)
 		writeJSONError(w, http.StatusBadRequest, "上传失败，文件传输未完成："+copyErr.Error(), "upload_failed")
 		return
 	}
 	if !s.store.CanAccessProjectByUserID(user.ID, projectID) {
-		log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, finalPath)
+		log.Printf("用户 %s 向服务器 %s 上传文件 %s 中止：项目访问权限已被撤销", user.Username, ctx.serverID, safeFinalPath)
 		writeJSONError(w, http.StatusForbidden, "项目访问权限已被撤销，上传已中止。", "forbidden")
 		return
 	}
@@ -521,7 +522,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	committed = true
-	log.Printf("用户 %s 向服务器 %s 上传文件 %s（%d 字节）", user.Username, ctx.serverID, finalPath, written)
+	log.Printf("用户 %s 向服务器 %s 上传文件 %s（%d 字节）", user.Username, ctx.serverID, safeFinalPath, written)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":   true,
 		"name": name,
@@ -557,6 +558,11 @@ func installRemoteFile(client *sftp.Client, tmpPath, finalPath string, overwrite
 	if _, supported := client.HasExtension("posix-rename@openssh.com"); supported {
 		return client.PosixRename(tmpPath, finalPath)
 	}
+	// 无 posix-rename 扩展时，先尝试标准 v3 rename：多数服务器（含 OpenSSH）会原子覆盖目标。
+	if err := client.Rename(tmpPath, finalPath); err == nil {
+		return nil
+	}
+	// 仅当服务器不支持覆盖式 rename 时才退化为先删除再改名（存在极小的数据丢失窗口）。
 	if err := client.Remove(finalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

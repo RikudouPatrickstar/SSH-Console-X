@@ -678,8 +678,9 @@ func TestTerminalFileDownload(t *testing.T) {
 	if resp.Header.Get("Content-Type") != "application/octet-stream" {
 		t.Fatalf("下载 Content-Type 不正确：%q", resp.Header.Get("Content-Type"))
 	}
-	if resp.Header.Get("Content-Length") != fmt.Sprint(len(largeContent)) {
-		t.Fatalf("下载 Content-Length 不正确：%q", resp.Header.Get("Content-Length"))
+	// 下载不预设 Content-Length，改用分块传输，避免文件在下载期间变化导致长度不一致。
+	if got := resp.Header.Get("Content-Length"); got != "" {
+		t.Fatalf("下载响应不应设置 Content-Length，实际：%q", got)
 	}
 	mediaType, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
 	if err != nil || mediaType != "attachment" || params["filename"] != "large.bin" {

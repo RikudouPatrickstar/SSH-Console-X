@@ -389,7 +389,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 
 	// 记录用户在终端中提交的命令，日志中同时标注所属服务器编号。
 	commandTracker := newTerminalInputTracker(func(command string) {
-		log.Printf("用户 %s 在服务器 %s 执行命令：%s", username, server.ID, command)
+		log.Printf("用户 %s 在服务器 %s 执行命令：%s", username, server.ID, sanitizeLogField(command))
 	})
 
 	// 读取浏览器发来的键盘输入与窗口尺寸变化。
@@ -507,13 +507,22 @@ func (s *Server) dialSSH(projectID string, server *config.Server) (*ssh.Client, 
 	var firstSeenFingerprint string
 	hostKeyCallback := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		fingerprint := ssh.FingerprintSHA256(key)
-		if server.HostKeyFingerprint == "" {
-			firstSeenFingerprint = fingerprint
-			return nil
+		if server.HostKeyFingerprint != "" {
+			return verifyHostKeyFingerprint(server.HostKeyFingerprint, fingerprint)
 		}
-		if subtle.ConstantTimeCompare([]byte(server.HostKeyFingerprint), []byte(fingerprint)) != 1 {
-			return fmt.Errorf("主机密钥指纹不匹配（已保存：%s，当前：%s），可能存在中间人攻击；如确认服务器更换了密钥，请在编辑页面重置主机密钥指纹", server.HostKeyFingerprint, fingerprint)
+		// 快照指纹为空时，按服务器串行化首次信任决策，并重新读取库中当前指纹，
+		// 避免并发首次连接时分别信任不同指纹。
+		lock := s.hostKeyLock(projectID, server.ID)
+		lock.Lock()
+		defer lock.Unlock()
+		current, err := s.store.GetServer(projectID, server.ID)
+		if err != nil {
+			return fmt.Errorf("读取服务器配置失败：%w", err)
 		}
+		if current.HostKeyFingerprint != "" {
+			return verifyHostKeyFingerprint(current.HostKeyFingerprint, fingerprint)
+		}
+		firstSeenFingerprint = fingerprint
 		return nil
 	}
 
@@ -535,13 +544,30 @@ func (s *Server) dialSSH(projectID string, server *config.Server) (*ssh.Client, 
 		return nil, fmt.Errorf("SSH 握手失败：%w", err)
 	}
 	if firstSeenFingerprint != "" {
-		if err := s.store.SetHostKeyFingerprint(projectID, server.ID, firstSeenFingerprint); err != nil {
+		current, recorded, err := s.store.RecordHostKeyFingerprint(projectID, server.ID, firstSeenFingerprint)
+		if err != nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("保存主机密钥指纹失败：%w", err)
 		}
-		log.Printf("首次连接主机 %s，已信任主机密钥指纹：%s", address, firstSeenFingerprint)
+		if !recorded {
+			// 并发首次连接中另一连接已写入指纹：必须与本次接受的指纹一致，否则拒绝连接。
+			if verifyErr := verifyHostKeyFingerprint(current, firstSeenFingerprint); verifyErr != nil {
+				_ = conn.Close()
+				return nil, verifyErr
+			}
+		} else {
+			log.Printf("首次连接主机 %s，已信任主机密钥指纹：%s", address, firstSeenFingerprint)
+		}
 	}
 	return ssh.NewClient(conn, channels, requests), nil
+}
+
+// verifyHostKeyFingerprint 以常量时间比较已保存与当前主机密钥指纹，不一致时返回中文错误。
+func verifyHostKeyFingerprint(saved, current string) error {
+	if subtle.ConstantTimeCompare([]byte(saved), []byte(current)) != 1 {
+		return fmt.Errorf("主机密钥指纹不匹配（已保存：%s，当前：%s），可能存在中间人攻击；如确认服务器更换了密钥，请在编辑页面重置主机密钥指纹", saved, current)
+	}
+	return nil
 }
 
 // parsePrivateKey 解析私钥，支持带口令的加密私钥。

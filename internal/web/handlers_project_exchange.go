@@ -99,7 +99,7 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 	if _, err := w.Write(data); err != nil {
 		log.Printf("写入导出项目迁移包失败：%s，错误：%v", project.ID, err)
 	}
-	log.Printf("管理员 %s 导出了项目：%s（%d 台服务器）", user.Username, project.Name, len(project.Servers))
+	log.Printf("管理员 %s 导出了项目：%s（%d 台服务器）", user.Username, sanitizeLogField(project.Name), len(project.Servers))
 }
 
 // handleProjectImport 解密并导入项目迁移包，仅管理员可用。
@@ -150,7 +150,7 @@ func (s *Server) handleProjectImport(w http.ResponseWriter, r *http.Request, ses
 		renderError("导入失败："+err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	log.Printf("管理员 %s 导入了项目：%s（%d 台服务器）", user.Username, created.Name, len(created.Servers))
+	log.Printf("管理员 %s 导入了项目：%s（%d 台服务器）", user.Username, sanitizeLogField(created.Name), len(created.Servers))
 	message := fmt.Sprintf("项目“%s”已导入（%d 台服务器），默认仅管理员可访问，请按需在项目编辑页配置成员授权。", created.Name, len(created.Servers))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(created.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)
 }

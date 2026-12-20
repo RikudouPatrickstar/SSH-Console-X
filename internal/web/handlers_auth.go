@@ -161,7 +161,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		s.renderSetupError(w, r, form, err.Error())
 		return
 	}
-	log.Printf("系统初始化完成，首个项目：%s，管理员：%s", projectName, username)
+	log.Printf("系统初始化完成，首个项目：%s，管理员：%s", sanitizeLogField(projectName), username)
 	http.Redirect(w, r, "/login?msg="+url.QueryEscape("初始化完成，请使用管理员账号登录"), http.StatusSeeOther)
 }
 

@@ -68,7 +68,7 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request, ses
 		s.renderProjectForm(w, r, sess, user, nil, false, form, allowedUsers, friendlyProjectError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	log.Printf("管理员 %s 创建了项目：%s（授权 %d 名成员）", user.Username, created.Name, len(created.AllowedUsers))
+	log.Printf("管理员 %s 创建了项目：%s（授权 %d 名成员）", user.Username, sanitizeLogField(created.Name), len(created.AllowedUsers))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(created.ID)+"?msg="+url.QueryEscape("项目已创建"), http.StatusSeeOther)
 }
 
@@ -99,7 +99,7 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request, ses
 		s.renderProjectForm(w, r, sess, user, project, true, form, allowedUsers, friendlyProjectError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	log.Printf("管理员 %s 修改了项目信息：%s（授权 %d 名成员）", user.Username, form["name"], len(allowedUsers))
+	log.Printf("管理员 %s 修改了项目信息：%s（授权 %d 名成员）", user.Username, sanitizeLogField(form["name"]), len(allowedUsers))
 	http.Redirect(w, r, "/projects/"+url.PathEscape(projectID)+"?msg="+url.QueryEscape("项目信息已保存"), http.StatusSeeOther)
 }
 
@@ -120,7 +120,7 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request, ses
 		s.renderError(w, r, http.StatusInternalServerError, "删除失败", "删除项目时发生错误，请稍后重试。")
 		return
 	}
-	log.Printf("管理员 %s 删除了项目：%s（含 %d 台服务器）", user.Username, project.Name, len(project.Servers))
+	log.Printf("管理员 %s 删除了项目：%s（含 %d 台服务器）", user.Username, sanitizeLogField(project.Name), len(project.Servers))
 	http.Redirect(w, r, "/projects?msg="+url.QueryEscape("项目已删除"), http.StatusSeeOther)
 }
 
