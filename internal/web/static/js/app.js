@@ -202,6 +202,177 @@
         updateBatchSelection();
       });
     });
+    // 读取服务器行内的账号模板，供批量连接与单服务器连接共用
+    var readServerAccountOptions = function (row) {
+      var optionsTemplate = row ? row.querySelector('template.server-account-options') : null;
+      if (!optionsTemplate || !optionsTemplate.content) {
+        return [];
+      }
+      return Array.prototype.slice.call(optionsTemplate.content.querySelectorAll('option')).map(function (option) {
+        return {
+          id: option.value,
+          username: option.getAttribute('data-username') || option.textContent.trim(),
+          description: option.getAttribute('data-description') || '',
+          isDefault: option.getAttribute('data-default') === 'true'
+        };
+      });
+    };
+
+    var closeAllAccountPickers = function () {
+      document.querySelectorAll('.account-picker.is-open').forEach(function (picker) {
+        picker.classList.remove('is-open');
+        var toggle = picker.querySelector('.account-picker-button');
+        var menu = picker.querySelector('.account-picker-menu');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', 'false');
+        }
+        if (menu) {
+          menu.hidden = true;
+          menu.classList.remove('is-up');
+        }
+      });
+    };
+
+    // 构建与全站表单风格一致的自定义账号下拉选择器
+    var createAccountPicker = function (serverId, serverName, accounts, defaultAccountId) {
+      var picker = document.createElement('div');
+      picker.className = 'account-picker';
+      picker.setAttribute('data-server-id', serverId);
+      picker.setAttribute('data-server-name', serverName);
+      var selected = null;
+      for (var i = 0; i < accounts.length; i++) {
+        if (accounts[i].id === defaultAccountId) {
+          selected = accounts[i];
+          break;
+        }
+      }
+      if (!selected && accounts.length) {
+        selected = accounts[0];
+      }
+      picker.setAttribute('data-value', selected ? selected.id : '');
+
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'account-picker-button';
+      toggle.setAttribute('aria-haspopup', 'listbox');
+      toggle.setAttribute('aria-expanded', 'false');
+      var valueEl = document.createElement('span');
+      valueEl.className = 'account-picker-value';
+      var arrowEl = document.createElement('span');
+      arrowEl.className = 'account-picker-arrow';
+      arrowEl.setAttribute('aria-hidden', 'true');
+      arrowEl.textContent = '▾';
+      toggle.appendChild(valueEl);
+      toggle.appendChild(arrowEl);
+
+      var menu = document.createElement('div');
+      menu.className = 'account-picker-menu';
+      menu.setAttribute('role', 'listbox');
+      menu.hidden = true;
+
+      var updatePickerDisplay = function () {
+        var currentId = picker.getAttribute('data-value') || '';
+        var current = null;
+        for (var j = 0; j < accounts.length; j++) {
+          if (accounts[j].id === currentId) {
+            current = accounts[j];
+            break;
+          }
+        }
+        valueEl.textContent = current ? current.username + (current.isDefault ? ' · 默认' : '') : '请选择账号';
+        toggle.title = current ? current.username + (current.description ? ' · ' + current.description : '') : '';
+      };
+
+      accounts.forEach(function (account) {
+        var optionButton = document.createElement('button');
+        optionButton.type = 'button';
+        optionButton.className = 'account-picker-option';
+        optionButton.setAttribute('role', 'option');
+        optionButton.setAttribute('data-value', account.id);
+        if (selected && selected.id === account.id) {
+          optionButton.classList.add('is-selected');
+          optionButton.setAttribute('aria-selected', 'true');
+        } else {
+          optionButton.setAttribute('aria-selected', 'false');
+        }
+        var mainEl = document.createElement('span');
+        mainEl.className = 'account-picker-option-main';
+        var nameEl = document.createElement('span');
+        nameEl.className = 'account-picker-option-name';
+        nameEl.textContent = account.username;
+        if (account.isDefault) {
+          var defaultBadge = document.createElement('span');
+          defaultBadge.className = 'account-default-badge';
+          defaultBadge.textContent = '默认';
+          nameEl.appendChild(defaultBadge);
+        }
+        mainEl.appendChild(nameEl);
+        if (account.description) {
+          var descEl = document.createElement('span');
+          descEl.className = 'account-picker-option-desc';
+          descEl.textContent = account.description;
+          mainEl.appendChild(descEl);
+        }
+        var checkEl = document.createElement('span');
+        checkEl.className = 'account-picker-check';
+        checkEl.setAttribute('aria-hidden', 'true');
+        checkEl.textContent = '✓';
+        optionButton.appendChild(mainEl);
+        optionButton.appendChild(checkEl);
+        optionButton.addEventListener('click', function (event) {
+          event.stopPropagation();
+          picker.setAttribute('data-value', account.id);
+          menu.querySelectorAll('.account-picker-option').forEach(function (item) {
+            var active = item === optionButton;
+            item.classList.toggle('is-selected', active);
+            item.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          updatePickerDisplay();
+          closeAllAccountPickers();
+        });
+        menu.appendChild(optionButton);
+      });
+
+      toggle.addEventListener('click', function (event) {
+        event.stopPropagation();
+        var willOpen = menu.hidden;
+        closeAllAccountPickers();
+        if (!willOpen) {
+          return;
+        }
+        menu.hidden = false;
+        picker.classList.add('is-open');
+        toggle.setAttribute('aria-expanded', 'true');
+        // 靠近弹窗底部时向上展开，避免菜单被弹窗滚动区域裁切。
+        var rect = toggle.getBoundingClientRect();
+        var boundaryTop = 0;
+        var boundaryBottom = window.innerHeight;
+        var dialog = picker.closest('dialog');
+        if (dialog) {
+          var dialogRect = dialog.getBoundingClientRect();
+          boundaryTop = dialogRect.top;
+          boundaryBottom = dialogRect.bottom;
+        }
+        if (boundaryBottom - rect.bottom < 230 && rect.top - boundaryTop > 240) {
+          menu.classList.add('is-up');
+        }
+      });
+
+      updatePickerDisplay();
+      picker.appendChild(toggle);
+      picker.appendChild(menu);
+      return picker;
+    };
+
+    document.addEventListener('click', function () {
+      closeAllAccountPickers();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        closeAllAccountPickers();
+      }
+    });
+
     // 批量连接前先统一选择每台服务器的登录账号
     var batchDialog = document.getElementById('batch-account-dialog');
     var batchAccountForm = document.getElementById('batch-account-form');
@@ -234,6 +405,8 @@
           var serverName = nameEl ? nameEl.textContent.trim() : serverId;
           var addressEl = row.querySelector('td:nth-child(3) .mono');
           var address = addressEl ? addressEl.textContent.trim() : '';
+          var accounts = readServerAccountOptions(row);
+          var defaultAccountId = row.getAttribute('data-default-account-id') || '';
 
           var item = document.createElement('div');
           item.className = 'batch-account-item';
@@ -247,49 +420,96 @@
           desc.textContent = address;
           info.appendChild(title);
           info.appendChild(desc);
-
-          var select = document.createElement('select');
-          select.className = 'batch-account-select';
-          select.setAttribute('data-server-id', serverId);
-          select.setAttribute('aria-label', '选择 ' + serverName + ' 的登录账号');
-          var optionsTemplate = row.querySelector('template.server-account-options');
-          if (optionsTemplate && optionsTemplate.content) {
-            Array.prototype.slice.call(optionsTemplate.content.querySelectorAll('option')).forEach(function (option) {
-              select.appendChild(option.cloneNode(true));
-            });
-          }
-          var defaultAccountId = row.getAttribute('data-default-account-id') || '';
-          if (defaultAccountId) {
-            select.value = defaultAccountId;
-          }
           item.appendChild(info);
-          item.appendChild(select);
+          item.appendChild(createAccountPicker(serverId, serverName, accounts, defaultAccountId));
           batchAccountList.appendChild(item);
         });
         if (typeof batchDialog.showModal === 'function') {
           batchDialog.showModal();
         }
       });
+      batchDialog.addEventListener('close', closeAllAccountPickers);
       batchAccountForm.addEventListener('submit', function () {
         batchAccountForm.querySelectorAll('input[name="target"]').forEach(function (input) {
           input.remove();
         });
-        var selects = batchAccountList.querySelectorAll('select.batch-account-select');
-        if (selects.length === 0) {
+        var pickers = batchAccountList.querySelectorAll('.account-picker');
+        if (pickers.length === 0) {
           return;
         }
-        selects.forEach(function (select) {
+        pickers.forEach(function (picker) {
           var input = document.createElement('input');
           input.type = 'hidden';
           input.name = 'target';
-          input.value = select.getAttribute('data-server-id') + ':' + select.value;
+          input.value = picker.getAttribute('data-server-id') + ':' + picker.getAttribute('data-value');
           batchAccountForm.appendChild(input);
         });
+        closeAllAccountPickers();
         if (batchDialog.open) {
           batchDialog.close();
         }
       });
     }
+
+    // 单个多账号服务器：点击“连接”后选择要使用的登录账号
+    var singleConnectDialog = document.getElementById('single-connect-dialog');
+    var singleConnectAccounts = document.getElementById('single-connect-accounts');
+    var singleConnectServer = document.getElementById('single-connect-server');
+    var serverConnectButtons = Array.prototype.slice.call(document.querySelectorAll('.server-connect-button'));
+    if (singleConnectDialog && singleConnectAccounts && serverConnectButtons.length) {
+      serverConnectButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          var row = button.closest('tr.server-row');
+          var accounts = readServerAccountOptions(row);
+          var baseUrl = button.getAttribute('data-terminal-base') || '';
+          singleConnectAccounts.textContent = '';
+          if (singleConnectServer) {
+            singleConnectServer.textContent = button.getAttribute('data-server-name') || '';
+          }
+          accounts.forEach(function (account) {
+            var link = document.createElement('a');
+            link.className = 'single-connect-account';
+            link.href = baseUrl + '?account=' + encodeURIComponent(account.id);
+            link.target = '_blank';
+            link.rel = 'noopener';
+            var mainEl = document.createElement('span');
+            mainEl.className = 'single-connect-account-main';
+            var nameEl = document.createElement('span');
+            nameEl.className = 'single-connect-account-name mono';
+            nameEl.textContent = account.username;
+            if (account.isDefault) {
+              var defaultBadge = document.createElement('span');
+              defaultBadge.className = 'account-default-badge';
+              defaultBadge.textContent = '默认';
+              nameEl.appendChild(defaultBadge);
+            }
+            mainEl.appendChild(nameEl);
+            if (account.description) {
+              var descEl = document.createElement('span');
+              descEl.className = 'single-connect-account-desc';
+              descEl.textContent = account.description;
+              mainEl.appendChild(descEl);
+            }
+            var arrowEl = document.createElement('span');
+            arrowEl.className = 'single-connect-account-arrow';
+            arrowEl.setAttribute('aria-hidden', 'true');
+            arrowEl.textContent = '→';
+            link.appendChild(mainEl);
+            link.appendChild(arrowEl);
+            link.addEventListener('click', function () {
+              if (singleConnectDialog.open) {
+                singleConnectDialog.close();
+              }
+            });
+            singleConnectAccounts.appendChild(link);
+          });
+          if (typeof singleConnectDialog.showModal === 'function') {
+            singleConnectDialog.showModal();
+          }
+        });
+      });
+    }
+
     // 批量导出服务器：管理员勾选服务器后选择目标项目并复制配置
     var batchExportDialog = document.getElementById('batch-export-dialog');
     var batchExportForm = document.getElementById('batch-export-form');

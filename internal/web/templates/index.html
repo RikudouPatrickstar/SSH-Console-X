@@ -71,23 +71,11 @@
           <td>
             <div class="row-actions">
               {{if $default}}
-              <div{{if gt (len .Accounts) 1}} class="connect-split"{{end}}>
-                <a class="btn btn-sm btn-connect" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal?account={{$default.ID}}" target="_blank" rel="noopener" title="使用默认账号 {{$default.Username}} 连接">连接</a>
                 {{if gt (len .Accounts) 1}}
-                <details class="connect-menu">
-                  <summary class="btn btn-sm btn-connect connect-menu-toggle" aria-label="选择其他登录账号连接" title="选择登录账号">▾</summary>
-                  <div class="connect-menu-panel">
-                    <div class="connect-menu-title">选择登录账号</div>
-                    {{range .Accounts}}
-                    <a class="connect-menu-item" href="/projects/{{$.Project.ID}}/servers/{{$server.ID}}/terminal?account={{.ID}}" target="_blank" rel="noopener">
-                      <span class="connect-menu-name mono">{{.Username}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</span>
-                      {{if .Description}}<span class="connect-menu-user">{{.Description}}</span>{{end}}
-                    </a>
-                    {{end}}
-                  </div>
-                </details>
+                <button type="button" class="btn btn-sm btn-connect server-connect-button" data-terminal-base="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal" data-server-name="{{.Name}}" title="选择登录账号并连接">连接</button>
+                {{else}}
+                <a class="btn btn-sm btn-connect" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal?account={{$default.ID}}" target="_blank" rel="noopener" title="使用账号 {{$default.Username}} 连接">连接</a>
                 {{end}}
-              </div>
               {{end}}
               <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/edit">编辑</a>
               <form method="post" action="/projects/{{$.Project.ID}}/servers/{{.ID}}/clone" class="inline-form">
@@ -101,7 +89,7 @@
             </div>
             <template class="server-account-options">
               {{range .Accounts}}
-              <option value="{{.ID}}" data-username="{{.Username}}">{{.Username}}{{if .Description}} · {{.Description}}{{end}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</option>
+              <option value="{{.ID}}" data-username="{{.Username}}" data-description="{{.Description}}" data-default="{{if eq .ID $server.DefaultAccountID}}true{{else}}false{{end}}">{{.Username}}{{if .Description}} · {{.Description}}{{end}}{{if eq .ID $server.DefaultAccountID}} · 默认{{end}}</option>
               {{end}}
             </template>
           </td>
@@ -135,6 +123,19 @@
       <button type="submit" class="btn btn-primary">打开终端</button>
     </div>
   </form>
+</dialog>
+<dialog id="single-connect-dialog" class="modal single-connect-dialog" aria-labelledby="single-connect-title">
+  <div class="modal-body form-stack">
+    <div class="modal-head">
+      <h2 id="single-connect-title">选择登录账号</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <p class="hint">请选择连接 <strong id="single-connect-server"></strong> 使用的登录账号。</p>
+    <div class="single-connect-accounts" id="single-connect-accounts"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+    </div>
+  </div>
 </dialog>
 {{if and .User.IsAdmin .Projects}}
 <dialog id="batch-export-dialog" class="modal batch-account-dialog" aria-labelledby="batch-export-title">

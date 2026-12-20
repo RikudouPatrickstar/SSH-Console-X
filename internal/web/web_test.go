@@ -2361,13 +2361,15 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 		t.Fatalf("未找到新增的 deploy 账号：%+v", current.Accounts)
 	}
 
-	// 未修改默认账号时，列表主连接按钮使用默认的 root 账号。
+	// 多账号服务器在列表页点击“连接”后弹出账号选择弹窗，账号模板包含全部登录账号。
 	resp, body = do(http.MethodGet, "/projects/"+project.ID, nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "account="+current.DefaultAccountID) {
-		t.Fatalf("列表页应使用默认账号生成连接链接：%d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `class="btn btn-sm btn-connect server-connect-button"`) ||
+		!strings.Contains(body, `data-terminal-base="/projects/`+project.ID+`/servers/`+created.ID+`/terminal"`) {
+		t.Fatalf("多账号服务器应展示账号选择连接按钮：%d %s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, "account="+deployAccount.ID) || !strings.Contains(body, "选择登录账号") {
-		t.Fatalf("多账号服务器应展示账号选择菜单：%s", body)
+	if !strings.Contains(body, `value="`+current.DefaultAccountID+`"`) || !strings.Contains(body, `value="`+deployAccount.ID+`"`) ||
+		!strings.Contains(body, `id="single-connect-dialog"`) || !strings.Contains(body, "选择登录账号") {
+		t.Fatalf("多账号服务器应包含全部账号选项与账号选择弹窗：%s", body)
 	}
 	if !strings.Contains(body, "/clone") {
 		t.Fatalf("服务器列表应提供克隆操作：%s", body)

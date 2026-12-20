@@ -3062,85 +3062,7 @@ body.terminal-body {
   }
 }
 
-/* 服务器多账号连接菜单 */
-.connect-split {
-  display: inline-flex;
-  align-items: stretch;
-  position: relative;
-}
-
-.connect-split > .btn {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.connect-menu {
-  position: relative;
-}
-
-.connect-menu-toggle {
-  list-style: none;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.28);
-  padding-left: 8px;
-  padding-right: 8px;
-  cursor: pointer;
-}
-
-.connect-menu-toggle::-webkit-details-marker {
-  display: none;
-}
-
-.connect-menu-panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 30;
-  min-width: 220px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 16px 36px -18px rgba(15, 23, 42, 0.45);
-}
-
-.connect-menu-title {
-  padding: 5px 10px 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.connect-menu-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  color: var(--text);
-  text-decoration: none;
-}
-
-.connect-menu-item:hover {
-  background: var(--surface-muted);
-}
-
-.connect-menu-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.connect-menu-user {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.table-scroll:has(.connect-menu[open]),
-.table-card:has(.connect-menu[open]) {
-  overflow: visible;
-}
-
-/* 服务器登录账号管理与批量选择账号弹窗 */
+/* 服务器登录账号管理与账号选择弹窗 */
 .section-head {
   display: flex;
   align-items: flex-start;
@@ -3178,6 +3100,21 @@ body.terminal-body {
   font-size: 14px;
 }
 
+.account-default-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
 .batch-account-dialog {
   width: min(620px, calc(100vw - 32px));
 }
@@ -3186,9 +3123,6 @@ body.terminal-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 52vh;
-  overflow: auto;
-  padding-right: 2px;
 }
 
 .batch-account-item {
@@ -3206,14 +3140,224 @@ body.terminal-body {
   min-width: 0;
 }
 
-.batch-account-select {
+/* 自定义账号下拉选择器，匹配站点输入框与下拉面板风格 */
+.account-picker {
+  position: relative;
+  flex: 0 1 240px;
   min-width: 190px;
   max-width: 55%;
+}
+
+.account-picker-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.account-picker-button:hover {
+  border-color: #94a3b8;
+}
+
+.account-picker-button:focus-visible,
+.account-picker.is-open .account-picker-button {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.account-picker-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-picker-arrow {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.account-picker.is-open .account-picker-arrow {
+  transform: rotate(180deg);
+}
+
+.account-picker-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 60;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(300px, 72vw);
+  max-height: 220px;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 14px 30px -16px rgba(15, 23, 42, 0.4);
+}
+
+.account-picker-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.account-picker-menu[hidden] {
+  display: none;
+}
+
+.account-picker-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-picker-option:hover {
+  background: var(--surface-muted);
+}
+
+.account-picker-option.is-selected {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.account-picker-option-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.account-picker-option-name {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.account-picker-option-desc {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-picker-check {
+  flex-shrink: 0;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  visibility: hidden;
+}
+
+.account-picker-option.is-selected .account-picker-check {
+  visibility: visible;
+}
+
+/* 单个多账号服务器连接选择弹窗 */
+.single-connect-dialog {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.single-connect-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.single-connect-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.single-connect-account:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.single-connect-account:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.single-connect-account-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.single-connect-account-name {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.single-connect-account-desc {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.single-connect-account-arrow {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.single-connect-account:hover .single-connect-account-arrow {
+  color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .batch-account-item {
+    flex-wrap: wrap;
+  }
+
+  .batch-account-item .account-picker {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
 }
