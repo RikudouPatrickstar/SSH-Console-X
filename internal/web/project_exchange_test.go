@@ -178,9 +178,9 @@ func TestProjectExportImportWeb(t *testing.T) {
 
 	// 导出密码校验：过短、确认不一致与缺少 CSRF 均应失败。
 	resp, body = doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{
-		"_csrf": {sourceAdminSession.CSRF}, "password": {"1234567"}, "password_confirm": {"1234567"},
+		"_csrf": {sourceAdminSession.CSRF}, "password": {"12345"}, "password_confirm": {"12345"},
 	})
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "导出密码长度不能少于 8 个字符") {
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "导出密码长度不能少于 6 个字符") {
 		t.Fatalf("过短导出密码应返回 422：%d %s", resp.StatusCode, string(body))
 	}
 	resp, body = doExchangeFormRequest(t, noRedirect, sourceHTTP.URL, sourceAdminSession.ID, http.MethodPost, "/projects/"+sourceProject.ID+"/export", url.Values{

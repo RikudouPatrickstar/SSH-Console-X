@@ -221,11 +221,14 @@ func TestDecodeRejectsStrictYAMLContent(t *testing.T) {
 }
 
 func TestEncodePasswordAndSizeValidation(t *testing.T) {
-	if err := ValidatePassword("1234567"); err == nil || !strings.Contains(err.Error(), "不能少于 8") {
+	if err := ValidatePassword("12345"); err == nil || !strings.Contains(err.Error(), "不能少于 6") {
 		t.Fatalf("短导出密码应校验失败，实际：%v", err)
 	}
-	if _, err := Encode(testProject(), "1234567"); err == nil {
+	if _, err := Encode(testProject(), "12345"); err == nil {
 		t.Fatal("Encode 应拒绝过短的导出密码")
+	}
+	if err := ValidatePassword("123456"); err != nil {
+		t.Fatalf("6 位导出密码应允许使用：%v", err)
 	}
 	if err := ValidatePassword(strings.Repeat("密", 129)); err == nil || !strings.Contains(err.Error(), "不能超过 128") {
 		t.Fatalf("过长的导出密码应校验失败，实际：%v", err)

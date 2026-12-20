@@ -28,7 +28,7 @@ const (
 	// PayloadSchema 是解密后项目载荷的结构版本。
 	PayloadSchema = 1
 	// MinPasswordRunes 是设置导出密码时的最小字符数。
-	MinPasswordRunes = 8
+	MinPasswordRunes = 6
 	// MaxPasswordRunes 是导出密码允许的最大字符数。
 	MaxPasswordRunes = 128
 )
