@@ -38,6 +38,8 @@ var (
 	errInvalidRemotePath = errors.New("远程路径无效")
 	// errUploadAccessRevoked 表示文件上传过程中用户的项目访问权限被撤销。
 	errUploadAccessRevoked = errors.New("项目访问权限已被撤销，上传已中止")
+	// errRemoteFileExists 表示不覆盖上传时目标文件在安装前已存在。
+	errRemoteFileExists = errors.New("目标文件已存在")
 )
 
 // uploadPermissionReader 在流式读取上传内容时定期复检用户权限，避免大文件传输期间权限撤销后仍继续写入。
@@ -518,6 +520,10 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := installRemoteFile(client, tmpPath, finalPath, overwrite); err != nil {
+		if errors.Is(err, errRemoteFileExists) {
+			writeJSONError(w, http.StatusConflict, fmt.Sprintf("目录中已存在同名文件“%s”，是否覆盖？", name), "exists")
+			return
+		}
 		writeRemoteError(w, err)
 		return
 	}
@@ -553,16 +559,26 @@ func createRemoteTempFile(client *sftp.Client, dir string) (string, *sftp.File, 
 // installRemoteFile 将上传完成的临时文件替换到最终路径。
 func installRemoteFile(client *sftp.Client, tmpPath, finalPath string, overwrite bool) error {
 	if !overwrite {
+		// SFTP 标准 rename 不保证“不覆盖”语义，这里在改名前提早复检一次以缩小并发窗口。
+		if _, statErr := client.Stat(finalPath); statErr == nil {
+			return errRemoteFileExists
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return statErr
+		}
 		return client.Rename(tmpPath, finalPath)
 	}
 	if _, supported := client.HasExtension("posix-rename@openssh.com"); supported {
 		return client.PosixRename(tmpPath, finalPath)
 	}
 	// 无 posix-rename 扩展时，先尝试标准 v3 rename：多数服务器（含 OpenSSH）会原子覆盖目标。
-	if err := client.Rename(tmpPath, finalPath); err == nil {
+	renameErr := client.Rename(tmpPath, finalPath)
+	if renameErr == nil {
 		return nil
 	}
-	// 仅当服务器不支持覆盖式 rename 时才退化为先删除再改名（存在极小的数据丢失窗口）。
+	// 仅在目标确认存在时才退化为先删除再改名，避免瞬时错误下误删旧文件。
+	if _, statErr := client.Stat(finalPath); statErr != nil {
+		return renameErr
+	}
 	if err := client.Remove(finalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
