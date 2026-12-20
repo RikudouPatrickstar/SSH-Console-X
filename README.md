@@ -368,10 +368,8 @@ go vet ./...
 
 ### 触发条件
 
-- 推送到 `main` 或 `master` 分支；
-- 提交拉取请求（只运行测试与编译，不发布）；
 - 推送 `v*` 格式的标签（编译打包并发布 GitHub Release）；
-- 在 GitHub Actions 页面手动触发（`workflow_dispatch`）。
+- 在 GitHub Actions 页面手动触发（`workflow_dispatch`，只运行测试与编译，不发布 Release）。
 
 ### 构建矩阵
 
@@ -386,7 +384,7 @@ go vet ./...
 | Windows | arm64 | `.zip` | `ssh-console-x_v1.0.0_windows_arm64.zip` |
 | FreeBSD | amd64 | `.tar.gz` | `ssh-console-x_v1.0.0_freebsd_amd64.tar.gz` |
 
-- 标签构建时版本号为标签名；分支、拉取请求与手动触发时版本号为 `dev-<7 位提交号>`。
+- 标签构建时版本号为标签名；手动触发时版本号为 `dev-<7 位提交号>`。
 - 每次构建的归档会作为 Actions Artifact 上传并保留 14 天，可在对应工作流运行页面下载。
 - 归档内包含可执行文件（Windows 为 `ssh-console-x.exe`）、`README.md` 与 `LICENSE`。
 

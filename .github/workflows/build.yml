@@ -1,24 +1,19 @@
 name: 多平台编译打包
 
 # 触发条件：
-# - 推送到主分支或创建 v* 标签时运行（标签会额外发布 GitHub Release）
-# - 提交拉取请求时运行测试与编译，但不发布
-# - 也可以在 Actions 页面手动触发
+# - 仅推送 v* 标签时运行并发布 GitHub Release
+# - 也可以在 Actions 页面手动触发（不发布 Release）
 on:
   push:
-    branches:
-      - main
-      - master
     tags:
       - "v*"
-  pull_request:
   workflow_dispatch:
 
 # 默认仅授予读取权限，发布任务单独申请写入权限
 permissions:
   contents: read
 
-# 同一分支或标签的新一轮运行会取消旧任务；标签发布不取消，避免中断发布
+# 同一标签或手动运行的新一轮任务会取消旧任务；标签发布不取消，避免中断发布
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
