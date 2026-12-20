@@ -235,6 +235,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /projects/{id}/servers", s.wrapAuthedPost(s.handleServerCreate))
 	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/edit", s.wrapAuthed(s.handleServerEdit))
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}", s.wrapAuthedPost(s.handleServerUpdate))
+	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/clone", s.wrapAuthedPost(s.handleServerClone))
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/delete", s.wrapAuthedPost(s.handleServerDelete))
 	mux.HandleFunc("POST /projects/{id}/servers/{serverID}/reset-hostkey", s.wrapAuthedPost(s.handleServerResetHostKey))
 	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/accounts/new", s.wrapAuthed(s.handleServerAccountNew))

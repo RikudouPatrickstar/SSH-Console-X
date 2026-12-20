@@ -2281,7 +2281,7 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 	}
 	port, _ := net.LookupPort("tcp", portText)
 	created, err := store.CreateServer(project.ID, config.ServerInput{
-		Name: "双账号节点", Host: host, Port: port,
+		Name: "双账号节点", Group: "测试分组", Host: host, Port: port,
 	}, config.ServerAccountInput{
 		Username: "root", AuthType: config.AuthPassword, Password: "root-password",
 	})
@@ -2366,11 +2366,15 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 	if !strings.Contains(body, "account="+deployAccount.ID) || !strings.Contains(body, "选择登录账号") {
 		t.Fatalf("多账号服务器应展示账号选择菜单：%s", body)
 	}
+	if !strings.Contains(body, "/clone") {
+		t.Fatalf("服务器列表应提供克隆操作：%s", body)
+	}
 
 	// 通过服务器编辑表单切换默认账号并在同一事务保存。
 	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID, url.Values{
 		"_csrf":              {csrf},
 		"name":               {"双账号节点"},
+		"group":              {"测试分组"},
 		"host":               {host},
 		"port":               {portText},
 		"description":        {""},
@@ -2451,6 +2455,31 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 	resp, body = do(http.MethodGet, "/projects/"+project.ID+"/terminals?target="+created.ID+":missing", nil)
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "登录账号不存在") {
 		t.Fatalf("无效账号目标应返回 404 中文提示：%d %s", resp.StatusCode, body)
+	}
+
+	// 项目成员可以按原分组克隆服务器及其全部账号。
+	resp, body = do(http.MethodPost, "/projects/"+project.ID+"/servers/"+created.ID+"/clone", url.Values{"_csrf": {csrf}})
+	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "/projects/"+project.ID) {
+		t.Fatalf("克隆服务器应成功并返回服务器列表：%d %s", resp.StatusCode, body)
+	}
+	allServers, err := store.ListServers(project.ID)
+	if err != nil || len(allServers) != 2 {
+		t.Fatalf("克隆后项目中应有两台服务器：%+v，错误：%v", allServers, err)
+	}
+	var cloned *config.Server
+	for _, item := range allServers {
+		if item.ID != created.ID {
+			cloned = item
+		}
+	}
+	if cloned == nil || cloned.Name != "双账号节点（副本）" || cloned.Group != "测试分组" || len(cloned.Accounts) != 2 ||
+		cloned.DefaultAccountID == created.DefaultAccountID || cloned.DefaultAccount() == nil ||
+		cloned.DefaultAccount().Username != "deploy" {
+		t.Fatalf("克隆的服务器配置不正确：%+v", cloned)
+	}
+	resp, body = do(http.MethodGet, "/projects/"+project.ID, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "双账号节点（副本）") {
+		t.Fatalf("克隆出的服务器应展示在原分组中：%d %s", resp.StatusCode, body)
 	}
 
 	// 删除非默认账号应成功。

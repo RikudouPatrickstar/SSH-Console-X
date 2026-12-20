@@ -205,6 +205,27 @@ func (s *Server) handleServerDelete(w http.ResponseWriter, r *http.Request, sess
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("服务器配置已删除"), http.StatusSeeOther)
 }
 
+// handleServerClone 在项目内克隆指定服务器配置到原分组中。
+func (s *Server) handleServerClone(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	project, ok := s.loadProject(w, r, user)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue("serverID")
+	cloned, err := s.store.CloneServer(project.ID, serverID)
+	if err != nil {
+		if errors.Is(err, config.ErrServerNotFound) || errors.Is(err, config.ErrProjectNotFound) || errors.Is(err, config.ErrAccountNotFound) {
+			s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
+			return
+		}
+		log.Printf("克隆服务器配置失败：%v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "克隆失败", "克隆服务器配置时发生错误，请稍后重试。")
+		return
+	}
+	log.Printf("用户 %s 在项目“%s”中克隆了服务器配置：%s -> %s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(serverID), sanitizeLogField(cloned.ID))
+	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape("已克隆服务器配置："+cloned.Name), http.StatusSeeOther)
+}
+
 // handleServerResetHostKey 清除已信任的主机密钥指纹，所有登录账号共享该指纹。
 func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	project, ok := s.loadProject(w, r, user)

@@ -1125,6 +1125,101 @@ func (s *Store) DeleteServerAccount(projectID, serverID, accountID string) error
 	})
 }
 
+// CloneServer 在指定项目内克隆一台服务器配置（包含全部登录账号与默认账号）到原分组中。
+// 克隆会生成新的服务器 ID 与账号 ID，并自动生成不与现有服务器重名的名称。
+func (s *Store) CloneServer(projectID, serverID string) (*Server, error) {
+	var cloned *Server
+	err := s.update(func(c *Config) error {
+		project := findProject(c, projectID)
+		if project == nil {
+			return ErrProjectNotFound
+		}
+		source := findServer(project, serverID)
+		if source == nil {
+			return ErrServerNotFound
+		}
+		now := time.Now().UTC()
+		name := uniqueClonedServerName(project.Servers, source.Name)
+		accounts := make([]*ServerAccount, 0, len(source.Accounts))
+		defaultAccountID := ""
+		for _, account := range source.Accounts {
+			if account == nil {
+				continue
+			}
+			newAccountID := newID()
+			if account.ID == source.DefaultAccountID {
+				defaultAccountID = newAccountID
+			}
+			accounts = append(accounts, &ServerAccount{
+				ID:          newAccountID,
+				Username:    account.Username,
+				AuthType:    account.AuthType,
+				Password:    account.Password,
+				PrivateKey:  account.PrivateKey,
+				Passphrase:  account.Passphrase,
+				Description: account.Description,
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			})
+		}
+		if len(accounts) == 0 {
+			return ErrAccountNotFound
+		}
+		if defaultAccountID == "" {
+			defaultAccountID = accounts[0].ID
+		}
+		cloned = &Server{
+			ID:                 newID(),
+			Name:               name,
+			Group:              source.Group,
+			Host:               source.Host,
+			Port:               source.Port,
+			HostKeyFingerprint: source.HostKeyFingerprint,
+			Description:        source.Description,
+			Accounts:           accounts,
+			DefaultAccountID:   defaultAccountID,
+			CreatedAt:          now,
+			UpdatedAt:          now,
+		}
+		project.Servers = append(project.Servers, cloned)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cloneServer(cloned), nil
+}
+
+// uniqueClonedServerName 为克隆服务器生成不重名的名称，原名过长时截断以保留副本后缀。
+func uniqueClonedServerName(servers []*Server, base string) string {
+	exists := func(name string) bool {
+		for _, server := range servers {
+			if server != nil && strings.EqualFold(server.Name, name) {
+				return true
+			}
+		}
+		return false
+	}
+	for seq := 1; ; seq++ {
+		suffix := "（副本）"
+		if seq > 1 {
+			suffix = fmt.Sprintf("（副本 %d）", seq)
+		}
+		baseRunes := []rune(base)
+		limit := 64 - len([]rune(suffix))
+		if limit < 1 {
+			limit = 1
+		}
+		if len(baseRunes) > limit {
+			baseRunes = baseRunes[:limit]
+		}
+		candidate := strings.TrimSpace(string(baseRunes)) + suffix
+		if !exists(candidate) {
+			return candidate
+		}
+	}
+}
+
 // DeleteServer 删除指定项目下的服务器配置及其全部登录账号。
 func (s *Store) DeleteServer(projectID, id string) error {
 	return s.update(func(c *Config) error {
