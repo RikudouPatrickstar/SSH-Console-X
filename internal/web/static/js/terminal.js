@@ -32,7 +32,13 @@
   // 全局界面元素
   var els = {
     page: page,
+    tabbar: document.getElementById('terminal-tabbar'),
     tabsBar: document.getElementById('terminal-tabs'),
+    tabsPrevButton: document.getElementById('terminal-tabs-prev'),
+    tabsNextButton: document.getElementById('terminal-tabs-next'),
+    tabMenu: document.getElementById('terminal-tab-menu'),
+    tabMenuButton: document.getElementById('terminal-tab-menu-button'),
+    tabMenuPanel: document.getElementById('terminal-tab-menu-panel'),
     panesEl: document.getElementById('terminal-panes'),
     activeTitleEl: document.getElementById('terminal-active-title'),
     activeSubtitleEl: document.getElementById('terminal-active-subtitle'),
@@ -121,6 +127,12 @@
     if (els.statusText) {
       els.statusText.textContent = '已连接 ' + connectedCount + '/' + total;
     }
+    if (els.tabMenuButton) {
+      els.tabMenuButton.textContent = '全部终端（' + total + '）▾';
+    }
+    if (els.tabMenuPanel && !els.tabMenuPanel.hidden) {
+      renderTabMenu();
+    }
     updateSyncBanner();
   }
 
@@ -157,6 +169,114 @@
     if (app.activeTab && els.tabsBar && app.activeTab.el.root.scrollIntoView) {
       app.activeTab.el.root.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
+    updateTabScrollControls();
+    if (els.tabMenuPanel && !els.tabMenuPanel.hidden) {
+      renderTabMenu();
+    }
+  }
+
+  // 更新标签栏左右滚动按钮的显示与禁用状态。
+  function updateTabScrollControls() {
+    if (!els.tabsBar || !els.tabsPrevButton || !els.tabsNextButton) {
+      return;
+    }
+    var maxScroll = Math.max(0, els.tabsBar.scrollWidth - els.tabsBar.clientWidth);
+    var overflow = maxScroll > 1;
+    els.tabsPrevButton.hidden = !overflow;
+    els.tabsNextButton.hidden = !overflow;
+    els.tabsPrevButton.disabled = !overflow || els.tabsBar.scrollLeft <= 1;
+    els.tabsNextButton.disabled = !overflow || els.tabsBar.scrollLeft >= maxScroll - 1;
+  }
+
+  // 点击标签栏箭头时按约一屏宽度平滑滚动。
+  function scrollTabsByPage(direction) {
+    if (!els.tabsBar) {
+      return;
+    }
+    var amount = Math.max(160, Math.floor(els.tabsBar.clientWidth * 0.7));
+    if (typeof els.tabsBar.scrollBy === 'function') {
+      els.tabsBar.scrollBy({ left: direction * amount, behavior: 'smooth' });
+    } else {
+      els.tabsBar.scrollLeft += direction * amount;
+    }
+  }
+
+  // 将终端连接状态转换为下拉列表中的中文标签。
+  function tabStatusLabel(state) {
+    switch (state) {
+      case 'connected':
+        return '已连接';
+      case 'connecting':
+        return '连接中';
+      case 'error':
+        return '连接失败';
+      case 'closed':
+        return '已断开';
+      default:
+        return '连接中';
+    }
+  }
+
+  // 渲染“全部终端”分组列表，按分组归类展示名称与当前连接状态。
+  function renderTabMenu() {
+    if (!els.tabMenuPanel) {
+      return;
+    }
+    els.tabMenuPanel.textContent = '';
+    var groups = [];
+    var groupMap = Object.create(null);
+    app.tabs.forEach(function (tab) {
+      var groupName = tab.group || '未分组';
+      if (!groupMap[groupName]) {
+        groupMap[groupName] = { name: groupName, tabs: [] };
+        groups.push(groupMap[groupName]);
+      }
+      groupMap[groupName].tabs.push(tab);
+    });
+    groups.forEach(function (group) {
+      var heading = document.createElement('div');
+      heading.className = 'terminal-tab-menu-group';
+      heading.textContent = group.name + '（' + group.tabs.length + '）';
+      els.tabMenuPanel.appendChild(heading);
+      group.tabs.forEach(function (tab) {
+        var item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'terminal-tab-menu-item';
+        if (tab === app.activeTab) {
+          item.classList.add('is-active');
+        }
+        item.setAttribute('data-state', tab.status || 'connecting');
+        var dot = document.createElement('span');
+        dot.className = 'terminal-tab-menu-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        var name = document.createElement('span');
+        name.className = 'terminal-tab-menu-item-name';
+        name.textContent = tab.name;
+        var status = document.createElement('span');
+        status.className = 'terminal-tab-menu-item-status';
+        status.textContent = tabStatusLabel(tab.status);
+        item.appendChild(dot);
+        item.appendChild(name);
+        item.appendChild(status);
+        item.addEventListener('click', function () {
+          setTabMenuOpen(false);
+          activateTab(tab, true);
+        });
+        els.tabMenuPanel.appendChild(item);
+      });
+    });
+  }
+
+  // 打开或关闭“全部终端”下拉列表。
+  function setTabMenuOpen(open) {
+    if (!els.tabMenuButton || !els.tabMenuPanel) {
+      return;
+    }
+    if (open) {
+      renderTabMenu();
+    }
+    els.tabMenuPanel.hidden = !open;
+    els.tabMenuButton.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
   function updateSyncUI() {
@@ -827,6 +947,62 @@
 
   // ===== 事件绑定 =====
 
+  if (els.tabsPrevButton) {
+    els.tabsPrevButton.addEventListener('click', function () {
+      scrollTabsByPage(-1);
+    });
+  }
+  if (els.tabsNextButton) {
+    els.tabsNextButton.addEventListener('click', function () {
+      scrollTabsByPage(1);
+    });
+  }
+  if (els.tabsBar) {
+    els.tabsBar.addEventListener('scroll', updateTabScrollControls, { passive: true });
+    // 鼠标位于标签栏上时，将上下滚轮转换为横向滚动，便于在大量标签间切换。
+    els.tabsBar.addEventListener('wheel', function (event) {
+      if (event.ctrlKey || !els.tabsBar) {
+        return;
+      }
+      var maxScroll = els.tabsBar.scrollWidth - els.tabsBar.clientWidth;
+      if (maxScroll <= 1) {
+        return;
+      }
+      var horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+      var delta = horizontal ? event.deltaX : event.deltaY;
+      if (event.deltaMode === 1) {
+        delta *= 32;
+      } else if (event.deltaMode === 2) {
+        delta *= els.tabsBar.clientWidth;
+      }
+      if (!delta) {
+        return;
+      }
+      if (!horizontal) {
+        event.preventDefault();
+        els.tabsBar.scrollLeft += delta;
+      }
+    }, { passive: false });
+  }
+  if (els.tabMenuButton) {
+    els.tabMenuButton.addEventListener('click', function (event) {
+      event.stopPropagation();
+      setTabMenuOpen(els.tabMenuPanel ? els.tabMenuPanel.hidden : false);
+    });
+  }
+  document.addEventListener('click', function (event) {
+    if (els.tabMenu && !els.tabMenu.contains(event.target)) {
+      setTabMenuOpen(false);
+    }
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && els.tabMenuPanel && !els.tabMenuPanel.hidden) {
+      setTabMenuOpen(false);
+      if (els.tabMenuButton) {
+        els.tabMenuButton.focus();
+      }
+    }
+  });
   if (els.syncButton) {
     els.syncButton.addEventListener('click', toggleSyncInput);
   }
@@ -876,7 +1052,10 @@
     els.transferClearButton.addEventListener('click', app.uploads.clearCompletedTransfers);
   }
 
-  window.addEventListener('resize', scheduleFit);
+  window.addEventListener('resize', function () {
+    scheduleFit();
+    updateTabScrollControls();
+  });
   if (typeof ResizeObserver !== 'undefined' && els.panesEl) {
     new ResizeObserver(scheduleFit).observe(els.panesEl);
   }

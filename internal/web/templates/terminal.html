@@ -37,7 +37,15 @@
         </div>
       </div>
     </header>
-    <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
+    <div class="terminal-tabbar" id="terminal-tabbar">
+      <button type="button" id="terminal-tabs-prev" class="terminal-tabs-nav" aria-label="向左滚动标签" title="向左滚动标签" hidden>‹</button>
+      <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
+      <button type="button" id="terminal-tabs-next" class="terminal-tabs-nav" aria-label="向右滚动标签" title="向右滚动标签" hidden>›</button>
+      <div class="terminal-tab-menu" id="terminal-tab-menu">
+        <button type="button" id="terminal-tab-menu-button" class="terminal-tab-menu-button" aria-haspopup="true" aria-expanded="false" aria-controls="terminal-tab-menu-panel">全部终端（{{len .TerminalTabs}}）▾</button>
+        <div class="terminal-tab-menu-panel" id="terminal-tab-menu-panel" hidden></div>
+      </div>
+    </div>
     <div class="terminal-sync-banner" id="terminal-sync-banner" role="status" hidden></div>
     <div class="terminal-workspace">
       <div class="terminal-stage" id="terminal-stage">

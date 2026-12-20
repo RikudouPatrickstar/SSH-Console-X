@@ -1945,26 +1945,185 @@ body.terminal-body {
   border-color: rgba(56, 189, 248, 0.78);
 }
 
-.terminal-tabs {
+.terminal-tabbar {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 8px 14px 0;
+  padding: 8px 12px 0;
   background: #0b1220;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  flex-shrink: 0;
+}
+
+.terminal-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 0;
+  background: transparent;
   overflow-x: auto;
   overflow-y: hidden;
-  flex-shrink: 0;
   scrollbar-width: thin;
   scrollbar-color: #334155 transparent;
+}
+
+.terminal-tabs-nav {
+  flex: 0 0 30px;
+  height: 34px;
+  margin-bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.68);
+  color: #dbe4f0;
+  font-family: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.terminal-tabs-nav:hover:not(:disabled) {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(147, 197, 253, 0.45);
+  color: #ffffff;
+}
+
+.terminal-tabs-nav:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.terminal-tabs-nav[hidden] {
+  display: none;
+}
+
+.terminal-tab-menu {
+  position: relative;
+  flex: 0 0 auto;
+  margin-bottom: 4px;
+}
+
+.terminal-tab-menu-button {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.68);
+  color: #dbe4f0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.terminal-tab-menu-button:hover,
+.terminal-tab-menu-button[aria-expanded="true"] {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(147, 197, 253, 0.45);
+  color: #ffffff;
+}
+
+.terminal-tab-menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 50;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(420px, 60vh);
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  background: #111c30;
+  color: #dbe4f0;
+  box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.7);
+}
+
+.terminal-tab-menu-group {
+  margin: 8px 6px 4px;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.terminal-tab-menu-group:first-child {
+  margin-top: 2px;
+}
+
+.terminal-tab-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #dbe4f0;
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.terminal-tab-menu-item:hover {
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.terminal-tab-menu-item.is-active {
+  background: rgba(59, 130, 246, 0.2);
+  color: #ffffff;
+}
+
+.terminal-tab-menu-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.terminal-tab-menu-item[data-state="connecting"] .terminal-tab-menu-dot {
+  background: #fbbf24;
+}
+
+.terminal-tab-menu-item[data-state="connected"] .terminal-tab-menu-dot {
+  background: #22c55e;
+}
+
+.terminal-tab-menu-item[data-state="error"] .terminal-tab-menu-dot {
+  background: #ef4444;
+}
+
+.terminal-tab-menu-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.terminal-tab-menu-item-status {
+  color: #94a3b8;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .terminal-tab {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 230px;
-  max-width: 360px;
+  min-width: 180px;
+  max-width: 340px;
   min-height: 38px;
   padding: 8px 9px 8px 12px;
   border: 1px solid rgba(148, 163, 184, 0.16);
@@ -2821,14 +2980,27 @@ body.terminal-body {
     padding: 6px 8px 8px;
   }
 
-  .terminal-tabs {
+  .terminal-tabbar {
     gap: 5px;
     padding: 6px 8px 0;
   }
 
+  .terminal-tabs {
+    gap: 5px;
+  }
+
+  .terminal-tabs-nav {
+    flex-basis: 28px;
+  }
+
+  .terminal-tab-menu-button {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
   .terminal-tab {
-    min-width: 184px;
-    max-width: 260px;
+    min-width: 160px;
+    max-width: 240px;
     padding: 7px 8px 7px 10px;
   }
 
