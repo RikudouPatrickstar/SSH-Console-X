@@ -2012,8 +2012,12 @@ body.terminal-body {
 }
 
 .terminal-tab-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
   height: 34px;
-  padding: 0 10px;
+  padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.2);
@@ -2023,6 +2027,11 @@ body.terminal-body {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.terminal-tab-menu-icon {
+  display: block;
+  flex-shrink: 0;
 }
 
 .terminal-tab-menu-button:hover,
@@ -2046,6 +2055,25 @@ body.terminal-body {
   background: #2b2b2b;
   color: #e5e5e5;
   box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.7);
+  scrollbar-width: thin;
+  scrollbar-color: #5a5a5a #242424;
+}
+
+.terminal-tab-menu-panel::-webkit-scrollbar {
+  width: 8px;
+}
+
+.terminal-tab-menu-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.terminal-tab-menu-panel::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #5a5a5a;
+}
+
+.terminal-tab-menu-panel::-webkit-scrollbar-thumb:hover {
+  background: #777777;
 }
 
 .terminal-tab-menu-group {
@@ -2995,8 +3023,8 @@ body.terminal-body {
   }
 
   .terminal-tab-menu-button {
-    padding: 0 8px;
-    font-size: 11px;
+    width: 34px;
+    padding: 0;
   }
 
   .terminal-tab {

@@ -42,7 +42,14 @@
       <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
       <button type="button" id="terminal-tabs-next" class="terminal-tabs-nav" aria-label="向右滚动标签" title="向右滚动标签" hidden>›</button>
       <div class="terminal-tab-menu" id="terminal-tab-menu">
-        <button type="button" id="terminal-tab-menu-button" class="terminal-tab-menu-button" aria-haspopup="true" aria-expanded="false" aria-controls="terminal-tab-menu-panel">全部终端（{{len .TerminalTabs}}）▾</button>
+        <button type="button" id="terminal-tab-menu-button" class="terminal-tab-menu-button" aria-haspopup="true" aria-expanded="false" aria-controls="terminal-tab-menu-panel" aria-label="全部终端（{{len .TerminalTabs}}）" title="全部终端（{{len .TerminalTabs}}）">
+          <svg class="terminal-tab-menu-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="4" cy="5" r="1" fill="currentColor" stroke="none"></circle>
+            <circle cx="4" cy="10" r="1" fill="currentColor" stroke="none"></circle>
+            <circle cx="4" cy="15" r="1" fill="currentColor" stroke="none"></circle>
+            <path d="M8 5h8M8 10h8M8 15h8"></path>
+          </svg>
+        </button>
         <div class="terminal-tab-menu-panel" id="terminal-tab-menu-panel" hidden></div>
       </div>
     </div>

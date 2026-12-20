@@ -128,7 +128,9 @@
       els.statusText.textContent = '已连接 ' + connectedCount + '/' + total;
     }
     if (els.tabMenuButton) {
-      els.tabMenuButton.textContent = '全部终端（' + total + '）▾';
+      var tabMenuLabel = '全部终端（' + total + '）';
+      els.tabMenuButton.setAttribute('aria-label', tabMenuLabel);
+      els.tabMenuButton.setAttribute('title', tabMenuLabel);
     }
     if (els.tabMenuPanel && !els.tabMenuPanel.hidden) {
       renderTabMenu();
