@@ -166,7 +166,7 @@ func defaultProjectExchangeConfig() ProjectExchangeConfig {
 }
 
 // Config 是运行时的内存配置，聚合服务静态配置与业务数据。
-// 持久化时拆分为 config.yaml（Server、Log、Terminal）与 data.yaml（Users、Projects）。
+// 持久化时拆分为 config.yaml（Server、Log、Terminal、ProjectExchange）与 data.yaml（Users、Projects）。
 type Config struct {
 	// Server 保存 HTTP 服务配置。
 	Server ServerConfig `yaml:"server"`
@@ -194,16 +194,6 @@ type configFile struct {
 type dataFile struct {
 	Users    []*User    `yaml:"users"`
 	Projects []*Project `yaml:"projects"`
-}
-
-// legacyConfigFile 用于读取旧版将业务数据合并保存在 config.yaml 中的配置。
-type legacyConfigFile struct {
-	Server          ServerConfig          `yaml:"server"`
-	Log             LogConfig             `yaml:"log"`
-	Terminal        TerminalConfig        `yaml:"terminal"`
-	ProjectExchange ProjectExchangeConfig `yaml:"project_exchange"`
-	Users           []*User               `yaml:"users"`
-	Projects        []*Project            `yaml:"projects"`
 }
 
 // Project 表示一个项目，项目下包含若干服务器连接配置。

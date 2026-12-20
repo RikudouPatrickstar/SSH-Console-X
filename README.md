@@ -46,7 +46,7 @@ SSH控制台-X（英文名 `SSH-Console-X`）是一个使用 Go 语言编写、�
   - 终端中提交的命令、文件上传与下载均写入运行日志，并标注操作用户与服务器编号。
   - 日志目录与保留天数可在 `config.yaml` 的 `log` 配置段中修改，重启服务后生效。
 - **配置与日志管理**
-  - 配置统一采用 YAML 格式并拆分为两个文件：`config.yaml` 保存服务、日志与终端设置，结构清晰，便于手动查看与修改；`data.yaml` 保存用户、项目、服务器连接配置与项目访问授权，由系统自动维护；不再支持旧版 JSON 配置。
+  - 配置统一采用 YAML 格式并拆分为两个文件：`config.yaml` 保存服务、日志、终端与项目迁移包设置，结构清晰，便于手动查看与修改；`data.yaml` 保存用户、项目、服务器连接配置与项目访问授权，由系统自动维护。
   - 服务监听端口通过 `config.yaml` 的 `server.port` 指定，修改后重启服务即可生效。
   - 终端标签数量上限通过 `config.yaml` 的 `terminal.max_tabs` 指定，默认 8 台，修改后重启服务生效。
   - 日志目录默认与数据目录同级，不放在数据目录内部。
@@ -205,8 +205,6 @@ projects:
 | `logs/` | 与数据目录同级的日志目录，默认保存按天生成的 `app-YYYY-MM-DD.log` 日志文件。 |
 
 - 首次初始化完成后，`config.yaml` 与 `data.yaml` 会分别生成并保持 `0600` 权限；修改用户、项目或服务器配置时只更新 `data.yaml`，不会覆盖 `config.yaml` 中手动修改的静态设置。
-- 如果检测到旧版合并保存在 `config.yaml` 中的 `users` 或 `projects` 数据，启动时会自动将业务数据迁移到 `data.yaml`，将原文件原样备份为 `config.yaml.legacy-YYYYMMDD-HHMMSS.bak`，并把 `config.yaml` 重写为仅包含 `server`、`log`、`terminal`、`project_exchange` 的静态配置。迁移后将服务器凭据以当前 `secret.key` 重新加密保存；确认迁移无误后可以删除旧配置备份文件。
-- 如果迁移在写入 `data.yaml` 后中断，下次启动会以已生成的 `data.yaml` 为准，并自动清理 `config.yaml` 中残留的业务字段。旧版 `config.json` 不会被读取，也没有自动迁移逻辑。
 
 #### 服务端口配置
 
@@ -277,7 +275,7 @@ project_exchange:
 
 #### 备份与注意事项
 
-- 配置文件与业务数据文件统一使用 YAML 格式，分别保存在 `config.yaml` 与 `data.yaml`；旧版 `config.json` 不会被读取，旧版合并格式的 `config.yaml` 会在首次启动时自动拆分并保留备份。
+- 配置文件与业务数据文件统一使用 YAML 格式，分别保存在 `config.yaml` 与 `data.yaml`；`config.yaml` 仅接受静态配置字段，包含其他字段时会拒绝启动并提示配置错误。
 - `config.yaml`、`data.yaml` 与 `secret.key` 必须**一起备份**：缺少 `data.yaml` 会丢失用户、项目与服务器配置；缺少或替换 `secret.key` 将无法解密 `data.yaml` 中已保存的服务器凭据；`config.yaml` 缺失时可用默认值重新生成，但手动调整过的端口、日志、终端与项目迁移包配置也会恢复默认。`logs/` 仅保存运行日志，不影响业务数据恢复。
 - 数据目录、密钥文件与日志目录均不会提交到 Git（已在 `.gitignore` 中忽略 `data/` 与 `logs/`）。
 - 登录会话仅保存在内存中，服务重启后需要重新登录；项目、用户、服务器配置与日志不受影响。
@@ -306,7 +304,7 @@ project_exchange:
 │   │   └── session_test.go
 │   ├── config/
 │   │   ├── model.go                # 数据模型（静态配置、业务数据、项目授权、服务器、日志与终端配置）
-│   │   ├── store.go                # config.yaml 与 data.yaml 拆分读写、旧配置迁移、校验、密码哈希与业务操作
+│   │   ├── store.go                # config.yaml 与 data.yaml 拆分读写、校验、密码哈希与业务操作
 │   │   ├── import.go               # 项目迁移导入的原子写入、重名处理与 ID 重建
 │   │   ├── secret.go               # AES-256-GCM 加解密与密钥管理
 │   │   └── config_test.go

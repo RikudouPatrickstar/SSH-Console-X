@@ -36,47 +36,6 @@ func initializedStore(t *testing.T) (*Store, string, *Project) {
 	return store, dir, projects[0]
 }
 
-// combineSplitFilesIntoLegacy 将当前拆分后的 config.yaml 与 data.yaml 合并为旧版单文件格式，
-// 删除 data.yaml 并写入 config.yaml，用于测试旧配置自动迁移。
-func combineSplitFilesIntoLegacy(t *testing.T, dir string) []byte {
-	t.Helper()
-	configRaw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		t.Fatalf("读取 config.yaml 失败：%v", err)
-	}
-	dataRaw, err := os.ReadFile(filepath.Join(dir, "data.yaml"))
-	if err != nil {
-		t.Fatalf("读取 data.yaml 失败：%v", err)
-	}
-	var staticDoc configFile
-	if err := yaml.Unmarshal(configRaw, &staticDoc); err != nil {
-		t.Fatalf("解析 config.yaml 失败：%v", err)
-	}
-	var dataDoc dataFile
-	if err := yaml.Unmarshal(dataRaw, &dataDoc); err != nil {
-		t.Fatalf("解析 data.yaml 失败：%v", err)
-	}
-	legacy := legacyConfigFile{
-		Server:          staticDoc.Server,
-		Log:             staticDoc.Log,
-		Terminal:        staticDoc.Terminal,
-		ProjectExchange: staticDoc.ProjectExchange,
-		Users:           dataDoc.Users,
-		Projects:        dataDoc.Projects,
-	}
-	legacyRaw, err := yaml.Marshal(legacy)
-	if err != nil {
-		t.Fatalf("生成旧版合并配置失败：%v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), legacyRaw, 0o600); err != nil {
-		t.Fatalf("写入旧版合并配置失败：%v", err)
-	}
-	if err := os.Remove(filepath.Join(dir, "data.yaml")); err != nil {
-		t.Fatalf("删除 data.yaml 失败：%v", err)
-	}
-	return legacyRaw
-}
-
 func TestInitializeAndAuthenticate(t *testing.T) {
 	store, _ := tempStore(t)
 	if store.Initialized() {
@@ -338,29 +297,6 @@ func TestPersistenceAndSecretEncryption(t *testing.T) {
 	}
 	if !strings.Contains(restoredKeyServer.PrivateKey, "secret-key-material") || restoredKeyServer.Passphrase != "key-passphrase" {
 		t.Fatalf("私钥配置还原不正确：%+v", restoredKeyServer)
-	}
-}
-
-func TestIgnoredLegacyJSONConfig(t *testing.T) {
-	dir := t.TempDir()
-	legacy := `{
-  "users": [
-    {"id": "legacy-user", "username": "admin", "password_hash": "hash", "role": "admin"}
-  ],
-  "projects": []
-}`
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacy), 0o600); err != nil {
-		t.Fatalf("写入旧版 config.json 失败：%v", err)
-	}
-	store, err := Open(dir)
-	if err != nil {
-		t.Fatalf("打开数据目录失败：%v", err)
-	}
-	if store.Initialized() {
-		t.Fatal("不应再读取旧版 config.json 配置")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "config.yaml")); !os.IsNotExist(err) {
-		t.Fatalf("仅存在 config.json 时不应生成 config.yaml，实际错误：%v", err)
 	}
 }
 
@@ -787,7 +723,7 @@ func TestProjectExchangeConfigDefaultsAndPersistence(t *testing.T) {
 		t.Fatalf("保存业务数据后项目迁移包配置被覆盖，期望 %+v，实际 %+v", want, got)
 	}
 
-	// 缺少 project_exchange 段的旧配置应自动补齐默认值并写回。
+	// 缺少 project_exchange 段的配置应自动补齐默认值并写回。
 	delete(doc, "project_exchange")
 	updated, err = yaml.Marshal(doc)
 	if err != nil {
@@ -1434,258 +1370,40 @@ func TestSplitFilesCreatedAndMutationsOnlyWriteData(t *testing.T) {
 	}
 }
 
-func TestLegacyCombinedConfigMigration(t *testing.T) {
-	store, dir, _ := initializedStore(t)
-	member, err := store.AddUser("member", "member1234", RoleMember)
+func TestOldMergedConfigNotSupported(t *testing.T) {
+	dir := t.TempDir()
+	oldConfig := `server:
+  port: 8181
+users:
+  - id: old-user
+    username: admin
+    password_hash: old-hash
+    role: admin
+projects: []
+`
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte(oldConfig), 0o600); err != nil {
+		t.Fatalf("写入旧版合并配置失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "解析配置文件失败") {
+		t.Fatalf("旧版合并配置应被拒绝解析，实际：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "data.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("不应再自动生成 data.yaml，实际错误：%v", err)
+	}
+	raw, err := os.ReadFile(configPath)
 	if err != nil {
-		t.Fatalf("新增成员失败：%v", err)
+		t.Fatalf("读取原配置文件失败：%v", err)
 	}
-	project, err := store.AddProjectWithAccess("授权项目", "迁移前的项目", []string{member.ID})
-	if err != nil {
-		t.Fatalf("新增授权项目失败：%v", err)
+	if string(raw) != oldConfig {
+		t.Fatal("解析失败时不应改写原 config.yaml")
 	}
-	server, err := store.CreateServer(project.ID, ServerInput{
-		Name:     "迁移节点",
-		Group:    "生产环境",
-		Host:     "192.0.2.30",
-		Port:     2222,
-		Username: "deploy",
-		AuthType: AuthPassword,
-		Password: "legacy-secret-password",
-	})
-	if err != nil {
-		t.Fatalf("创建服务器失败：%v", err)
-	}
-	legacyRaw := combineSplitFilesIntoLegacy(t, dir)
-
-	reopened, err := Open(dir)
-	if err != nil {
-		t.Fatalf("迁移旧版合并配置失败：%v", err)
-	}
-	configRaw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		t.Fatalf("读取迁移后的配置文件失败：%v", err)
-	}
-	dataRaw, err := os.ReadFile(filepath.Join(dir, "data.yaml"))
-	if err != nil {
-		t.Fatalf("读取迁移后的数据文件失败：%v", err)
-	}
-	legacyFields, err := hasLegacyDataFields(configRaw)
-	if err != nil {
-		t.Fatalf("解析迁移后的配置文件失败：%v", err)
-	}
-	if legacyFields {
-		t.Fatalf("迁移后的 config.yaml 不应再包含 users/projects：%s", string(configRaw))
-	}
-	if strings.Contains(string(configRaw), "legacy-secret-password") || strings.Contains(string(configRaw), "授权项目") {
-		t.Fatalf("迁移后的 config.yaml 不应保留业务数据：%s", string(configRaw))
-	}
-	if strings.Contains(string(dataRaw), "legacy-secret-password") {
-		t.Fatalf("迁移后的 data.yaml 不应保存明文密码：%s", string(dataRaw))
-	}
-	if !strings.Contains(string(dataRaw), secretPrefix) {
-		t.Fatal("迁移后的 data.yaml 应重新加密服务器凭据")
-	}
-	for _, name := range []string{"config.yaml", "data.yaml"} {
-		info, err := os.Stat(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatalf("获取 %s 信息失败：%v", name, err)
-		}
-		if info.Mode().Perm() != 0o600 {
-			t.Fatalf("%s 权限应为 0600，实际：%o", name, info.Mode().Perm())
-		}
-	}
-
 	backups, err := filepath.Glob(filepath.Join(dir, "config.yaml.legacy-*.bak"))
 	if err != nil {
 		t.Fatalf("查找旧配置备份失败：%v", err)
 	}
-	if len(backups) != 1 {
-		t.Fatalf("迁移后应保留 1 份旧配置备份，实际 %d 份：%v", len(backups), backups)
-	}
-	backupRaw, err := os.ReadFile(backups[0])
-	if err != nil {
-		t.Fatalf("读取旧配置备份失败：%v", err)
-	}
-	if string(backupRaw) != string(legacyRaw) {
-		t.Fatal("旧配置备份内容应与迁移前的 config.yaml 一致")
-	}
-	backupInfo, err := os.Stat(backups[0])
-	if err != nil {
-		t.Fatalf("获取旧配置备份信息失败：%v", err)
-	}
-	if backupInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("旧配置备份权限应为 0600，实际：%o", backupInfo.Mode().Perm())
-	}
-
-	// 验证用户、授权关系与服务器凭据均完整迁移。
-	users := reopened.ListUsers()
-	if len(users) != 2 {
-		t.Fatalf("迁移后应有 2 名用户，实际 %d 名", len(users))
-	}
-	if _, err := reopened.Authenticate("member", "member1234"); err != nil {
-		t.Fatalf("迁移后成员应能正常登录：%v", err)
-	}
-	memberUser, err := reopened.Authenticate("member", "member1234")
-	if err != nil {
-		t.Fatalf("迁移后成员登录失败：%v", err)
-	}
-	migratedProject, err := reopened.GetProject(project.ID)
-	if err != nil {
-		t.Fatalf("迁移后读取项目失败：%v", err)
-	}
-	if len(migratedProject.AllowedUsers) != 1 || migratedProject.AllowedUsers[0] != member.ID {
-		t.Fatalf("迁移后项目授权丢失：%+v", migratedProject.AllowedUsers)
-	}
-	if !reopened.CanAccessProject(memberUser, project.ID) {
-		t.Fatal("迁移后被授权成员应仍可访问项目")
-	}
-	migratedServer, err := reopened.GetServer(project.ID, server.ID)
-	if err != nil {
-		t.Fatalf("迁移后读取服务器失败：%v", err)
-	}
-	if migratedServer.Password != "legacy-secret-password" || migratedServer.Group != "生产环境" || migratedServer.Port != 2222 {
-		t.Fatalf("迁移后服务器配置不正确：%+v", migratedServer)
-	}
-
-	// 再次启动不应重复迁移或重写数据文件。
-	again, err := Open(dir)
-	if err != nil {
-		t.Fatalf("再次打开迁移后的配置失败：%v", err)
-	}
-	if len(again.ListUsers()) != 2 {
-		t.Fatal("再次打开后用户数据应保持不变")
-	}
-	dataAgain, err := os.ReadFile(filepath.Join(dir, "data.yaml"))
-	if err != nil {
-		t.Fatalf("再次读取数据文件失败：%v", err)
-	}
-	if string(dataAgain) != string(dataRaw) {
-		t.Fatal("重复启动不应重写 data.yaml")
-	}
-	backupsAgain, err := filepath.Glob(filepath.Join(dir, "config.yaml.legacy-*.bak"))
-	if err != nil {
-		t.Fatalf("再次查找旧配置备份失败：%v", err)
-	}
-	if len(backupsAgain) != 1 {
-		t.Fatalf("重复启动不应生成新的旧配置备份，实际 %d 份", len(backupsAgain))
-	}
-}
-
-func TestLegacyConfigMigrationWithEmptyData(t *testing.T) {
-	dir := t.TempDir()
-	legacy := `server:
-  port: 8181
-users: []
-projects: []
-`
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(legacy), 0o600); err != nil {
-		t.Fatalf("写入旧版配置失败：%v", err)
-	}
-	store, err := Open(dir)
-	if err != nil {
-		t.Fatalf("迁移空业务数据的旧配置失败：%v", err)
-	}
-	if got := store.ServerConfig().Port; got != 8181 {
-		t.Fatalf("迁移后原静态配置应保留，端口实际为 %d", got)
-	}
-	if store.Initialized() {
-		t.Fatal("旧配置业务数据为空时迁移后不应处于已初始化状态")
-	}
-	dataRaw, err := os.ReadFile(filepath.Join(dir, "data.yaml"))
-	if err != nil {
-		t.Fatalf("应生成 data.yaml：%v", err)
-	}
-	var dataDoc dataFile
-	if err := yaml.Unmarshal(dataRaw, &dataDoc); err != nil {
-		t.Fatalf("data.yaml 应为合法 YAML：%v", err)
-	}
-	if len(dataDoc.Users) != 0 || len(dataDoc.Projects) != 0 {
-		t.Fatalf("迁移后的业务数据应为空：%+v", dataDoc)
-	}
-	configRaw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		t.Fatalf("读取迁移后的 config.yaml 失败：%v", err)
-	}
-	legacyFields, err := hasLegacyDataFields(configRaw)
-	if err != nil {
-		t.Fatalf("解析迁移后的 config.yaml 失败：%v", err)
-	}
-	if legacyFields {
-		t.Fatalf("迁移后 config.yaml 不应保留 users/projects：%s", string(configRaw))
-	}
-	backups, err := filepath.Glob(filepath.Join(dir, "config.yaml.legacy-*.bak"))
-	if err != nil || len(backups) != 1 {
-		t.Fatalf("应保留 1 份旧配置备份，实际：%v，错误：%v", backups, err)
-	}
-}
-
-func TestLegacyMigrationRecoveryUsesDataFile(t *testing.T) {
-	_, dir, _ := initializedStore(t)
-	dataBefore, err := os.ReadFile(filepath.Join(dir, "data.yaml"))
-	if err != nil {
-		t.Fatalf("读取 data.yaml 失败：%v", err)
-	}
-	configRaw, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		t.Fatalf("读取 config.yaml 失败：%v", err)
-	}
-	var staticDoc configFile
-	if err := yaml.Unmarshal(configRaw, &staticDoc); err != nil {
-		t.Fatalf("解析 config.yaml 失败：%v", err)
-	}
-	// 模拟迁移在写完 data.yaml 后中断：config.yaml 仍残留旧的业务数据字段。
-	legacy := legacyConfigFile{
-		Server:          staticDoc.Server,
-		Log:             staticDoc.Log,
-		Terminal:        staticDoc.Terminal,
-		ProjectExchange: staticDoc.ProjectExchange,
-		Users: []*User{{
-			ID:           "stale-user",
-			Username:     "stale",
-			PasswordHash: "stale-hash",
-			Role:         RoleAdmin,
-		}},
-		Projects: []*Project{},
-	}
-	legacyRaw, err := yaml.Marshal(legacy)
-	if err != nil {
-		t.Fatalf("序列化中断状态配置失败：%v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), legacyRaw, 0o600); err != nil {
-		t.Fatalf("写入中断状态配置失败：%v", err)
-	}
-
-	reopened, err := Open(dir)
-	if err != nil {
-		t.Fatalf("从迁移中断状态恢复失败：%v", err)
-	}
-	if reopened.UserByUsername("stale") != nil {
-		t.Fatal("data.yaml 已存在时应以 data.yaml 为准，不应加载 config.yaml 中残留的旧用户")
-	}
-	if _, err := reopened.Authenticate("admin", "admin1234"); err != nil {
-		t.Fatalf("恢复后原管理员应仍能登录：%v", err)
-	}
-	if got := len(reopened.ListProjects()); got != 1 {
-		t.Fatalf("恢复后应保留 data.yaml 中的 1 个项目，实际 %d 个", got)
-	}
-	dataAfter, err := os.ReadFile(filepath.Join(dir, "data.yaml"))
-	if err != nil {
-		t.Fatalf("读取恢复后的 data.yaml 失败：%v", err)
-	}
-	if string(dataAfter) != string(dataBefore) {
-		t.Fatal("迁移中断恢复不应改动已写入的 data.yaml")
-	}
-	configAfter, err := os.ReadFile(filepath.Join(dir, "config.yaml"))
-	if err != nil {
-		t.Fatalf("读取恢复后的 config.yaml 失败：%v", err)
-	}
-	legacyFields, err := hasLegacyDataFields(configAfter)
-	if err != nil {
-		t.Fatalf("解析恢复后的 config.yaml 失败：%v", err)
-	}
-	if legacyFields {
-		t.Fatalf("恢复后应清理 config.yaml 中残留的业务数据：%s", string(configAfter))
+	if len(backups) != 0 {
+		t.Fatalf("不应再生成旧配置备份，实际：%v", backups)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -91,7 +92,6 @@ func defaultConfig() *Config {
 // Open 打开或初始化数据目录。
 // 目录结构：config.yaml 保存服务、日志、终端与项目迁移包等静态配置，data.yaml 保存用户、项目与服务器配置，
 // secret.key 保存 AES 加密密钥；日志默认保存在数据目录同级的 logs/ 目录中。
-// 如果检测到旧版合并保存在 config.yaml 中的业务数据，会自动迁移到 data.yaml 并保留旧文件备份。
 func Open(dir string) (*Store, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("数据目录不能为空")
@@ -123,25 +123,17 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 
-	legacyFields := false
 	if configExists && len(bytes.TrimSpace(configRaw)) > 0 {
-		var loaded legacyConfigFile
-		if err := yaml.Unmarshal(configRaw, &loaded); err != nil {
-			return nil, fmt.Errorf("解析配置文件失败：%w", err)
-		}
-		legacyFields, err = hasLegacyDataFields(configRaw)
-		if err != nil {
+		var loaded configFile
+		decoder := yaml.NewDecoder(bytes.NewReader(configRaw))
+		decoder.KnownFields(true)
+		if err := decoder.Decode(&loaded); err != nil && !errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("解析配置文件失败：%w", err)
 		}
 		cfg.Server = loaded.Server
 		cfg.Log = loaded.Log
 		cfg.Terminal = loaded.Terminal
 		cfg.ProjectExchange = loaded.ProjectExchange
-		// 仅在 data.yaml 不存在时读取旧 config.yaml 中的业务数据，确保 data.yaml 始终优先。
-		if !dataExists {
-			cfg.Users = loaded.Users
-			cfg.Projects = loaded.Projects
-		}
 	}
 	if dataExists {
 		if len(bytes.TrimSpace(dataRaw)) == 0 {
@@ -191,22 +183,6 @@ func Open(dir string) (*Store, error) {
 	}
 
 	switch {
-	case configExists && legacyFields:
-		if !dataExists {
-			// 先备份旧配置，再写入新的 data.yaml，最后将 config.yaml 重写为纯静态配置。
-			if _, err := store.backupLegacyConfig(configRaw); err != nil {
-				return nil, err
-			}
-			if err := store.saveData(cfg); err != nil {
-				return nil, fmt.Errorf("迁移旧配置写入数据文件失败：%w", err)
-			}
-		}
-		if err := store.saveConfig(cfg); err != nil {
-			if !dataExists {
-				return nil, fmt.Errorf("迁移旧配置写入配置文件失败：%w", err)
-			}
-			return nil, fmt.Errorf("清理旧配置中的业务数据失败：%w", err)
-		}
 	case configExists && changed:
 		if err := store.saveConfig(cfg); err != nil {
 			return nil, fmt.Errorf("保存配置文件失败：%w", err)
@@ -230,20 +206,6 @@ func readOptionalFile(path, label string) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	return nil, false, fmt.Errorf("读取%s失败：%w", label, err)
-}
-
-// hasLegacyDataFields 判断 config.yaml 中是否仍包含旧版合并保存的 users 或 projects 字段。
-func hasLegacyDataFields(raw []byte) (bool, error) {
-	var doc map[string]yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return false, err
-	}
-	if doc == nil {
-		return false, nil
-	}
-	_, hasUsers := doc["users"]
-	_, hasProjects := doc["projects"]
-	return hasUsers || hasProjects, nil
 }
 
 // normalizeDataSlices 确保业务数据列表与服务器列表不为 nil，便于统一序列化。
@@ -1155,47 +1117,6 @@ func writeFileAtomically(dir, target, tmpPattern string, data []byte) error {
 		return fmt.Errorf("替换文件失败：%w", err)
 	}
 	return nil
-}
-
-// backupLegacyConfig 将旧版合并保存的 config.yaml 原样备份为 0600 权限的 .bak 文件。
-// 备份文件名格式：config.yaml.legacy-YYYYMMDD-HHMMSS.bak，同一秒内重复时追加序号。
-func (s *Store) backupLegacyConfig(raw []byte) (string, error) {
-	stamp := time.Now().UTC().Format("20060102-150405")
-	for seq := 0; seq < 1000; seq++ {
-		name := fmt.Sprintf("%s.legacy-%s.bak", configFileName, stamp)
-		if seq > 0 {
-			name = fmt.Sprintf("%s.legacy-%s-%d.bak", configFileName, stamp, seq+1)
-		}
-		backupPath := filepath.Join(s.dir, name)
-		file, err := os.OpenFile(backupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			if errors.Is(err, os.ErrExist) {
-				continue
-			}
-			return "", fmt.Errorf("创建旧配置备份失败：%w", err)
-		}
-		if err := file.Chmod(0o600); err != nil {
-			file.Close()
-			os.Remove(backupPath)
-			return "", fmt.Errorf("设置旧配置备份权限失败：%w", err)
-		}
-		if _, err := file.Write(raw); err != nil {
-			file.Close()
-			os.Remove(backupPath)
-			return "", fmt.Errorf("写入旧配置备份失败：%w", err)
-		}
-		if err := file.Sync(); err != nil {
-			file.Close()
-			os.Remove(backupPath)
-			return "", fmt.Errorf("同步旧配置备份失败：%w", err)
-		}
-		if err := file.Close(); err != nil {
-			os.Remove(backupPath)
-			return "", fmt.Errorf("关闭旧配置备份失败：%w", err)
-		}
-		return backupPath, nil
-	}
-	return "", errors.New("创建旧配置备份失败：同名备份文件数量过多")
 }
 
 // encryptSecrets 在写入磁盘前加密敏感字段。
