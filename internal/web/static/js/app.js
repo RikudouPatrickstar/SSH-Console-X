@@ -240,5 +240,54 @@
       updateBatchSelection();
     });
     bindCardSearch('project-search', '#project-grid .project-card', 'project-empty-search', 'project-count', '个项目');
+
+    // 项目导入与导出弹窗：打开对应对话框、关闭弹窗并填充选中项目的导出地址
+    document.querySelectorAll('dialog.modal').forEach(function (dialog) {
+      dialog.querySelectorAll('[data-close-dialog]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          dialog.close();
+        });
+      });
+      dialog.addEventListener('click', function (event) {
+        if (event.target === dialog) {
+          dialog.close();
+        }
+      });
+    });
+    document.querySelectorAll('[data-open-dialog]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var dialog = document.getElementById(button.getAttribute('data-open-dialog') || '');
+        if (dialog && typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        }
+      });
+    });
+    var exportDialog = document.getElementById('project-export-dialog');
+    var exportForm = document.getElementById('project-export-form');
+    var exportName = document.getElementById('project-export-name');
+    document.querySelectorAll('[data-export-project]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        if (!exportDialog || !exportForm || typeof exportDialog.showModal !== 'function') {
+          return;
+        }
+        exportForm.reset();
+        exportForm.setAttribute('action', button.getAttribute('data-export-action') || '');
+        if (exportName) {
+          exportName.textContent = button.getAttribute('data-project-name') || '';
+        }
+        exportDialog.showModal();
+      });
+    });
+    if (exportForm) {
+      exportForm.addEventListener('submit', function (event) {
+        var password = exportForm.querySelector('input[name="password"]');
+        var confirm = exportForm.querySelector('input[name="password_confirm"]');
+        if (password && confirm && password.value !== confirm.value) {
+          event.preventDefault();
+          window.alert('两次输入的导出密码不一致。');
+          confirm.focus();
+        }
+      });
+    }
   });
 })();

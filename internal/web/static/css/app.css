@@ -912,6 +912,65 @@ h3 {
   margin-top: 0;
 }
 
+.modal {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.45);
+  overflow: auto;
+}
+
+.modal::backdrop {
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(2px);
+}
+
+.modal-body {
+  padding: 22px 24px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-head h2 {
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.modal-close {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 22px;
+  line-height: 1;
+  padding: 0 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.modal-close:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
 .form-actions-inline {
   display: flex;
   align-items: center;
@@ -968,6 +1027,7 @@ h3 {
 .field input[type="password"],
 .field input[type="number"],
 .field input[type="search"],
+.field input[type="file"],
 .field input:not([type]),
 .field select,
 .field textarea {
@@ -981,6 +1041,11 @@ h3 {
   font-size: 14px;
   line-height: 1.5;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.field input[type="file"] {
+  padding: 8px 10px;
+  font-size: 13.5px;
 }
 
 .field textarea {

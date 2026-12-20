@@ -8,6 +8,7 @@
   </div>
   {{if .User.IsAdmin}}
   <div class="page-actions">
+    <button type="button" class="btn btn-secondary" data-open-dialog="project-import-dialog">导入项目</button>
     <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
   </div>
   {{end}}
@@ -38,6 +39,7 @@
       {{if $.User.IsAdmin}}
       <div class="project-admin-actions">
         <a class="btn btn-sm btn-secondary" href="/projects/{{.ID}}/edit">编辑</a>
+        <button type="button" class="btn btn-sm btn-secondary" data-export-project data-project-name="{{.Name}}" data-export-action="/projects/{{.ID}}/export">导出</button>
         <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="确定要删除项目“{{.Name}}”吗？项目下的 {{len .Servers}} 台服务器配置也会一并删除，此操作不可恢复。">
           <input type="hidden" name="_csrf" value="{{$.CSRF}}">
           <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
@@ -64,5 +66,64 @@
   <p>当前没有可访问的项目，请联系管理员创建项目或为您的账号授权。</p>
   {{end}}
 </div>
+{{end}}
+
+{{if .User.IsAdmin}}
+<dialog class="modal" id="project-export-dialog" aria-labelledby="project-export-title">
+  <form method="post" id="project-export-form" action="" class="modal-body form-stack" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head">
+      <h2 id="project-export-title">导出项目</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <p class="hint">将导出项目“<strong id="project-export-name"></strong>”及其全部服务器连接配置。导出文件为加密的 <code>.scx-proj</code> 迁移包，不包含用户账号、项目授权、服务配置与 <code>secret.key</code>。</p>
+    <div class="field">
+      <label for="project-export-password">导出密码 <em>*</em></label>
+      <div class="password-wrap">
+        <input id="project-export-password" type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="至少 8 个字符，请勿复用登录密码">
+        <button type="button" class="password-toggle" data-toggle-password>显示</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="project-export-password-confirm">确认导出密码 <em>*</em></label>
+      <div class="password-wrap">
+        <input id="project-export-password-confirm" type="password" name="password_confirm" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="再次输入导出密码">
+        <button type="button" class="password-toggle" data-toggle-password>显示</button>
+      </div>
+    </div>
+    <p class="hint">导入方需要输入相同的导出密码才能解密迁移包。请通过不同渠道分别传递迁移包与导出密码；导出密码丢失后文件无法恢复。</p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">导出 .scx-proj</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="project-import-dialog" aria-labelledby="project-import-title">
+  <form method="post" action="/projects/import" enctype="multipart/form-data" class="modal-body form-stack" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head">
+      <h2 id="project-import-title">导入项目</h2>
+      <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <p class="hint">上传由其他 SSH控制台-X 服务导出的加密迁移包，导入后会创建一个新项目并保留全部服务器配置。导入项目默认仅管理员可访问，不会导入用户账号与项目授权。</p>
+    <div class="field">
+      <label for="project-import-file">项目迁移包（<code>.scx-proj</code>） <em>*</em></label>
+      <input id="project-import-file" type="file" name="file" accept=".scx-proj" required>
+    </div>
+    <div class="field">
+      <label for="project-import-password">导出密码 <em>*</em></label>
+      <div class="password-wrap">
+        <input id="project-import-password" type="password" name="password" required maxlength="128" autocomplete="off" placeholder="请输入导出时设置的导出密码">
+        <button type="button" class="password-toggle" data-toggle-password>显示</button>
+      </div>
+    </div>
+    <p class="hint">如果目标服务已有同名项目，导入项目会自动命名为“原名称（导入）”或追加序号。服务器凭据会在导入时使用当前服务自己的密钥重新加密保存。</p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">导入项目</button>
+    </div>
+  </form>
+</dialog>
 {{end}}
 {{end}}

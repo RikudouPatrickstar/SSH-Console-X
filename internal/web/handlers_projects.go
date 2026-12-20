@@ -29,14 +29,28 @@ func (s *Server) handleProjectsPage(w http.ResponseWriter, r *http.Request, sess
 
 // renderProjectsPage 渲染项目列表；管理员看到“项目管理”，普通成员看到“选择项目”。
 func (s *Server) renderProjectsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, projects []*config.Project) {
+	s.renderProjectsPageWithState(w, r, sess, user, projects, "", "", http.StatusOK)
+}
+
+// renderProjectsPageWithError 重新渲染项目页并展示导入或导出校验错误。
+func (s *Server) renderProjectsPageWithError(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, projects []*config.Project, errorMessage string, status int) {
+	s.renderProjectsPageWithState(w, r, sess, user, projects, "", errorMessage, status)
+}
+
+// renderProjectsPageWithState 统一构造项目列表页的标题、提示与状态码。
+func (s *Server) renderProjectsPageWithState(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User, projects []*config.Project, flash, errorMessage string, status int) {
 	data := s.newPageData(r, sess, user)
+	if flash != "" {
+		data.Flash = flash
+	}
 	data.Title = "选择项目"
 	if user.IsAdmin() {
 		data.Title = "项目管理"
 	}
 	data.Active = "projects"
 	data.Projects = projects
-	s.renderPage(w, "projects", "layout", data, http.StatusOK)
+	data.Error = errorMessage
+	s.renderPage(w, "projects", "layout", data, status)
 }
 
 // handleProjectNew 展示新增项目表单，仅管理员可用。

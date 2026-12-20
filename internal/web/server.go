@@ -180,10 +180,12 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /projects", s.wrapAuthed(s.handleProjectsPage))
 	mux.HandleFunc("GET /projects/new", s.wrapAdmin(s.handleProjectNew))
 	mux.HandleFunc("POST /projects", s.wrapAdminPost(s.handleProjectCreate))
+	mux.HandleFunc("POST /projects/import", s.wrapAdminPostMultipart(maxProjectImportBodyBytes, maxProjectImportBodyBytes, s.handleProjectImport))
 	mux.HandleFunc("GET /projects/{id}", s.wrapAuthed(s.handleDashboard))
 	mux.HandleFunc("GET /projects/{id}/edit", s.wrapAdmin(s.handleProjectEdit))
 	mux.HandleFunc("POST /projects/{id}", s.wrapAdminPost(s.handleProjectUpdate))
 	mux.HandleFunc("POST /projects/{id}/delete", s.wrapAdminPost(s.handleProjectDelete))
+	mux.HandleFunc("POST /projects/{id}/export", s.wrapAdminPost(s.handleProjectExport))
 
 	// 项目下的服务器配置
 	mux.HandleFunc("GET /projects/{id}/servers/new", s.wrapAuthed(s.handleServerNew))
@@ -269,6 +271,40 @@ func (s *Server) wrapAdminPost(h authedHandler) http.HandlerFunc {
 	return s.wrapAuthedPost(func(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 		if !user.IsAdmin() {
 			s.renderError(w, r, http.StatusForbidden, "无权操作", "该操作仅项目管理员可以执行。")
+			return
+		}
+		h(w, r, sess, user)
+	})
+}
+
+// wrapAdminPostMultipart 仅允许管理员提交 multipart 表单，并使用独立的大小限制。
+// maxMemory 限制内存中保留的表单数据大小，超过限制的文件部分由标准库暂存并自动清理。
+func (s *Server) wrapAdminPostMultipart(maxBytes, maxMemory int64, h authedHandler) http.HandlerFunc {
+	return s.wrapAdmin(func(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+		if err := r.ParseMultipartForm(maxMemory); err != nil {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				s.renderError(w, r, http.StatusRequestEntityTooLarge, "文件过大", "上传的项目迁移包超过大小限制（最大 16 MiB）。")
+				return
+			}
+			s.renderError(w, r, http.StatusBadRequest, "请求无效", "上传内容无法解析，请选择有效的 .scx-proj 项目迁移包。")
+			return
+		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
+		}
+		csrfToken := ""
+		if r.MultipartForm != nil {
+			if values := r.MultipartForm.Value["_csrf"]; len(values) > 0 {
+				csrfToken = values[0]
+			}
+		}
+		if !verifyToken(csrfToken, sess.CSRF) {
+			s.renderError(w, r, http.StatusForbidden, "请求已失效", "表单校验失败，请刷新页面后重试。")
 			return
 		}
 		h(w, r, sess, user)
