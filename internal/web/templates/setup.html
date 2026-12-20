@@ -32,13 +32,13 @@
       <div class="field">
         <label for="setup-password">登录密码 <em>*</em></label>
         <div class="password-wrap">
-          <input id="setup-password" type="password" name="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="至少 6 个字符">
+          <input id="setup-password" type="password" name="password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="至少 6 个字符，最多 72 字节">
           <button type="button" class="password-toggle" data-toggle-password>显示</button>
         </div>
       </div>
       <div class="field">
         <label for="setup-password-confirm">确认密码 <em>*</em></label>
-        <input id="setup-password-confirm" type="password" name="password_confirm" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="再次输入密码">
+        <input id="setup-password-confirm" type="password" name="password_confirm" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="再次输入密码">
       </div>
     </div>
     <button type="submit" class="btn btn-primary btn-block">完成初始化</button>
