@@ -1500,6 +1500,18 @@ func TestServerFieldValidationExtends(t *testing.T) {
 	if _, err := store.AddProject("项目\n注入", ""); err == nil {
 		t.Fatal("项目名称包含控制字符应被拒绝")
 	}
+	// 密码认证时应清理表单附带的无关私钥与口令，避免无用凭据入库。
+	created, err := store.CreateServer(project.ID, ServerInput{
+		Name: "清理无关字段", Host: "192.0.2.60", Port: 22, Username: "root",
+		AuthType: AuthPassword, Password: "password",
+		PrivateKey: "unused-key", Passphrase: "unused-passphrase",
+	})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	if created.PrivateKey != "" || created.Passphrase != "" {
+		t.Fatalf("密码认证不应保存私钥与口令：privateKey=%q passphrase=%q", created.PrivateKey, created.Passphrase)
+	}
 }
 
 func TestRecordHostKeyFingerprintOnlyWritesWhenEmpty(t *testing.T) {

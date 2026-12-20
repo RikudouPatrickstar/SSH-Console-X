@@ -1252,11 +1252,18 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	if input.AuthType == AuthPassword && input.Password == "" {
 		return input, errors.New("使用密码认证时必须填写密码")
 	}
-	if len([]rune(input.Password)) > 256 {
-		return input, errors.New("SSH 登录密码不能超过 256 个字符")
-	}
 	if input.AuthType == AuthPrivateKey && strings.TrimSpace(input.PrivateKey) == "" {
 		return input, errors.New("使用私钥认证时必须填写私钥内容")
+	}
+	// 按认证方式清理无关凭据字段，避免无用的密码或私钥入库。
+	if input.AuthType == AuthPassword {
+		input.PrivateKey = ""
+		input.Passphrase = ""
+	} else {
+		input.Password = ""
+	}
+	if len([]rune(input.Password)) > 256 {
+		return input, errors.New("SSH 登录密码不能超过 256 个字符")
 	}
 	if len(input.PrivateKey) > maxPrivateKeyBytes {
 		return input, errors.New("私钥内容过大，不能超过 256 KiB")
