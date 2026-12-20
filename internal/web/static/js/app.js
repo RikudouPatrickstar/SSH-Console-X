@@ -379,6 +379,11 @@
     var exportDialog = document.getElementById('project-export-dialog');
     var exportForm = document.getElementById('project-export-form');
     var exportName = document.getElementById('project-export-name');
+    var exportIntro = document.getElementById('project-export-intro');
+    var exportResultIntro = document.getElementById('project-export-result-intro');
+    var exportResultName = document.getElementById('project-export-result-name');
+    var exportActions = document.getElementById('project-export-actions');
+    var exportDoneActions = document.getElementById('project-export-done-actions');
     var exportPasswordBox = document.getElementById('project-export-password-box');
     var exportPasswordInput = document.getElementById('project-export-password');
     var exportCopyButton = document.getElementById('project-export-copy');
@@ -407,6 +412,18 @@
       if (exportSubmitButton) {
         exportSubmitButton.disabled = false;
         exportSubmitButton.textContent = '导出 .scx-proj';
+      }
+      if (exportIntro) {
+        exportIntro.hidden = false;
+      }
+      if (exportResultIntro) {
+        exportResultIntro.hidden = true;
+      }
+      if (exportActions) {
+        exportActions.hidden = false;
+      }
+      if (exportDoneActions) {
+        exportDoneActions.hidden = true;
       }
     };
     var parseExportFileName = function (disposition) {
@@ -479,8 +496,12 @@
         exportForm.reset();
         resetExportDialog();
         exportForm.setAttribute('action', button.getAttribute('data-export-action') || '');
+        var projectName = button.getAttribute('data-project-name') || '';
         if (exportName) {
-          exportName.textContent = button.getAttribute('data-project-name') || '';
+          exportName.textContent = projectName;
+        }
+        if (exportResultName) {
+          exportResultName.textContent = projectName;
         }
         exportDialog.showModal();
       });
@@ -516,15 +537,23 @@
             return password;
           });
         }).then(function (password) {
-          if (exportSubmitButton) {
-            exportSubmitButton.disabled = false;
-            exportSubmitButton.textContent = '导出 .scx-proj';
-          }
           if (exportPasswordInput) {
             exportPasswordInput.value = password;
           }
           if (exportPasswordBox) {
             exportPasswordBox.hidden = false;
+          }
+          if (exportIntro) {
+            exportIntro.hidden = true;
+          }
+          if (exportResultIntro) {
+            exportResultIntro.hidden = false;
+          }
+          if (exportActions) {
+            exportActions.hidden = true;
+          }
+          if (exportDoneActions) {
+            exportDoneActions.hidden = false;
           }
         }).catch(function (error) {
           if (exportSubmitButton) {

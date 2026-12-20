@@ -76,7 +76,8 @@
       <h2 id="project-export-title">导出项目</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint">将项目“<strong id="project-export-name"></strong>”导出为 <code>.scx-proj</code> 迁移包。<br>导出后自动生成 <strong>6 位数字密码</strong>。</p>
+    <p class="hint" id="project-export-intro">将项目“<strong id="project-export-name"></strong>”导出为 <code>.scx-proj</code> 迁移包。<br>导出后自动生成 <strong>6 位数字密码</strong>。</p>
+    <p class="hint" id="project-export-result-intro" hidden>已将项目“<strong id="project-export-result-name"></strong>”导出为 <code>.scx-proj</code> 迁移包，以下是自动生成的数字密码。</p>
     <div class="field" id="project-export-password-box" hidden>
       <div class="password-wrap">
         <input id="project-export-password" type="text" readonly value="" class="mono export-password-input" aria-label="导出密码">
@@ -85,9 +86,12 @@
       <p class="hint">请<strong>立即复制</strong>并通过其他渠道告知导入方，<strong>关闭后不再显示</strong>。</p>
     </div>
     <div id="project-export-error" class="alert alert-error" role="alert" hidden></div>
-    <div class="modal-actions">
+    <div class="modal-actions" id="project-export-actions">
       <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
       <button type="submit" class="btn btn-primary" id="project-export-submit">导出 .scx-proj</button>
+    </div>
+    <div class="modal-actions" id="project-export-done-actions" hidden>
+      <button type="button" class="btn btn-primary" data-close-dialog>关闭</button>
     </div>
   </form>
 </dialog>
