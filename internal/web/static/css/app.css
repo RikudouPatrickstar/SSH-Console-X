@@ -2032,13 +2032,13 @@ body.terminal-body {
   font-weight: 600;
 }
 
-/* 终端标签分组徽标：按分组稳定配色，同时保留分组文字便于识别 */
+/* 终端标签分组徽标：紧凑展示并按分组分配高区分度配色 */
 .terminal-tab-group {
   flex: 0 1 auto;
-  max-width: 108px;
-  padding: 2px 7px;
+  max-width: 76px;
+  padding: 1px 5px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.5;
   overflow: hidden;
@@ -2053,39 +2053,40 @@ body.terminal-body {
   color: #cbd5e1;
 }
 
+/* 七组色相尽量分散：红、绿、黄、蓝、品红、青、紫 */
 .terminal-tab-group.group-tone-0 {
-  background: rgba(59, 130, 246, 0.24);
-  color: #93c5fd;
+  background: rgba(239, 68, 68, 0.28);
+  color: #fca5a5;
 }
 
 .terminal-tab-group.group-tone-1 {
-  background: rgba(34, 197, 94, 0.2);
+  background: rgba(34, 197, 94, 0.24);
   color: #86efac;
 }
 
 .terminal-tab-group.group-tone-2 {
-  background: rgba(245, 158, 11, 0.22);
-  color: #fcd34d;
+  background: rgba(234, 179, 8, 0.26);
+  color: #fef08a;
 }
 
 .terminal-tab-group.group-tone-3 {
-  background: rgba(139, 92, 246, 0.26);
-  color: #c4b5fd;
+  background: rgba(59, 130, 246, 0.3);
+  color: #93c5fd;
 }
 
 .terminal-tab-group.group-tone-4 {
-  background: rgba(236, 72, 153, 0.22);
-  color: #f9a8d4;
+  background: rgba(217, 70, 239, 0.28);
+  color: #f0abfc;
 }
 
 .terminal-tab-group.group-tone-5 {
-  background: rgba(6, 182, 212, 0.22);
+  background: rgba(6, 182, 212, 0.26);
   color: #67e8f9;
 }
 
 .terminal-tab-group.group-tone-6 {
-  background: rgba(249, 115, 22, 0.22);
-  color: #fdba74;
+  background: rgba(124, 58, 237, 0.32);
+  color: #c4b5fd;
 }
 
 .terminal-tab-sync {
