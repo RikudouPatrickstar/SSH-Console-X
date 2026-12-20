@@ -161,6 +161,29 @@ func TestTerminalInputTrackerTruncatesLongCommand(t *testing.T) {
 	}
 }
 
+func TestTerminalInputTrackerLimits(t *testing.T) {
+	var got []string
+	tracker := newTerminalInputTracker(func(command string) {
+		got = append(got, command)
+	})
+	// 超长未回车输入应被截断到上限，避免内存无限增长。
+	tracker.Feed(strings.Repeat("a", maxTrackedLineRunes+100))
+	if len(tracker.line) > maxTrackedLineRunes {
+		t.Fatalf("追踪的输入行长度应受上限约束，实际：%d", len(tracker.line))
+	}
+	tracker.Feed("\r")
+	if len(got) != 1 || !strings.HasSuffix(got[0], "…（已截断）") {
+		t.Fatalf("超长输入提交后应记录截断命令，实际：%v", got)
+	}
+	// 命令历史条数应受上限约束，最早记录被淘汰。
+	for i := 0; i < maxTrackedHistory+20; i++ {
+		tracker.Feed(fmt.Sprintf("cmd-%d\r", i))
+	}
+	if len(tracker.history) > maxTrackedHistory {
+		t.Fatalf("命令历史条数应受上限约束，实际：%d", len(tracker.history))
+	}
+}
+
 func TestTerminalCommandLoggedWithServer(t *testing.T) {
 	store, _, project, server := newTestStore(t, true)
 	webServer, err := New(store)

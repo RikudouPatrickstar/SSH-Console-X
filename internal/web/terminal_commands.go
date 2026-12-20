@@ -8,6 +8,12 @@ import (
 // maxLoggedCommandRunes 限制单条命令写入日志的最大字符数，避免粘贴超长内容导致日志膨胀。
 const maxLoggedCommandRunes = 4096
 
+// maxTrackedLineRunes 限制单行输入追踪的最大字符数，避免超长粘贴无限占用内存。
+const maxTrackedLineRunes = 8192
+
+// maxTrackedHistory 限制本次会话保留的命令历史条数，避免历史记录无限增长。
+const maxTrackedHistory = 200
+
 // inputParseState 表示按键流解析器的当前状态。
 type inputParseState int
 
@@ -197,6 +203,9 @@ func (t *terminalInputTracker) handleCursorFinal(final rune) {
 
 // insert 在光标位置插入字符。
 func (t *terminalInputTracker) insert(r rune) {
+	if len(t.line) >= maxTrackedLineRunes {
+		return
+	}
 	t.line = append(t.line, 0)
 	copy(t.line[t.cursor+1:], t.line[t.cursor:])
 	t.line[t.cursor] = r
@@ -272,6 +281,10 @@ func (t *terminalInputTracker) submit() {
 		return
 	}
 	if !hasHistoryCommand(t.history, raw) {
+		if len(t.history) >= maxTrackedHistory {
+			copy(t.history, t.history[1:])
+			t.history = t.history[:len(t.history)-1]
+		}
 		t.history = append(t.history, raw)
 	}
 	// 提交后历史游标应指向末尾，下一次按上方向键先取到最近提交的命令。
