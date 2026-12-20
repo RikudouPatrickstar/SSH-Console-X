@@ -362,8 +362,12 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 					_ = conn.Close()
 					return
 				}
-				// 只要终端还连着，就持续滑动续期登录会话，避免长时间挂机任务期间被空闲过期。
-				s.sessions.Touch(sessionID)
+				// 只要终端还连着，就持续滑动续期登录会话；若会话已被销毁（退出登录、修改或重置密码），立即断开终端。
+				if !s.sessions.Touch(sessionID) {
+					writer.sendError("登录会话已失效，终端连接已断开。")
+					_ = conn.Close()
+					return
+				}
 				if _, _, keepaliveErr := client.SendRequest("keepalive@openssh.com", true, nil); keepaliveErr != nil {
 					return
 				}
@@ -405,6 +409,12 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			if !s.store.CanAccessProjectByUserID(userID, projectID) {
 				writer.sendError("项目访问权限已被撤销，终端连接已断开。")
 				inputDone <- errors.New("项目访问权限已被撤销")
+				return
+			}
+			// 同时校验登录会话仍然有效：退出登录、修改或重置密码后立即断开已有终端。
+			if !s.sessions.Touch(sessionID) {
+				writer.sendError("登录会话已失效，终端连接已断开。")
+				inputDone <- errors.New("登录会话已失效")
 				return
 			}
 			switch messageType {

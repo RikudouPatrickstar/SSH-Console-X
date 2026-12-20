@@ -2195,3 +2195,44 @@ func TestAccountPasswordRateLimit(t *testing.T) {
 		t.Fatalf("锁定期间即使输入正确当前密码也应返回 429，实际：%d", resp.StatusCode)
 	}
 }
+
+func TestTerminalWebSocketDisconnectsWhenSessionInvalidated(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
+		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
+		"&server=" + url.QueryEscape(server.ID)
+	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
+	header.Set("Cookie", sessionCookieName+"="+session.ID)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
+	if err != nil {
+		t.Fatalf("连接终端 WebSocket 失败：%v", err)
+	}
+	defer conn.Close()
+	readWSUntilText(t, conn, "connected", 5*time.Second)
+
+	// 模拟退出登录或修改/重置密码导致会话被销毁。
+	webServer.sessions.Destroy(session.ID)
+
+	// 再次发送输入应立即被拒绝并收到会话失效提示。
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo after-logout\r"}); err != nil {
+		t.Fatalf("向终端发送输入失败：%v", err)
+	}
+	message := readWSUntilText(t, conn, "error", 5*time.Second)
+	if !strings.Contains(message["message"], "登录会话已失效") {
+		t.Fatalf("会话失效后终端应提示并断开，实际：%s", message["message"])
+	}
+}
