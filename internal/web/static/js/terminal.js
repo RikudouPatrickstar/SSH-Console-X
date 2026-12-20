@@ -50,6 +50,8 @@
   // 终端缓冲区与输出批处理参数：移动端降低缓冲区并缩小单次写入量，减少主线程阻塞。
   var DESKTOP_SCROLLBACK = 5000;
   var MOBILE_SCROLLBACK = 1000;
+  var DESKTOP_FONT_SIZE = 14;
+  var MOBILE_FONT_SIZE = 8;
   var OUTPUT_FLUSH_INTERVAL_MS = 16;
   var MOBILE_WRITE_BATCH_BYTES = 16 * 1024;
   var DESKTOP_WRITE_BATCH_BYTES = 64 * 1024;
@@ -967,7 +969,7 @@
     var terminal = new Terminal({
       cursorBlink: !mobileLayout,
       cursorStyle: 'bar',
-      fontSize: 14,
+      fontSize: mobileLayout ? MOBILE_FONT_SIZE : DESKTOP_FONT_SIZE,
       lineHeight: 1.2,
       scrollback: mobileLayout ? MOBILE_SCROLLBACK : DESKTOP_SCROLLBACK,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace',
