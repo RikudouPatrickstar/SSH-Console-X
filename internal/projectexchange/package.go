@@ -63,6 +63,7 @@ var (
 	ErrDecrypt            = errors.New("导入密码错误或文件已损坏")
 	ErrInvalidPayload     = errors.New("项目迁移包内容无效")
 	ErrPackageTooLarge    = errors.New("项目迁移包超过大小限制")
+	ErrInvalidPassword    = errors.New("导出密码长度不符合要求")
 )
 
 const packageHeader = `# SSH控制台-X 项目迁移包
@@ -174,6 +175,9 @@ func Encode(project Project, password string) ([]byte, error) {
 func Decode(data []byte, password string, maxBytes int64) (*Document, error) {
 	if maxBytes > 0 && int64(len(data)) > maxBytes {
 		return nil, ErrPackageTooLarge
+	}
+	if err := ValidatePassword(password); err != nil {
+		return nil, fmt.Errorf("%w：%v", ErrInvalidPassword, err)
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, fmt.Errorf("%w：文件内容为空", ErrInvalidPackage)

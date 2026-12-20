@@ -193,6 +193,8 @@ func friendlyProjectImportError(err error, maxMB int) (string, int) {
 		return "项目迁移包加密参数不合法或超出允许范围。", http.StatusBadRequest
 	case errors.Is(err, projectexchange.ErrPackageTooLarge):
 		return fmt.Sprintf("项目迁移包超过 %d MiB 的大小限制。", maxMB), http.StatusRequestEntityTooLarge
+	case errors.Is(err, projectexchange.ErrInvalidPassword):
+		return fmt.Sprintf("导出密码长度需为 %d 到 %d 个字符。", projectexchange.MinPasswordRunes, projectexchange.MaxPasswordRunes), http.StatusUnprocessableEntity
 	case errors.Is(err, projectexchange.ErrInvalidPayload):
 		return "项目迁移包内容无效，请确认文件完整且由受支持的版本导出。", http.StatusBadRequest
 	default:

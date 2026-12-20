@@ -243,3 +243,16 @@ func TestEncodePasswordAndSizeValidation(t *testing.T) {
 		t.Fatalf("超过调用方限制的文件应返回 ErrPackageTooLarge，实际：%v", err)
 	}
 }
+
+func TestDecodeRejectsInvalidPasswordLength(t *testing.T) {
+	exported, err := Encode(testProject(), "export-pass-1234")
+	if err != nil {
+		t.Fatalf("生成测试迁移包失败：%v", err)
+	}
+	if _, err := Decode(exported, "12345", testMaxPackageBytes); !errors.Is(err, ErrInvalidPassword) {
+		t.Fatalf("过短的导入密码应返回 ErrInvalidPassword，实际：%v", err)
+	}
+	if _, err := Decode(exported, strings.Repeat("密", MaxPasswordRunes+1), testMaxPackageBytes); !errors.Is(err, ErrInvalidPassword) {
+		t.Fatalf("过长的导入密码应返回 ErrInvalidPassword，实际：%v", err)
+	}
+}
