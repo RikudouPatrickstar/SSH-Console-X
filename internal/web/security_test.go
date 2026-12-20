@@ -79,6 +79,20 @@ func TestContentSecurityPolicyRestrictsWebSocketHost(t *testing.T) {
 		t.Fatalf("异常 Host 时应回退为仅 'self'，实际：%s", csp)
 	}
 
+	// 通配符 Host 不应被拼入 CSP，避免变成通配来源。
+	wildcard := httptest.NewRequest(http.MethodGet, "http://example.test/login", nil)
+	wildcard.Host = "*"
+	wildcard.RemoteAddr = "127.0.0.1:12345"
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, wildcard)
+	csp = rec.Header().Get("Content-Security-Policy")
+	if strings.Contains(csp, "ws://*") || strings.Contains(csp, "wss://*") {
+		t.Fatalf("通配符 Host 不应被拼入 CSP，实际：%s", csp)
+	}
+	if !strings.Contains(csp, "connect-src 'self';") {
+		t.Fatalf("通配符 Host 时应回退为仅 'self'，实际：%s", csp)
+	}
+
 	// 可信代理且 X-Forwarded-Proto=https 时，CSP 仅允许 wss 来源。
 	server.trustedProxies, err = parseTrustedProxies([]string{"127.0.0.1"})
 	if err != nil {

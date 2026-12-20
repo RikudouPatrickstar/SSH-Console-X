@@ -794,13 +794,19 @@ func (s *Server) contentSecurityPolicy(host string, https bool) string {
 		connectSrc + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 }
 
-// isValidCSPHost 校验 Host 是否可安全拼入 CSP，拒绝空白与分隔符以防策略注入。
+// isValidCSPHost 校验 Host 是否只包含合法的主机与端口字符，
+// 拒绝通配符与分隔符，避免把不安全内容或通配来源拼入 CSP。
 func isValidCSPHost(host string) bool {
-	if host == "" {
+	if host == "" || len(host) > 255 {
 		return false
 	}
 	for _, r := range host {
-		if r <= 0x20 || r == 0x7f || r == ';' || r == ',' || r == '"' || r == '\'' || r == '\\' {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			continue
+		case r == '.' || r == '-' || r == '_' || r == ':' || r == '[' || r == ']' || r == '%':
+			continue
+		default:
 			return false
 		}
 	}
