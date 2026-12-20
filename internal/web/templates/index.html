@@ -72,7 +72,7 @@
           <td>
             <div class="row-actions">
               {{if $default}}
-              <div class="connect-split">
+              <div{{if gt (len .Accounts) 1}} class="connect-split"{{end}}>
                 <a class="btn btn-sm btn-primary" href="/projects/{{$.Project.ID}}/servers/{{.ID}}/terminal?account={{$default.ID}}" target="_blank" rel="noopener" title="使用默认账号 {{$default.Username}} 连接">连接</a>
                 {{if gt (len .Accounts) 1}}
                 <details class="connect-menu">
