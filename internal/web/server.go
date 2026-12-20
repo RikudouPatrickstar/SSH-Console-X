@@ -50,6 +50,7 @@ type Server struct {
 	store          *config.Store
 	sessions       *auth.Manager
 	loginLimiter   *auth.LoginLimiter
+	setupLimiter   *auth.LoginLimiter
 	trustedProxies []netip.Prefix
 	stopCleanup    func()
 	templates      map[string]*template.Template
@@ -127,19 +128,29 @@ func New(store *config.Store) (*Server, error) {
 		MaxAttempts:   authCfg.LoginMaxAttempts,
 		MaxIPAttempts: authCfg.LoginMaxIPAttempts,
 	})
+	// 初始化令牌校验失败限流：防止未认证客户端反复提交错误令牌刷日志/占用资源。
+	setupLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{
+		Window:        5 * time.Minute,
+		LockDuration:  10 * time.Minute,
+		MaxAttempts:   5,
+		MaxIPAttempts: 5,
+	})
 	sessions := auth.NewManager(sessionTTL)
 	cleanupCtx, cancelCleanup := context.WithCancel(context.Background())
 	stopSessions := sessions.StartCleanup(cleanupCtx, sessionCleanupInterval)
 	stopLimiter := loginLimiter.StartCleanup(cleanupCtx, 5*time.Minute)
+	stopSetupLimiter := setupLimiter.StartCleanup(cleanupCtx, 5*time.Minute)
 	server := &Server{
 		store:          store,
 		sessions:       sessions,
 		loginLimiter:   loginLimiter,
+		setupLimiter:   setupLimiter,
 		trustedProxies: trustedProxies,
 		stopCleanup: func() {
 			cancelCleanup()
 			stopSessions()
 			stopLimiter()
+			stopSetupLimiter()
 		},
 		templates:    templates,
 		static:       http.FileServer(http.FS(staticRoot)),
@@ -361,7 +372,9 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*auth.Ses
 		return nil, nil
 	}
 	s.sessions.Touch(sess.ID)
-	s.setSessionCookie(w, r, sess.ID)
+	if !hasSessionCookieHeader(w) {
+		s.setSessionCookie(w, r, sess.ID)
+	}
 	return sess, user
 }
 
@@ -411,6 +424,17 @@ func (s *Server) verifyGuestCSRF(r *http.Request) bool {
 		return false
 	}
 	return verifyToken(r.PostFormValue("_csrf"), cookie.Value)
+}
+
+// hasSessionCookieHeader 判断响应头中是否已写入会话 Cookie，避免同一请求重复设置。
+func hasSessionCookieHeader(w http.ResponseWriter) bool {
+	prefix := sessionCookieName + "="
+	for _, value := range w.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // setSessionCookie 写入登录会话 Cookie。
@@ -755,11 +779,16 @@ func (s *Server) isHTTPS(r *http.Request) bool {
 }
 
 // contentSecurityPolicy 生成页面安全策略，仅允许连接当前主机同源的 WebSocket。
-// CSP 的 'self' 只匹配 http(s) 同源，不覆盖 ws/wss，因此需要显式列出当前主机的 WebSocket 来源。
-func (s *Server) contentSecurityPolicy(host string) string {
+// CSP 的 'self' 只匹配 http(s) 同源，不覆盖 ws/wss，因此需要显式列出当前主机的 WebSocket 来源；
+// HTTPS 页面仅允许 wss，非 HTTPS 页面保留 ws/wss 以兼容未正确配置可信代理的反向代理部署。
+func (s *Server) contentSecurityPolicy(host string, https bool) string {
 	connectSrc := "'self'"
 	if isValidCSPHost(host) {
-		connectSrc = "'self' ws://" + host + " wss://" + host
+		if https {
+			connectSrc = "'self' wss://" + host
+		} else {
+			connectSrc = "'self' ws://" + host + " wss://" + host
+		}
 	}
 	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src " +
 		connectSrc + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
@@ -781,7 +810,7 @@ func isValidCSPHost(host string) bool {
 // securityHeaders 为所有响应添加安全响应头。
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", s.contentSecurityPolicy(r.Host))
+		w.Header().Set("Content-Security-Policy", s.contentSecurityPolicy(r.Host, s.isHTTPS(r)))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")

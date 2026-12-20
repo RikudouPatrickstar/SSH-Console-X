@@ -28,18 +28,18 @@ func (s *Server) handleAccountPasswordUpdate(w http.ResponseWriter, r *http.Requ
 	ip := s.clientIP(r)
 	if ok, wait := s.loginLimiter.Allow(ip, user.Username); !ok {
 		w.Header().Set("Retry-After", retryAfterSeconds(wait))
-		log.Printf("来源 %s 用户 %s 修改密码被限流，剩余锁定 %s", ip, truncate(user.Username, 32), formatRetryDuration(wait))
+		log.Printf("来源 %s 用户 %s 修改密码被限流，剩余锁定 %s", ip, sanitizeLogField(truncate(user.Username, 32)), formatRetryDuration(wait))
 		s.renderAccountPassword(w, r, sess, user, fmt.Sprintf("密码校验失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
 		return
 	}
 	if _, err := s.store.Authenticate(user.Username, currentPassword); err != nil {
 		if locked, wait := s.loginLimiter.RecordFailure(ip, user.Username); locked {
 			w.Header().Set("Retry-After", retryAfterSeconds(wait))
-			log.Printf("来源 %s 用户 %s 修改密码校验失败过多，已触发锁定 %s", ip, truncate(user.Username, 32), formatRetryDuration(wait))
+			log.Printf("来源 %s 用户 %s 修改密码校验失败过多，已触发锁定 %s", ip, sanitizeLogField(truncate(user.Username, 32)), formatRetryDuration(wait))
 			s.renderAccountPassword(w, r, sess, user, fmt.Sprintf("密码校验失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
 			return
 		}
-		log.Printf("来源 %s 用户 %s 修改密码失败：当前密码不正确", ip, truncate(user.Username, 32))
+		log.Printf("来源 %s 用户 %s 修改密码失败：当前密码不正确", ip, sanitizeLogField(truncate(user.Username, 32)))
 		s.renderAccountPassword(w, r, sess, user, "当前密码不正确。", http.StatusUnprocessableEntity)
 		return
 	}

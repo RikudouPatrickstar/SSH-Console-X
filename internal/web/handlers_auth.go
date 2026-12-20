@@ -56,7 +56,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
 	if ok, wait := s.loginLimiter.Allow(ip, username); !ok {
 		w.Header().Set("Retry-After", retryAfterSeconds(wait))
-		log.Printf("来源 %s 登录用户 %s 被限流，剩余锁定 %s", ip, truncate(username, 32), formatRetryDuration(wait))
+		log.Printf("来源 %s 登录用户 %s 被限流，剩余锁定 %s", ip, sanitizeLogField(truncate(username, 32)), formatRetryDuration(wait))
 		s.renderLoginError(w, r, username, fmt.Sprintf("登录失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
 		return
 	}
@@ -68,11 +68,11 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if locked, wait := s.loginLimiter.RecordFailure(ip, username); locked {
 			w.Header().Set("Retry-After", retryAfterSeconds(wait))
-			log.Printf("来源 %s 登录用户 %s 失败次数过多，已触发锁定 %s", ip, truncate(username, 32), formatRetryDuration(wait))
+			log.Printf("来源 %s 登录用户 %s 失败次数过多，已触发锁定 %s", ip, sanitizeLogField(truncate(username, 32)), formatRetryDuration(wait))
 			s.renderLoginError(w, r, username, fmt.Sprintf("登录失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
 			return
 		}
-		log.Printf("来源 %s 登录用户 %s 失败：用户名或密码错误", ip, truncate(username, 32))
+		log.Printf("来源 %s 登录用户 %s 失败：用户名或密码错误", ip, sanitizeLogField(truncate(username, 32)))
 		s.renderLoginError(w, r, username, "用户名或密码错误。", http.StatusUnauthorized)
 		return
 	}
@@ -150,11 +150,24 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		"username":     username,
 	}
 	// 必须提供启动日志中打印的一次性初始化令牌，避免服务暴露后他人抢先初始化。
+	ip := s.clientIP(r)
+	if ok, wait := s.setupLimiter.Allow(ip, "setup"); !ok {
+		w.Header().Set("Retry-After", retryAfterSeconds(wait))
+		s.renderSetupError(w, r, form, http.StatusTooManyRequests, fmt.Sprintf("初始化令牌校验失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)))
+		return
+	}
 	if !verifyToken(r.PostFormValue("setup_token"), s.setupToken) {
-		log.Printf("来源 %s 提交了无效的初始化令牌", s.clientIP(r))
+		if locked, wait := s.setupLimiter.RecordFailure(ip, "setup"); locked {
+			w.Header().Set("Retry-After", retryAfterSeconds(wait))
+			log.Printf("来源 %s 初始化令牌校验失败次数过多，已触发锁定 %s", ip, formatRetryDuration(wait))
+			s.renderSetupError(w, r, form, http.StatusTooManyRequests, fmt.Sprintf("初始化令牌校验失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)))
+			return
+		}
+		log.Printf("来源 %s 提交了无效的初始化令牌", ip)
 		s.renderSetupError(w, r, form, http.StatusForbidden, "初始化令牌无效，请查看服务启动日志中打印的初始化令牌后重试。")
 		return
 	}
+	s.setupLimiter.RecordSuccess(ip, "setup")
 	if password != passwordConfirm {
 		s.renderSetupError(w, r, form, http.StatusBadRequest, "两次输入的密码不一致。")
 		return
