@@ -169,17 +169,22 @@
       if (els.filesModeTagEl) {
         if (!tab.connected) {
           els.filesModeTagEl.textContent = '终端未连接';
+        } else if (tab.nestedSSH) {
+          els.filesModeTagEl.textContent = '原服务器目录';
         } else if (tab.panelFollowCwd) {
           els.filesModeTagEl.textContent = '跟随终端目录';
         } else {
           els.filesModeTagEl.textContent = '正在浏览其他目录';
         }
       }
+      if (els.filesNestedWarningEl) {
+        els.filesNestedWarningEl.hidden = !tab.nestedSSH;
+      }
       if (els.filesFollowButton) {
         els.filesFollowButton.hidden = tab.panelFollowCwd || !tab.connected;
       }
       if (els.filesUploadButton) {
-        els.filesUploadButton.disabled = !tab.connected || tab.filesLoading;
+        els.filesUploadButton.disabled = !tab.connected || tab.filesLoading || tab.nestedSSH;
       }
       if (els.filesUpButton) {
         els.filesUpButton.disabled = !tab.connected || tab.filesLoading || !tab.browseParent;
@@ -362,7 +367,7 @@
 
     function downloadEntry(entry) {
       var tab = app.activeTab;
-      if (!tab || !tab.connected) {
+      if (!tab || !tab.connected || tab.nestedSSH) {
         return;
       }
       var fullPath = utils.joinRemotePath(tab.browsePath, entry.name);
@@ -483,7 +488,7 @@
           downloadButton.textContent = '下载';
           downloadButton.title = '下载 ' + entry.name;
           downloadButton.setAttribute('aria-label', '下载 ' + entry.name);
-          downloadButton.disabled = !tab.connected;
+          downloadButton.disabled = !tab.connected || tab.nestedSSH;
           downloadButton.addEventListener('click', function (event) {
             event.stopPropagation();
             downloadEntry(entry);

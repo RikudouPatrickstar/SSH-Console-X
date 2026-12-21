@@ -283,6 +283,10 @@
         addTransferFailure(tab, files[0].name, '终端未连接，无法上传');
         return;
       }
+      if (tab.nestedSSH) {
+        addTransferFailure(tab, files[0].name, '终端正在运行嵌套 SSH，已暂停上传');
+        return;
+      }
       var maxMB = app.maxUploadSizeMB;
       var maxBytes = maxMB > 0 ? maxMB * 1024 * 1024 : 0;
       Array.prototype.forEach.call(files, function (file) {

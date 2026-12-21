@@ -128,6 +128,7 @@
     filesConnectionEl: document.getElementById('files-connection'),
     filesModeTagEl: document.getElementById('files-mode-tag'),
     filesFollowButton: document.getElementById('files-follow'),
+    filesNestedWarningEl: document.getElementById('files-nested-warning'),
     filesUploadButton: document.getElementById('files-upload-btn'),
     filesUploadInput: document.getElementById('files-upload-input'),
     filesListEl: document.getElementById('files-list'),
@@ -327,7 +328,7 @@
         name.textContent = tab.name;
         var status = document.createElement('span');
         status.className = 'terminal-tab-menu-item-status';
-        status.textContent = tabStatusLabel(tab.status);
+        status.textContent = tabStatusLabel(tab.status) + (tab.nestedSSH ? ' · SSH 中' : '');
         item.appendChild(dot);
         item.appendChild(name);
         item.appendChild(status);
@@ -370,15 +371,17 @@
       els.activeTitleEl.textContent = app.activeTab.name;
     }
     if (els.activeSubtitleEl) {
-      els.activeSubtitleEl.textContent = app.activeTab.group + ' · ' + app.activeTab.address + ' · 共 ' + app.tabs.length + ' 个终端';
+      els.activeSubtitleEl.textContent = app.activeTab.group + ' · ' + app.activeTab.address +
+        (app.activeTab.nestedSSH ? ' · SSH 中' : '') + ' · 共 ' + app.tabs.length + ' 个终端';
     }
   }
 
   // 刷新标签的辅助文本与悬停提示，名称始终由服务器名称和当前用户组成。
   function refreshTabLabel(tab) {
     var text = tab.statusText || tabStatusLabel(tab.status);
-    tab.el.root.setAttribute('aria-label', tab.group + ' · ' + tab.name + '，' + text);
-    tab.el.root.title = tab.group + ' · ' + tab.name + (tab.address ? '（' + tab.address + '）' : '') + ' · ' + text;
+    var nestedText = tab.nestedSSH ? '，SSH 中' : '';
+    tab.el.root.setAttribute('aria-label', tab.group + ' · ' + tab.name + '，' + text + nestedText);
+    tab.el.root.title = tab.group + ' · ' + tab.name + (tab.address ? '（' + tab.address + '）' : '') + ' · ' + text + nestedText;
   }
 
   function updateTabState(tab, state, text) {
@@ -411,6 +414,31 @@
     }
   }
 
+  // 终端运行嵌套 SSH 时暂停文件传输并明确提示文件面板仍指向原服务器。
+  function setTabNestedSSH(tab, active) {
+    var next = Boolean(active);
+    if (!tab || tab.nestedSSH === next) {
+      return;
+    }
+    tab.nestedSSH = next;
+    if (tab.el.nested) {
+      tab.el.nested.hidden = !next;
+    }
+    refreshTabLabel(tab);
+    if (next) {
+      app.uploads.cancelTabTransfers(tab);
+    }
+    if (tab === app.activeTab) {
+      updateActiveHeader();
+      if (app.filesPanelOpen) {
+        app.files.syncFilesPanelToActive();
+      }
+    }
+    if (els.tabMenuPanel && !els.tabMenuPanel.hidden) {
+      renderTabMenu();
+    }
+  }
+
   // 根据分组名称生成稳定配色索引，保证同一分组在本次终端页中颜色一致。
   function groupToneClass(group) {
     if (!group || group === '未分组') {
@@ -430,6 +458,7 @@
     if (!tab.socket) {
       return;
     }
+    setTabNestedSSH(tab, false);
     var oldSocket = tab.socket;
     tab.socket = null;
     // 断开连接时丢弃尚未刷出的旧会话输出，避免重连后误确认到新会话。
@@ -785,6 +814,8 @@
       }
       if (message.type === 'user') {
         setTabUser(tab, message.username);
+      } else if (message.type === 'nested_ssh') {
+        setTabNestedSSH(tab, Boolean(message.active));
       } else if (message.type === 'connected') {
         tab.failed = false;
         tab.autoReconnect = true;
@@ -870,8 +901,9 @@
     tab.remoteClosed = false;
     tab.autoReconnect = true;
     setConnected(tab, false);
-    // 重连会建立新的 SSH 会话，先恢复为配置的登录账号，待服务端识别后再更新当前用户。
+    // 重连会建立新的 SSH 会话，先恢复为配置的登录账号和普通状态，待服务端识别后再更新。
     setTabUser(tab, tab.accountUsername);
+    setTabNestedSSH(tab, false);
     updateTabState(tab, 'connecting', '正在连接…');
 
     var scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -913,6 +945,7 @@
         return;
       }
       setConnected(tab, false);
+      setTabNestedSSH(tab, false);
       if (tab.manualClose) {
         updateTabState(tab, 'closed', '已断开');
         return;
@@ -1194,6 +1227,11 @@
     var nameEl = document.createElement('span');
     nameEl.className = 'terminal-tab-name';
     nameEl.textContent = name;
+    var nestedBadge = document.createElement('span');
+    nestedBadge.className = 'terminal-tab-nested';
+    nestedBadge.textContent = 'SSH 中';
+    nestedBadge.title = '终端正在运行嵌套 SSH，标签仍显示原服务器';
+    nestedBadge.hidden = true;
     var syncBadge = document.createElement('button');
     syncBadge.type = 'button';
     syncBadge.className = 'terminal-tab-sync';
@@ -1217,6 +1255,7 @@
     tabEl.appendChild(dotEl);
     tabEl.appendChild(groupEl);
     tabEl.appendChild(nameEl);
+    tabEl.appendChild(nestedBadge);
     tabEl.appendChild(syncBadge);
     tabEl.appendChild(reconnectButton);
     tabEl.appendChild(closeButton);
@@ -1272,6 +1311,7 @@
       hostPort: host + ':' + port,
       accountUsername: accountUsername,
       currentUser: accountUsername,
+      nestedSSH: false,
       name: name,
       group: group,
       address: address,
@@ -1281,6 +1321,7 @@
         root: tabEl,
         dot: dotEl,
         name: nameEl,
+        nested: nestedBadge,
         syncBadge: syncBadge,
         reconnect: reconnectButton,
         close: closeButton

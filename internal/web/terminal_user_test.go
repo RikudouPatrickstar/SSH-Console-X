@@ -12,11 +12,15 @@ import (
 )
 
 func TestParseShellUserProbeOutput(t *testing.T) {
-	username, err := parseShellUserProbeOutput([]byte("root\n"))
-	if err != nil || username != "root" {
-		t.Fatalf("应解析普通用户名，实际 %q %v", username, err)
+	state, err := parseShellUserProbeOutput([]byte("shell\nroot\n"))
+	if err != nil || state.username != "root" || state.nestedSSH {
+		t.Fatalf("应解析 Shell 用户名，实际 %+v %v", state, err)
 	}
-	for _, raw := range []string{"", "root\nother\n", "root user", "root\x00", strings.Repeat("a", 129)} {
+	state, err = parseShellUserProbeOutput([]byte("nested\n"))
+	if err != nil || !state.nestedSSH || state.username != "" {
+		t.Fatalf("应解析嵌套 SSH 状态，实际 %+v %v", state, err)
+	}
+	for _, raw := range []string{"", "root\n", "shell\n", "shell\nroot user\n", "shell\nroot\nother\n", "shell\nroot\x00", "shell\n" + strings.Repeat("a", 129) + "\n", "nested\nextra\n"} {
 		if _, err := parseShellUserProbeOutput([]byte(raw)); err == nil {
 			t.Fatalf("非法探测输出应被拒绝：%q", raw)
 		}
@@ -26,20 +30,20 @@ func TestParseShellUserProbeOutput(t *testing.T) {
 	}
 }
 
-func TestTerminalUserWatcherNotifiesOnlyOnUserChange(t *testing.T) {
+func TestTerminalUserWatcherNotifiesOnlyOnChanges(t *testing.T) {
 	var mu sync.Mutex
 	calls := 0
-	nextUser := "root"
+	nextState := terminalForegroundState{username: "root"}
 	var nextErr error
-	probe := func(context.Context) (string, error) {
+	probe := func(context.Context) (terminalForegroundState, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		calls++
-		return nextUser, nextErr
+		return nextState, nextErr
 	}
-	setProbe := func(user string, err error) {
+	setProbe := func(state terminalForegroundState, err error) {
 		mu.Lock()
-		nextUser, nextErr = user, err
+		nextState, nextErr = state, err
 		mu.Unlock()
 	}
 	callCount := func() int {
@@ -47,9 +51,12 @@ func TestTerminalUserWatcherNotifiesOnlyOnUserChange(t *testing.T) {
 		defer mu.Unlock()
 		return calls
 	}
-	changes := make(chan string, 4)
+	userChanges := make(chan string, 4)
+	nestedChanges := make(chan bool, 4)
 	watcher := newTerminalUserWatcher(probe, func(username string) {
-		changes <- username
+		userChanges <- username
+	}, func(active bool) {
+		nestedChanges <- active
 	}, "deploy")
 	watcher.quietPeriod = 15 * time.Millisecond
 	watcher.probeInterval = 10 * time.Millisecond
@@ -68,10 +75,10 @@ func TestTerminalUserWatcherNotifiesOnlyOnUserChange(t *testing.T) {
 			time.Sleep(2 * time.Millisecond)
 		}
 	}
-	expectChange := func(want string) {
+	expectUser := func(want string) {
 		t.Helper()
 		select {
-		case got := <-changes:
+		case got := <-userChanges:
 			if got != want {
 				t.Fatalf("期望用户变为 %q，实际 %q", want, got)
 			}
@@ -79,37 +86,65 @@ func TestTerminalUserWatcherNotifiesOnlyOnUserChange(t *testing.T) {
 			t.Fatalf("等待用户变化为 %q 超时", want)
 		}
 	}
+	expectNested := func(want bool) {
+		t.Helper()
+		select {
+		case got := <-nestedChanges:
+			if got != want {
+				t.Fatalf("期望嵌套 SSH 状态为 %v，实际 %v", want, got)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("等待嵌套 SSH 状态变化为 %v 超时", want)
+		}
+	}
 	expectNoChange := func() {
 		t.Helper()
 		select {
-		case got := <-changes:
+		case got := <-userChanges:
 			t.Fatalf("不应重复通知用户：%q", got)
+		case got := <-nestedChanges:
+			t.Fatalf("不应重复通知嵌套 SSH 状态：%v", got)
 		default:
 		}
 	}
 
 	// 首次探测识别到 root，初始登录账号 deploy 应更新为 root。
 	waitForCalls(1)
-	expectChange("root")
+	expectUser("root")
 
 	before := callCount()
 	watcher.notify()
 	waitForCalls(before + 1)
 	expectNoChange()
 
-	// 探测失败时保持原用户，不发送错误或回退显示。
+	// 进入嵌套 SSH 只通知保护状态，不改变当前用户。
 	before = callCount()
-	setProbe("", errors.New("探测失败"))
+	setProbe(terminalForegroundState{nestedSSH: true}, nil)
+	watcher.notify()
+	waitForCalls(before + 1)
+	expectNested(true)
+	expectNoChange()
+
+	// 持续保持嵌套 SSH 不重复通知。
+	before = callCount()
 	watcher.notify()
 	waitForCalls(before + 1)
 	expectNoChange()
 
-	// 切回原用户时恢复显示。
+	// 探测失败时保持当前展示与保护状态，不发送错误或回退。
 	before = callCount()
-	setProbe("deploy", nil)
+	setProbe(terminalForegroundState{}, errors.New("探测失败"))
 	watcher.notify()
 	waitForCalls(before + 1)
-	expectChange("deploy")
+	expectNoChange()
+
+	// 退出嵌套 SSH 并切回原用户时恢复保护状态和用户名。
+	before = callCount()
+	setProbe(terminalForegroundState{username: "deploy"}, nil)
+	watcher.notify()
+	waitForCalls(before + 1)
+	expectNested(false)
+	expectUser("deploy")
 }
 
 func TestLooksLikeLinuxProcStat(t *testing.T) {
