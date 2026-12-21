@@ -114,10 +114,24 @@ type remoteFileEntry struct {
 
 // remoteFileList 是目录列表接口的响应。
 type remoteFileList struct {
-	Cwd     string            `json:"cwd"`
-	Path    string            `json:"path"`
-	Parent  string            `json:"parent"`
-	Entries []remoteFileEntry `json:"entries"`
+	Cwd       string            `json:"cwd"`
+	Path      string            `json:"path"`
+	Parent    string            `json:"parent"`
+	Entries   []remoteFileEntry `json:"entries"`
+	Truncated bool              `json:"truncated,omitempty"`
+}
+
+// maxRemoteFileListEntries 限制单个目录返回给浏览器的最大条目数，避免超大目录拖慢本地浏览器。
+const maxRemoteFileListEntries = 500
+
+// limitRemoteFileList 截取排序后的目录条目并返回是否发生截断，复制新切片以释放原大数组引用。
+func limitRemoteFileList(entries []remoteFileEntry) ([]remoteFileEntry, bool) {
+	if len(entries) <= maxRemoteFileListEntries {
+		return entries, false
+	}
+	limited := make([]remoteFileEntry, maxRemoteFileListEntries)
+	copy(limited, entries[:maxRemoteFileListEntries])
+	return limited, true
 }
 
 // writeJSON 写出 JSON 响应，并禁止浏览器缓存文件相关接口结果。
@@ -332,11 +346,13 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 	if dir != "/" {
 		parent = path.Dir(dir)
 	}
+	entries, truncated := limitRemoteFileList(entries)
 	writeJSON(w, http.StatusOK, remoteFileList{
-		Cwd:     cwd,
-		Path:    dir,
-		Parent:  parent,
-		Entries: entries,
+		Cwd:       cwd,
+		Path:      dir,
+		Parent:    parent,
+		Entries:   entries,
+		Truncated: truncated,
 	})
 }
 

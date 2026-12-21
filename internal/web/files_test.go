@@ -830,3 +830,26 @@ func TestTerminalFileUploadRespectsSizeLimit(t *testing.T) {
 		t.Fatalf("流式超限上传失败后不应遗留临时文件：%v", leftovers)
 	}
 }
+
+func TestLimitRemoteFileList(t *testing.T) {
+	entries := make([]remoteFileEntry, maxRemoteFileListEntries+1)
+	for i := range entries {
+		entries[i].Name = fmt.Sprintf("file-%04d", i)
+	}
+	limited, truncated := limitRemoteFileList(entries)
+	if !truncated || len(limited) != maxRemoteFileListEntries {
+		t.Fatalf("超大目录应截断为 %d 项：truncated=%v len=%d", maxRemoteFileListEntries, truncated, len(limited))
+	}
+	if limited[0].Name != "file-0000" || limited[len(limited)-1].Name != "file-0499" {
+		t.Fatalf("截断应保留排序后的前 %d 项", maxRemoteFileListEntries)
+	}
+	limited[0].Name = "changed"
+	if entries[0].Name != "file-0000" {
+		t.Fatalf("截断结果应复制新切片，避免继续引用完整大数组")
+	}
+	small := []remoteFileEntry{{Name: "a"}}
+	limited, truncated = limitRemoteFileList(small)
+	if truncated || len(limited) != 1 || limited[0].Name != "a" {
+		t.Fatalf("小目录不应截断：%v %+v", truncated, limited)
+	}
+}

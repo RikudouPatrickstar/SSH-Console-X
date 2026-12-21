@@ -129,6 +129,7 @@
     filesModeTagEl: document.getElementById('files-mode-tag'),
     filesFollowButton: document.getElementById('files-follow'),
     filesPanelWarningEl: document.getElementById('files-panel-warning'),
+    filesTruncatedHintEl: document.getElementById('files-truncated-hint'),
     filesNoticeEl: document.getElementById('files-notice'),
     filesUploadButton: document.getElementById('files-upload-btn'),
     filesUploadInput: document.getElementById('files-upload-input'),

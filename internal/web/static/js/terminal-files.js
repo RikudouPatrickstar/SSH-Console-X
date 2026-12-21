@@ -232,8 +232,8 @@
             clearCommandCwdTimers(tab);
             clearPendingDirectoryRefresh(tab);
           }
-          // 命令可能只修改文件而不改变目录；目录未变化或正在浏览其他目录时静默刷新当前列表。
-          if (!cwdChanged || !tab.panelFollowCwd) {
+          // 命令可能只修改文件而不改变目录；大目录已关闭自动刷新，切换目录后按新目录重新判断。
+          if ((!cwdChanged || !tab.panelFollowCwd) && !tab.fileListTruncated) {
             requestSilentDirectoryRefresh(tab);
           }
         }
@@ -334,6 +334,9 @@
         els.filesPanelWarningEl.textContent = pauseMessage;
         els.filesPanelWarningEl.hidden = !pauseMessage;
       }
+      if (els.filesTruncatedHintEl) {
+        els.filesTruncatedHintEl.hidden = !tab.connected || paused || !tab.fileListTruncated;
+      }
       if (els.filesFollowButton) {
         els.filesFollowButton.hidden = tab.panelFollowCwd || !tab.connected || paused;
       }
@@ -397,6 +400,9 @@
       var seq = ++tab.loadSeq;
       var wasLoaded = tab.filesLoaded;
       var silent = Boolean(options.silent);
+      if (!silent) {
+        tab.fileListTruncated = false;
+      }
       tab.filesLoading = true;
       tab.filesError = '';
       if (tab === app.activeTab) {
@@ -420,6 +426,7 @@
         var unchanged = silent && wasLoaded && tab.browsePath === nextPath && tab.browseParent === nextParent && sameFileEntries(tab.fileEntries, entries);
         tab.filesLoading = false;
         tab.filesLoaded = true;
+        tab.fileListTruncated = Boolean(data.truncated);
         tab.browsePath = nextPath;
         tab.browseParent = nextParent;
         tab.fileEntries = entries;
