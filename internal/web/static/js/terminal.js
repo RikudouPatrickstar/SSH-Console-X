@@ -1134,6 +1134,12 @@
     paneEl.setAttribute('aria-label', name + ' SSH 终端');
     els.panesEl.appendChild(paneEl);
 
+    // FitAddon 只扣除终端元素自身的 padding，因此 xterm 必须挂载到无内边距的直接父容器，
+    // 外层 .terminal-container 负责边距和底部留白，避免计算行数时多算导致最后一行被裁切。
+    var hostEl = document.createElement('div');
+    hostEl.className = 'terminal-host';
+    paneEl.appendChild(hostEl);
+
     var tabEl = document.createElement('div');
     tabEl.className = 'terminal-tab';
     tabEl.setAttribute('role', 'tab');
@@ -1221,7 +1227,7 @@
         // Canvas 渲染器不可用时退回 xterm 默认渲染器。
       }
     }
-    terminal.open(paneEl);
+    terminal.open(hostEl);
 
     var tab = {
       id: id,
