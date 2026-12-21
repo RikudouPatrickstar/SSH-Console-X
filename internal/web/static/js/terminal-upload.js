@@ -284,7 +284,7 @@
         return;
       }
       if (tab.nestedSSH) {
-        addTransferFailure(tab, files[0].name, '终端正在运行嵌套 SSH，已暂停上传');
+        addTransferFailure(tab, files[0].name, '嵌套 SSH 中，已暂停上传');
         return;
       }
       var maxMB = app.maxUploadSizeMB;

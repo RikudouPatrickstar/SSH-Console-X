@@ -1230,7 +1230,7 @@
     var nestedBadge = document.createElement('span');
     nestedBadge.className = 'terminal-tab-nested';
     nestedBadge.textContent = 'SSH 中';
-    nestedBadge.title = '终端正在运行嵌套 SSH，标签仍显示原服务器';
+    nestedBadge.title = '正在运行嵌套 SSH';
     nestedBadge.hidden = true;
     var syncBadge = document.createElement('button');
     syncBadge.type = 'button';
