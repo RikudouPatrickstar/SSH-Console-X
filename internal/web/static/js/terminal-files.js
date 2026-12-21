@@ -165,16 +165,36 @@
       // 已开始处理本次命令的刷新，取消无输出兜底定时器，避免同一命令重复刷新。
       window.clearTimeout(tab.commandCwdTimer);
       tab.commandCwdTimer = null;
+      // 同一标签同时只允许一个命令刷新请求；期间收到的新输出只标记待补查。
+      if (tab.commandRefreshInFlight) {
+        tab.commandRefreshPending = true;
+        return;
+      }
+      tab.commandRefreshInFlight = true;
+      tab.commandRefreshPending = false;
+      var token = tab.commandCwdSeq;
       var previousCwd = tab.terminalCwd;
       refreshCwd(tab, { silent: true }).then(function (cwd) {
-        var cwdChanged = Boolean(previousCwd && cwd && cwd !== previousCwd);
-        if (tab.awaitingCommandCwd && cwdChanged) {
-          tab.awaitingCommandCwd = false;
-          clearCommandCwdTimers(tab);
+        tab.commandRefreshInFlight = false;
+        if (token === tab.commandCwdSeq && tab.awaitingCommandCwd) {
+          var cwdChanged = Boolean(previousCwd && cwd && cwd !== previousCwd);
+          if (cwdChanged) {
+            tab.awaitingCommandCwd = false;
+            clearCommandCwdTimers(tab);
+          }
+          if (tab === app.activeTab && app.filesPanelOpen && !isFilePanelPaused(tab)) {
+            // 命令可能只修改文件而不改变目录；目录未变化或正在浏览其他目录时静默刷新当前列表。
+            if (!cwdChanged || !tab.panelFollowCwd) {
+              loadFiles(tab, tab.panelFollowCwd ? null : (tab.browsePath || null), 0, { silent: true });
+            }
+          } else {
+            // 后台标签或面板未打开时标记过期，下次显示时再重新加载。
+            tab.filesLoaded = false;
+          }
         }
-        // 命令可能只修改文件而不改变目录，目录未变化时静默刷新当前列表。
-        if (!cwdChanged && tab === app.activeTab && app.filesPanelOpen && !isFilePanelPaused(tab)) {
-          loadFiles(tab, tab.panelFollowCwd ? null : (tab.browsePath || null), 0, { silent: true });
+        if (tab.awaitingCommandCwd && tab.commandRefreshPending) {
+          tab.commandRefreshPending = false;
+          refreshCwdForCommand(tab);
         }
       });
     }
@@ -182,6 +202,8 @@
     // 用户开始输入下一条命令时停止上一条命令的目录跟踪，避免输入回显反复触发刷新。
     function cancelCommandTracking(tab) {
       tab.awaitingCommandCwd = false;
+      tab.commandCwdSeq = (tab.commandCwdSeq || 0) + 1;
+      tab.commandRefreshPending = false;
       clearCommandCwdTimers(tab);
     }
 
@@ -202,6 +224,8 @@
       if (!(tab === app.activeTab && app.filesPanelOpen && !isFilePanelPaused(tab))) {
         tab.filesLoaded = false;
       }
+      tab.commandCwdSeq = (tab.commandCwdSeq || 0) + 1;
+      tab.commandRefreshPending = false;
       clearCommandCwdTimers(tab);
       tab.awaitingCommandCwd = true;
       tab.commandStartCwd = tab.terminalCwd;

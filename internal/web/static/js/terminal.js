@@ -1030,6 +1030,10 @@
     }
     if (app.activeTab) {
       app.activeTab.paneEl.hidden = true;
+      // 离开仍在执行命令的标签时标记目录过期，切回后重新加载。
+      if (app.activeTab.awaitingCommandCwd) {
+        app.activeTab.filesLoaded = false;
+      }
     }
     app.activeTab = tab;
     tab.paneEl.hidden = false;
