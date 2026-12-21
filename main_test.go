@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"net"
 	"path/filepath"
 	"testing"
 )
@@ -51,5 +53,28 @@ func TestResolveListenAddr(t *testing.T) {
 				t.Fatalf("resolveListenAddr(%q, %d) = %q，期望 %q", tc.override, tc.port, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestBindFirstRunPortSkipsOccupiedPort(t *testing.T) {
+	probe, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatalf("获取测试端口失败：%v", err)
+	}
+	occupiedPort := probe.Addr().(*net.TCPAddr).Port
+	_ = probe.Close()
+	occupied, err := net.Listen("tcp", fmt.Sprintf(":%d", occupiedPort))
+	if err != nil {
+		t.Skipf("测试端口已被占用，跳过：%v", err)
+	}
+	defer occupied.Close()
+
+	listener, addr, chosenPort, err := bindFirstRunPort(occupiedPort)
+	if err != nil {
+		t.Fatalf("首次启动选择端口失败：%v", err)
+	}
+	defer listener.Close()
+	if chosenPort == occupiedPort || addr != fmt.Sprintf(":%d", chosenPort) {
+		t.Fatalf("应跳过被占用端口 %d，实际监听 %s", occupiedPort, addr)
 	}
 }

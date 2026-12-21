@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -33,8 +34,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("初始化配置存储失败：%v", err)
 	}
-	listenAddr := resolveListenAddr(*addr, store.ServerConfig().Port)
-
 	// 按配置文件中的日志设置启用本地持久化：日志同时输出到控制台与日志目录。
 	logCfg := store.LogConfig()
 	logDir := resolveLogDir(store.DataDir(), logCfg.Dir)
@@ -44,11 +43,45 @@ func main() {
 	}
 	log.SetOutput(io.MultiWriter(os.Stderr, logWriter))
 
+	// 先完成端口绑定再输出启动信息；首次生成配置且端口被占用时自动选择后续可用端口。
+	overrideAddr := strings.TrimSpace(*addr)
+	listenAddr := ""
+	chosenPort := store.ServerConfig().Port
+	var listener net.Listener
+	var listenErr error
+	if overrideAddr == "" && !store.ConfigExistedAtOpen() {
+		listener, listenAddr, chosenPort, listenErr = bindFirstRunPort(store.ServerConfig().Port)
+	} else {
+		listenAddr = resolveListenAddr(overrideAddr, store.ServerConfig().Port)
+		listener, listenErr = net.Listen("tcp", listenAddr)
+	}
+	if listenErr != nil {
+		candidatePort := store.ServerConfig().Port
+		if overrideAddr == "" {
+			log.Printf("端口 %d 已被占用或无法监听，请修改 %s 的 server.port 或使用 -addr 指定其他地址：%v", candidatePort, store.ConfigPath(), listenErr)
+		} else {
+			log.Printf("无法监听 %s：%v", listenAddr, listenErr)
+		}
+		_ = logWriter.Close()
+		os.Exit(1)
+	}
+
 	handler, err := web.New(store)
 	if err != nil {
+		_ = listener.Close()
+		_ = logWriter.Close()
 		log.Fatalf("初始化 Web 服务失败：%v", err)
 	}
 	defer handler.Close()
+
+	if overrideAddr == "" && !store.ConfigExistedAtOpen() {
+		if err := store.SetServerPort(chosenPort); err != nil {
+			_ = listener.Close()
+			_ = logWriter.Close()
+			log.Printf("保存首次启动端口失败：%v", err)
+			os.Exit(1)
+		}
+	}
 
 	httpServer := &http.Server{
 		Addr:              listenAddr,
@@ -81,7 +114,7 @@ func main() {
 				log.Printf("初始化令牌：%s（请在初始化页面填写，系统初始化完成后自动失效）", token)
 			}
 		}
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
@@ -106,6 +139,31 @@ func main() {
 		_ = logWriter.Close()
 		os.Exit(1)
 	}
+}
+
+// firstRunPortAttempts 是首次启动端口被占用时依次尝试的端口数量。
+const firstRunPortAttempts = 10
+
+// bindFirstRunPort 在首次启动时从配置端口开始尝试绑定，全部占用后由系统分配可用端口。
+// 返回实际监听器、用于展示的监听地址和最终端口号。
+func bindFirstRunPort(startPort int) (net.Listener, string, int, error) {
+	for offset := 0; offset < firstRunPortAttempts; offset++ {
+		port := startPort + offset
+		if port > 65535 {
+			break
+		}
+		addr := fmt.Sprintf(":%d", port)
+		listener, err := net.Listen("tcp", addr)
+		if err == nil {
+			return listener, addr, port, nil
+		}
+	}
+	listener, err := net.Listen("tcp", ":0")
+	if err != nil {
+		return nil, "", 0, err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	return listener, fmt.Sprintf(":%d", port), port, nil
 }
 
 // resolveListenAddr 解析 HTTP 监听地址：优先使用命令行 -addr 覆盖值，

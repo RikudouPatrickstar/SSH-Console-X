@@ -104,6 +104,8 @@ go build -o ssh-console-x .
 | `-addr` | 空（使用 `config.yaml` 的 `server.port`） | 临时覆盖 HTTP 监听地址，例如 `-addr 127.0.0.1:8080` |
 | `-data` | `./data` | 数据目录，保存 `config.yaml`、`data.yaml` 与 `secret.key`；默认日志目录为同级的 `./logs` |
 
+首次启动且 `config.yaml` 不存在时，会从默认端口开始尝试 10 个连续端口，仍被占用则由系统分配可用端口并写入配置。已有配置或指定 `-addr` 时不会自动换端口，绑定失败会提示修改 `server.port` 或 `-addr`。
+
 ## 使用说明
 
 ### 角色权限

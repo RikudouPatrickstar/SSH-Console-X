@@ -83,6 +83,8 @@ type Store struct {
 	dataPath string
 	key      []byte
 	cfg      *Config
+	// configExisted 记录打开存储时 config.yaml 是否已经存在，用于首次启动自动选择可用端口。
+	configExisted bool
 }
 
 // defaultConfig 返回带有默认静态配置与空业务数据的内存配置。
@@ -126,6 +128,7 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	store.configExisted = configExists
 	dataRaw, dataExists, err := readOptionalFile(store.dataPath, "数据文件")
 	if err != nil {
 		return nil, err
@@ -432,6 +435,30 @@ func (s *Store) ProjectExchangeConfig() ProjectExchangeConfig {
 // ConfigPath 返回静态配置文件 config.yaml 的路径，便于日志输出。
 func (s *Store) ConfigPath() string {
 	return s.path
+}
+
+// ConfigExistedAtOpen 返回打开存储时 config.yaml 是否已经存在。
+func (s *Store) ConfigExistedAtOpen() bool {
+	return s.configExisted
+}
+
+// SetServerPort 更新并持久化 HTTP 监听端口，供首次启动自动选择可用端口后写回配置。
+func (s *Store) SetServerPort(port int) error {
+	if port < 1 || port > 65535 {
+		return errors.New("端口号必须在 1 到 65535 之间")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := clone(s.cfg)
+	if next == nil {
+		next = defaultConfig()
+	}
+	next.Server.Port = port
+	if err := s.saveConfig(next); err != nil {
+		return fmt.Errorf("保存配置文件失败：%w", err)
+	}
+	s.cfg = next
+	return nil
 }
 
 // DataPath 返回业务数据文件 data.yaml 的路径，便于日志输出。

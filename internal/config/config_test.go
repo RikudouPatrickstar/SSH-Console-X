@@ -2040,3 +2040,33 @@ func TestRenameServerGroupUpdatesAllServers(t *testing.T) {
 		t.Fatalf("分组重命名未持久化：%q", got.Group)
 	}
 }
+
+func TestSetServerPortPersistsConfig(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开存储失败：%v", err)
+	}
+	if store.ConfigExistedAtOpen() {
+		t.Fatalf("首次打开时 config.yaml 应不存在")
+	}
+	if err := store.SetServerPort(18080); err != nil {
+		t.Fatalf("保存端口失败：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.yaml")); err != nil {
+		t.Fatalf("保存端口后应生成 config.yaml：%v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开存储失败：%v", err)
+	}
+	if !reopened.ConfigExistedAtOpen() || reopened.ServerConfig().Port != 18080 {
+		t.Fatalf("重新打开后配置应存在且端口为 18080：%v %d", reopened.ConfigExistedAtOpen(), reopened.ServerConfig().Port)
+	}
+	if err := reopened.SetServerPort(0); err == nil {
+		t.Fatalf("非法端口应被拒绝")
+	}
+	if reopened.ServerConfig().Port != 18080 {
+		t.Fatalf("非法端口不应修改当前配置")
+	}
+}
