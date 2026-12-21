@@ -1428,8 +1428,8 @@
 
   // ===== 移动端滚动收起标题栏 =====
 
-  // 仅在窄屏移动端布局下启用标题栏自动收起，桌面端始终保持展开。
-  var mobileHeaderQuery = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
+  // 窄屏或触屏设备（含横屏手机）启用移动端交互，桌面设备始终保持展开。
+  var mobileHeaderQuery = window.matchMedia ? window.matchMedia('(max-width: 900px), (pointer: coarse)') : null;
   var headerHidden = false;
   var lastHeaderToggleAt = 0;
   var headerScrollLockUntil = 0;
@@ -1447,6 +1447,10 @@
   // 根据当前视口/设备模拟状态同步已有终端的字体、回滚缓冲与光标闪烁设置。
   function applyTerminalResponsiveOptions() {
     var mobile = isMobileTerminalLayout();
+    // 从移动端布局切回桌面端时恢复展开状态，避免标题栏一直隐藏。
+    if (!mobile && headerHidden) {
+      setTerminalHeaderHidden(false);
+    }
     var targetFontSize = mobile ? MOBILE_FONT_SIZE : DESKTOP_FONT_SIZE;
     var targetScrollback = mobile ? MOBILE_SCROLLBACK : DESKTOP_SCROLLBACK;
     var targetCursorBlink = !mobile;
