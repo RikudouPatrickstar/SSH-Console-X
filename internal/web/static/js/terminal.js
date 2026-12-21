@@ -1840,6 +1840,11 @@
   if (els.filesRefreshButton) {
     els.filesRefreshButton.addEventListener('click', app.files.refreshFiles);
   }
+  if (els.filesListEl) {
+    els.filesListEl.addEventListener('scroll', function () {
+      app.files.loadMoreFilesIfNeeded();
+    }, { passive: true });
+  }
   if (els.filesUpButton) {
     els.filesUpButton.addEventListener('click', app.files.goToParentDirectory);
   }

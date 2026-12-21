@@ -9,6 +9,8 @@
     var els = app.els;
     // 持续输出的命令执行期间，限制自动目录刷新的最小间隔，避免不断读取和解析大目录。
     var AUTO_DIRECTORY_REFRESH_INTERVAL_MS = 1500;
+    // 文件列表每次只向页面追加一小批，滚动接近底部时再继续渲染。
+    var FILE_RENDER_BATCH_SIZE = 80;
 
     // 嵌套 SSH 或终端当前用户与登录账号不一致时，文件面板与实际终端权限不匹配，需要暂停。
     function isFilePanelPaused(tab) {
@@ -574,11 +576,133 @@
       els.filesListEl.appendChild(empty);
     }
 
+    function createFileRow(entry) {
+      var row;
+      if (entry.isDir) {
+        row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'file-row file-row-dir';
+        row.title = '打开目录 ' + entry.name;
+        row.addEventListener('click', function () {
+          openDirectory(entry.name);
+        });
+      } else {
+        row = document.createElement('div');
+        row.className = 'file-row file-row-file';
+        row.setAttribute('role', 'listitem');
+      }
+
+      var icon = document.createElement('span');
+      icon.className = 'file-icon ' + (entry.isDir ? 'file-icon-dir' : 'file-icon-file');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = entry.isDir ? utils.FOLDER_ICON : utils.FILE_ICON;
+      row.appendChild(icon);
+
+      var info = document.createElement('span');
+      info.className = 'file-info';
+      var nameEl = document.createElement('span');
+      nameEl.className = 'file-name';
+      nameEl.textContent = entry.name;
+      nameEl.title = entry.name;
+      var metaEl = document.createElement('span');
+      metaEl.className = 'file-meta';
+      var metaParts = [];
+      if (!entry.isDir) {
+        metaParts.push(utils.formatSize(entry.size));
+      } else {
+        metaParts.push('目录');
+      }
+      var timeText = utils.formatTime(entry.modTime);
+      if (timeText) {
+        metaParts.push(timeText);
+      }
+      if (entry.isSymlink) {
+        metaParts.push('链接');
+      }
+      metaEl.textContent = metaParts.join(' · ');
+      info.appendChild(nameEl);
+      info.appendChild(metaEl);
+      row.appendChild(info);
+
+      if (entry.isDir) {
+        var arrow = document.createElement('span');
+        arrow.className = 'file-go';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '›';
+        row.appendChild(arrow);
+      } else {
+        var downloadButton = document.createElement('button');
+        downloadButton.type = 'button';
+        downloadButton.className = 'file-download-btn';
+        downloadButton.textContent = '下载';
+        downloadButton.title = '下载 ' + entry.name;
+        downloadButton.setAttribute('aria-label', '下载 ' + entry.name);
+        downloadButton.disabled = !app.activeTab || !app.activeTab.connected || isFilePanelPaused(app.activeTab);
+        downloadButton.addEventListener('click', function (event) {
+          event.stopPropagation();
+          downloadEntry(entry);
+        });
+        row.appendChild(downloadButton);
+      }
+      return row;
+    }
+
+    function updateFileListFooter(tab) {
+      var hasMore = tab.renderedFileCount < tab.fileEntries.length;
+      if (!hasMore) {
+        if (tab.fileListFooterEl && tab.fileListFooterEl.parentNode) {
+          tab.fileListFooterEl.parentNode.removeChild(tab.fileListFooterEl);
+        }
+        tab.fileListFooterEl = null;
+        return;
+      }
+      if (!tab.fileListFooterEl) {
+        tab.fileListFooterEl = document.createElement('div');
+        tab.fileListFooterEl.className = 'files-more-hint';
+        tab.fileListFooterEl.textContent = '继续向下滚动加载更多';
+        els.filesListEl.appendChild(tab.fileListFooterEl);
+      }
+    }
+
+    function appendFileRows(tab, limit) {
+      var end = Math.min(tab.fileEntries.length, tab.renderedFileCount + limit);
+      if (end <= tab.renderedFileCount) {
+        return;
+      }
+      var fragment = document.createDocumentFragment();
+      for (var i = tab.renderedFileCount; i < end; i++) {
+        fragment.appendChild(createFileRow(tab.fileEntries[i]));
+      }
+      if (tab.fileListFooterEl && tab.fileListFooterEl.parentNode === els.filesListEl) {
+        els.filesListEl.insertBefore(fragment, tab.fileListFooterEl);
+      } else {
+        els.filesListEl.appendChild(fragment);
+      }
+      tab.renderedFileCount = end;
+      updateFileListFooter(tab);
+    }
+
+    function loadMoreFilesIfNeeded() {
+      var tab = app.activeTab;
+      if (!tab || !app.filesPanelOpen || tab.closed || tab.filesLoading || isFilePanelPaused(tab)) {
+        return;
+      }
+      if (tab.renderedFileCount >= tab.fileEntries.length) {
+        return;
+      }
+      var list = els.filesListEl;
+      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 120) {
+        appendFileRows(tab, FILE_RENDER_BATCH_SIZE);
+      }
+    }
+
     function renderFileList(tab) {
       if (!els.filesListEl || tab !== app.activeTab || !app.filesPanelOpen) {
         return;
       }
       els.filesListEl.textContent = '';
+      tab.fileListFooterEl = null;
+      tab.renderedFileCount = 0;
       if (!tab.connected) {
         appendFileEmptyState('终端已断开，请重新连接。');
         return;
@@ -612,79 +736,7 @@
         appendFileEmptyState('当前目录为空，可上传或拖入文件。');
         return;
       }
-
-      var fragment = document.createDocumentFragment();
-      tab.fileEntries.forEach(function (entry) {
-        var row;
-        if (entry.isDir) {
-          row = document.createElement('button');
-          row.type = 'button';
-          row.className = 'file-row file-row-dir';
-          row.title = '打开目录 ' + entry.name;
-          row.addEventListener('click', function () {
-            openDirectory(entry.name);
-          });
-        } else {
-          row = document.createElement('div');
-          row.className = 'file-row file-row-file';
-          row.setAttribute('role', 'listitem');
-        }
-
-        var icon = document.createElement('span');
-        icon.className = 'file-icon ' + (entry.isDir ? 'file-icon-dir' : 'file-icon-file');
-        icon.setAttribute('aria-hidden', 'true');
-        icon.innerHTML = entry.isDir ? utils.FOLDER_ICON : utils.FILE_ICON;
-        row.appendChild(icon);
-
-        var info = document.createElement('span');
-        info.className = 'file-info';
-        var nameEl = document.createElement('span');
-        nameEl.className = 'file-name';
-        nameEl.textContent = entry.name;
-        nameEl.title = entry.name;
-        var metaEl = document.createElement('span');
-        metaEl.className = 'file-meta';
-        var metaParts = [];
-        if (!entry.isDir) {
-          metaParts.push(utils.formatSize(entry.size));
-        } else {
-          metaParts.push('目录');
-        }
-        var timeText = utils.formatTime(entry.modTime);
-        if (timeText) {
-          metaParts.push(timeText);
-        }
-        if (entry.isSymlink) {
-          metaParts.push('链接');
-        }
-        metaEl.textContent = metaParts.join(' · ');
-        info.appendChild(nameEl);
-        info.appendChild(metaEl);
-        row.appendChild(info);
-
-        if (entry.isDir) {
-          var arrow = document.createElement('span');
-          arrow.className = 'file-go';
-          arrow.setAttribute('aria-hidden', 'true');
-          arrow.textContent = '›';
-          row.appendChild(arrow);
-        } else {
-          var downloadButton = document.createElement('button');
-          downloadButton.type = 'button';
-          downloadButton.className = 'file-download-btn';
-          downloadButton.textContent = '下载';
-          downloadButton.title = '下载 ' + entry.name;
-          downloadButton.setAttribute('aria-label', '下载 ' + entry.name);
-          downloadButton.disabled = !tab.connected || isFilePanelPaused(tab);
-          downloadButton.addEventListener('click', function (event) {
-            event.stopPropagation();
-            downloadEntry(entry);
-          });
-          row.appendChild(downloadButton);
-        }
-        fragment.appendChild(row);
-      });
-      els.filesListEl.appendChild(fragment);
+      appendFileRows(tab, FILE_RENDER_BATCH_SIZE);
     }
 
     // 暂停原因出现时终止目录加载并清空状态；原因全部解除后重新加载原服务器目录。
@@ -786,6 +838,7 @@
       followTerminalCwd: followTerminalCwd,
       goToParentDirectory: goToParentDirectory,
       renderFileList: renderFileList,
+      loadMoreFilesIfNeeded: loadMoreFilesIfNeeded,
       openFilesPanel: openFilesPanel,
       closeFilesPanel: closeFilesPanel
     };
