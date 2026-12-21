@@ -253,6 +253,7 @@ func (s *Server) routes() http.Handler {
 	// 终端文件传输接口（使用当前终端会话的 SSH/SFTP 连接）
 	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/cwd", s.handleFileCwd)
 	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/list", s.handleFileList)
+	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/stat", s.handleFileStat)
 	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/download", s.handleFileDownload)
 	mux.HandleFunc("POST /api/projects/{id}/servers/{serverID}/files/upload", s.handleFileUpload)
 

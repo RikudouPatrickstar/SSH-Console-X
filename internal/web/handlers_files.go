@@ -340,6 +340,48 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleFileStat 确认指定远程文件或目录是否存在及其类型，用于下载前校验。
+func (s *Server) handleFileStat(w http.ResponseWriter, r *http.Request) {
+	_, _, ctx, ok := s.authenticateFileRequest(w, r)
+	if !ok {
+		return
+	}
+	requestedPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if requestedPath == "" {
+		writeJSONError(w, http.StatusBadRequest, "缺少文件路径。", "missing_path")
+		return
+	}
+	client, err := ctx.sftpClient()
+	if err != nil {
+		writeRemoteError(w, err)
+		return
+	}
+	cwd, cwdErr := ctx.currentWorkingDir()
+	needsCwd := !strings.HasPrefix(requestedPath, "/")
+	if cwdErr != nil && needsCwd {
+		writeRemoteError(w, cwdErr)
+		return
+	}
+	if cwdErr != nil {
+		cwd = ""
+	}
+	remotePath, err := normalizeRemotePath(requestedPath, cwd)
+	if err != nil {
+		writeRemoteError(w, err)
+		return
+	}
+	info, err := client.Stat(remotePath)
+	if err != nil {
+		writeRemoteError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path":   remotePath,
+		"is_dir": info.IsDir(),
+		"size":   info.Size(),
+	})
+}
+
 // handleFileDownload 将远程文件以流式下载的方式返回给浏览器。
 func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 	_, user, ctx, ok := s.authenticateFileRequest(w, r)

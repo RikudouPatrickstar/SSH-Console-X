@@ -30,6 +30,42 @@
       return '';
     }
 
+    var filesNoticeTimer = null;
+
+    // 在文件面板显示一次性错误提示，数秒后自动消失。
+    function showFilesNotice(message) {
+      if (!els.filesNoticeEl) {
+        return;
+      }
+      window.clearTimeout(filesNoticeTimer);
+      filesNoticeTimer = null;
+      els.filesNoticeEl.textContent = message || '';
+      els.filesNoticeEl.hidden = !message;
+      if (message) {
+        filesNoticeTimer = window.setTimeout(function () {
+          filesNoticeTimer = null;
+          els.filesNoticeEl.hidden = true;
+        }, 4000);
+      }
+    }
+
+    // 比较两次目录内容是否一致，一致时静默刷新不重建列表 DOM。
+    function sameFileEntries(left, right) {
+      if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+        return false;
+      }
+      for (var i = 0; i < left.length; i++) {
+        var a = left[i] || {};
+        var b = right[i] || {};
+        if (a.name !== b.name || Boolean(a.isDir) !== Boolean(b.isDir) ||
+          Boolean(a.isSymlink) !== Boolean(b.isSymlink) || a.size !== b.size ||
+          a.modTime !== b.modTime || a.mode !== b.mode) {
+          return false;
+        }
+      }
+      return true;
+    }
+
     function setTerminalCwd(tab, newCwd, forceReload) {
       if (!newCwd) {
         return;
@@ -126,10 +162,16 @@
       if (!tab.awaitingCommandCwd || !tab.connected || tab.closed) {
         return;
       }
+      var previousCwd = tab.terminalCwd;
       refreshCwd(tab, { silent: true }).then(function (cwd) {
-        if (tab.awaitingCommandCwd && cwd && cwd !== tab.commandStartCwd) {
+        var cwdChanged = Boolean(previousCwd && cwd && cwd !== previousCwd);
+        if (tab.awaitingCommandCwd && cwdChanged) {
           tab.awaitingCommandCwd = false;
           clearCommandCwdTimers(tab);
+        }
+        // 命令可能只修改文件而不改变目录，目录未变化时静默刷新当前列表。
+        if (!cwdChanged && tab === app.activeTab && app.filesPanelOpen && !isFilePanelPaused(tab)) {
+          loadFiles(tab, tab.panelFollowCwd ? null : (tab.browsePath || null), 0, { silent: true });
         }
       });
     }
@@ -146,6 +188,10 @@
     function scheduleCwdRefreshAfterCommand(tab) {
       if (isFilePanelPaused(tab)) {
         return;
+      }
+      // 当前文件面板保持显示时等待命令结束后静默刷新；其他情况标记为过期，切回时再加载。
+      if (!(tab === app.activeTab && app.filesPanelOpen && !isFilePanelPaused(tab))) {
+        tab.filesLoaded = false;
       }
       clearCommandCwdTimers(tab);
       tab.awaitingCommandCwd = true;
@@ -238,6 +284,7 @@
       if (!tab) {
         return;
       }
+      showFilesNotice('');
       updateFilesConnectionUI(tab);
       updatePathDisplay(tab);
       updateModeUI(tab);
@@ -246,8 +293,9 @@
       }
     }
 
-    function loadFiles(tab, requestedPath, retryCount) {
+    function loadFiles(tab, requestedPath, retryCount, options) {
       retryCount = retryCount || 0;
+      options = options || {};
       if (!tab.connected || isFilePanelPaused(tab)) {
         tab.filesLoading = false;
         tab.filesError = '';
@@ -267,11 +315,13 @@
         return Promise.resolve();
       }
       var seq = ++tab.loadSeq;
+      var wasLoaded = tab.filesLoaded;
+      var silent = Boolean(options.silent);
       tab.filesLoading = true;
       tab.filesError = '';
       if (tab === app.activeTab) {
         updateModeUI(tab);
-        if (app.filesPanelOpen) {
+        if (app.filesPanelOpen && !silent) {
           renderFileList(tab);
         }
       }
@@ -284,11 +334,15 @@
         if (seq !== tab.loadSeq || tab.closed) {
           return;
         }
+        var entries = Array.isArray(data.entries) ? data.entries : [];
+        var nextPath = data.path || '';
+        var nextParent = data.parent || '';
+        var unchanged = silent && wasLoaded && tab.browsePath === nextPath && tab.browseParent === nextParent && sameFileEntries(tab.fileEntries, entries);
         tab.filesLoading = false;
         tab.filesLoaded = true;
-        tab.browsePath = data.path || '';
-        tab.browseParent = data.parent || '';
-        tab.fileEntries = Array.isArray(data.entries) ? data.entries : [];
+        tab.browsePath = nextPath;
+        tab.browseParent = nextParent;
+        tab.fileEntries = entries;
         if (data.cwd) {
           var changed = data.cwd !== tab.terminalCwd;
           tab.terminalCwd = data.cwd;
@@ -306,7 +360,7 @@
           updateCwdDisplays(tab);
           updatePathDisplay(tab);
           updateModeUI(tab);
-          if (app.filesPanelOpen) {
+          if (app.filesPanelOpen && !unchanged) {
             renderFileList(tab);
           }
         }
@@ -331,7 +385,7 @@
           }
           window.setTimeout(function () {
             if (tab.connected && seq === tab.loadSeq && !tab.closed) {
-              loadFiles(tab, requestedPath, retryCount + 1);
+              loadFiles(tab, requestedPath, retryCount + 1, options);
             }
           }, 250);
         } else {
@@ -393,14 +447,9 @@
       loadFiles(tab, tab.browseParent);
     }
 
-    function downloadEntry(entry) {
-      var tab = app.activeTab;
-      if (!tab || !tab.connected || isFilePanelPaused(tab)) {
-        return;
-      }
-      var fullPath = utils.joinRemotePath(tab.browsePath, entry.name);
+    function triggerDownload(tab, fullPath) {
       var url = utils.buildURL(tab, 'download', { path: fullPath });
-      // 使用隐藏 iframe 触发浏览器原生下载，避免失败时覆盖当前终端页面。
+      // 使用隐藏 iframe 触发浏览器原生下载，避免大文件整块读入内存或在失败时覆盖终端页面。
       var frame = document.createElement('iframe');
       frame.style.display = 'none';
       frame.src = url;
@@ -410,6 +459,35 @@
           frame.parentNode.removeChild(frame);
         }
       }, 60000);
+    }
+
+    function downloadEntry(entry) {
+      var tab = app.activeTab;
+      if (!tab || !tab.connected || isFilePanelPaused(tab)) {
+        return;
+      }
+      var directory = tab.browsePath;
+      var fullPath = utils.joinRemotePath(directory, entry.name);
+      // 下载前确认文件仍存在，避免列表过期时点击没有任何反馈。
+      utils.requestJSON(utils.buildURL(tab, 'stat', { path: fullPath })).then(function (data) {
+        if (tab.closed || tab !== app.activeTab || tab.browsePath !== directory || isFilePanelPaused(tab)) {
+          return;
+        }
+        if (data.is_dir) {
+          showFilesNotice('暂不支持直接下载目录');
+          return;
+        }
+        showFilesNotice('');
+        triggerDownload(tab, fullPath);
+      }).catch(function (error) {
+        if (tab.closed || tab !== app.activeTab) {
+          return;
+        }
+        showFilesNotice(error.code === 'not_found' ? '文件已不存在，已刷新列表' : (error.message || '下载失败，请重试'));
+        if (error.code === 'not_found') {
+          refreshFiles();
+        }
+      });
     }
 
     function appendFileEmptyState(text) {

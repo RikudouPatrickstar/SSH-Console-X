@@ -2833,6 +2833,16 @@ body.terminal-body {
   line-height: 1.5;
 }
 
+.files-notice {
+  margin: 0 14px 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .files-actions {
   display: flex;
   align-items: center;

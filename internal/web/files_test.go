@@ -489,6 +489,25 @@ func TestTerminalFileCwdAndListing(t *testing.T) {
 		t.Fatalf("子目录列表应包含 inner.txt：%s", string(body))
 	}
 
+	// 下载前校验：区分文件、目录与已删除路径
+	resp, body = env.doRequest(http.MethodGet, env.apiURL("stat", map[string]string{"path": "alpha.txt"}), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("查询文件状态失败：%d %s", resp.StatusCode, string(body))
+	}
+	var statResp struct {
+		IsDir bool  `json:"is_dir"`
+		Size  int64 `json:"size"`
+	}
+	if err := json.Unmarshal(body, &statResp); err != nil || statResp.IsDir || statResp.Size != 5 {
+		t.Fatalf("文件状态不正确：%s %v", string(body), err)
+	}
+	resp, body = env.doRequest(http.MethodGet, env.apiURL("stat", map[string]string{"path": "sub"}), nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"is_dir":true`) {
+		t.Fatalf("目录状态不正确：%d %s", resp.StatusCode, string(body))
+	}
+	resp, body = env.doRequest(http.MethodGet, env.apiURL("stat", map[string]string{"path": "deleted.txt"}), nil, nil)
+	decodeJSONError(t, resp, body, http.StatusNotFound, "not_found")
+
 	// 错误场景
 	resp, body = env.doRequest(http.MethodGet, env.apiURL("list", map[string]string{"path": "missing-dir"}), nil, nil)
 	decodeJSONError(t, resp, body, http.StatusNotFound, "not_found")
