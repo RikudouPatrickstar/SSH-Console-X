@@ -374,13 +374,41 @@
     }
   }
 
-  function updateTabState(tab, state, text) {
-    tab.status = state;
-    tab.el.root.setAttribute('data-state', state);
+  // 刷新标签的辅助文本与悬停提示，名称始终由服务器名称和当前用户组成。
+  function refreshTabLabel(tab) {
+    var text = tab.statusText || tabStatusLabel(tab.status);
     tab.el.root.setAttribute('aria-label', tab.group + ' · ' + tab.name + '，' + text);
     tab.el.root.title = tab.group + ' · ' + tab.name + (tab.address ? '（' + tab.address + '）' : '') + ' · ' + text;
+  }
+
+  function updateTabState(tab, state, text) {
+    tab.status = state;
+    tab.statusText = text;
+    tab.el.root.setAttribute('data-state', state);
+    refreshTabLabel(tab);
     tab.el.reconnect.hidden = !(state === 'error' || state === 'closed');
     updateSummary();
+  }
+
+  // 仅更新终端当前实际用户的显示，不改变配置的登录账号、会话权限或命令日志。
+  function setTabUser(tab, username) {
+    var nextUser = String(username || '').trim();
+    if (!tab || !nextUser || nextUser === tab.currentUser) {
+      return;
+    }
+    tab.currentUser = nextUser;
+    tab.name = tab.serverName + ' · ' + nextUser;
+    tab.address = nextUser + '@' + tab.hostPort;
+    if (tab.el.name) {
+      tab.el.name.textContent = tab.name;
+    }
+    refreshTabLabel(tab);
+    if (tab === app.activeTab) {
+      updateActiveHeader();
+    }
+    if (els.tabMenuPanel && !els.tabMenuPanel.hidden) {
+      renderTabMenu();
+    }
   }
 
   // 根据分组名称生成稳定配色索引，保证同一分组在本次终端页中颜色一致。
@@ -755,7 +783,9 @@
       if (!message || !message.type) {
         return;
       }
-      if (message.type === 'connected') {
+      if (message.type === 'user') {
+        setTabUser(tab, message.username);
+      } else if (message.type === 'connected') {
         tab.failed = false;
         tab.autoReconnect = true;
         tab.reconnectAttempts = 0;
@@ -840,6 +870,8 @@
     tab.remoteClosed = false;
     tab.autoReconnect = true;
     setConnected(tab, false);
+    // 重连会建立新的 SSH 会话，先恢复为配置的登录账号，待服务端识别后再更新当前用户。
+    setTabUser(tab, tab.accountUsername);
     updateTabState(tab, 'connecting', '正在连接…');
 
     var scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1122,9 +1154,13 @@
   function createTab(meta) {
     var id = meta.getAttribute('data-server-id') || '';
     var accountId = meta.getAttribute('data-account-id') || '';
-    var name = meta.getAttribute('data-server-name') || id;
+    var serverName = meta.getAttribute('data-server-name') || id;
+    var accountUsername = meta.getAttribute('data-account-username') || '';
+    var host = meta.getAttribute('data-server-host') || '';
+    var port = meta.getAttribute('data-server-port') || '';
+    var name = serverName + (accountUsername ? ' · ' + accountUsername : '');
     var group = meta.getAttribute('data-server-group') || '未分组';
-    var address = meta.getAttribute('data-server-address') || '';
+    var address = accountUsername + '@' + host + ':' + port;
     var token = meta.getAttribute('data-terminal-session') || '';
     var apiBase = '/api/projects/' + encodeURIComponent(projectId) + '/servers/' + encodeURIComponent(id) + '/files';
 
@@ -1232,6 +1268,10 @@
     var tab = {
       id: id,
       accountId: accountId,
+      serverName: serverName,
+      hostPort: host + ':' + port,
+      accountUsername: accountUsername,
+      currentUser: accountUsername,
       name: name,
       group: group,
       address: address,

@@ -430,6 +430,13 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 		return err
 	}
 
+	// 输出停滞后检测终端前台 Shell 用户；只在用户变化时通知页面，探测失败不影响终端。
+	userWatcher := newShellUserWatcher(tctx, writer)
+	if userWatcher != nil {
+		userWatcher.start()
+		defer userWatcher.stop()
+	}
+
 	// 将远程标准输出与标准错误转发到浏览器，并过滤内部的目录追踪控制序列。
 	var outputWG sync.WaitGroup
 	outputWG.Add(2)
@@ -455,6 +462,9 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 					if writeErr := writer.writeBinary(data); writeErr != nil {
 						outputFlow.ack(len(data))
 						return
+					}
+					if userWatcher != nil {
+						userWatcher.notify()
 					}
 				}
 			}
