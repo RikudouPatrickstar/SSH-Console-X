@@ -841,12 +841,14 @@
         tab.failed = true;
         tab.autoReconnect = false;
         setConnected(tab, false);
+        setTabNestedSSH(tab, false);
         updateTabState(tab, 'error', '连接失败');
         tab.terminal.write('\r\n\x1b[31m连接失败：' + message.message + '\x1b[0m\r\n');
       } else if (message.type === 'closed') {
         tab.remoteClosed = true;
         tab.autoReconnect = false;
         setConnected(tab, false);
+        setTabNestedSSH(tab, false);
         updateTabState(tab, 'closed', '已断开');
         tab.terminal.write('\r\n\x1b[33m' + (message.message || '远程会话已结束') + '\x1b[0m\r\n');
       }
@@ -893,12 +895,13 @@
     }
     window.clearTimeout(tab.reconnectTimer);
     tab.reconnectTimer = null;
+    // 先标记为未连接，关闭旧连接时不会因退出嵌套 SSH 而重新加载文件目录。
+    setConnected(tab, false);
     closeSocket(tab);
     tab.manualClose = false;
     tab.failed = false;
     tab.remoteClosed = false;
     tab.autoReconnect = true;
-    setConnected(tab, false);
     // 重连会建立新的 SSH 会话，先恢复为配置的登录账号和普通状态，待服务端识别后再更新。
     setTabUser(tab, tab.accountUsername);
     setTabNestedSSH(tab, false);
@@ -934,6 +937,7 @@
       if (!tab.failed) {
         tab.failed = true;
         setConnected(tab, false);
+        setTabNestedSSH(tab, false);
         updateTabState(tab, 'error', '连接异常');
       }
     };
@@ -979,8 +983,8 @@
     tab.autoReconnect = false;
     window.clearTimeout(tab.reconnectTimer);
     tab.reconnectTimer = null;
-    closeSocket(tab);
     setConnected(tab, false);
+    closeSocket(tab);
     updateTabState(tab, 'closed', '已断开');
     if (tab === app.activeTab && app.filesPanelOpen) {
       app.files.renderFileList(tab);

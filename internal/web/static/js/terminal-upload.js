@@ -388,6 +388,9 @@
         return;
       }
       event.preventDefault();
+      if (app.activeTab && app.activeTab.nestedSSH) {
+        return;
+      }
       dragDepth++;
       showDropOverlay();
       if (app.activeTab && app.activeTab.connected) {
@@ -401,7 +404,7 @@
       }
       event.preventDefault();
       if (event.dataTransfer) {
-        event.dataTransfer.dropEffect = 'copy';
+        event.dataTransfer.dropEffect = app.activeTab && app.activeTab.nestedSSH ? 'none' : 'copy';
       }
     });
 
