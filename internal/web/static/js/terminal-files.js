@@ -507,7 +507,7 @@
 
     // 嵌套 SSH 开始时终止目录加载并清空状态，避免继续显示加载中；退出后重新加载原服务器目录。
     function handleNestedSSHChange(tab, active) {
-      if (!tab) {
+      if (!tab || tab.closed) {
         return;
       }
       if (active) {
