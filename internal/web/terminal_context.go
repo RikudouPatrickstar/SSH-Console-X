@@ -115,6 +115,10 @@ type terminalContext struct {
 	cwdFallback bool
 	// sftpMu 串行化 SFTP 客户端的延迟创建，避免持有主锁执行网络握手。
 	sftpMu sync.Mutex
+	// userProbeMu 串行化用户探测并保护 procFSState，避免并发检查或重复执行远端命令。
+	userProbeMu sync.Mutex
+	// procFSState 缓存当前连接是否支持 Linux procfs：0 未检查、1 可用、2 不支持。
+	procFSState uint8
 }
 
 // setPID 记录首次从终端输出中解析到的 Shell 进程号，返回是否为首次设置。

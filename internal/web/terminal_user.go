@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode"
@@ -22,6 +23,13 @@ const (
 
 // errShellUserPending 表示终端 Shell 进程尚未就绪或前台进程不是本机交互式 Shell。
 var errShellUserPending = errors.New("当前无法识别终端用户")
+
+// Linux procfs 探测能力在当前终端连接内的缓存状态。
+const (
+	procFSStateUnknown uint8 = iota
+	procFSStateAvailable
+	procFSStateUnsupported
+)
 
 // shellUserProbeScript 根据登录 Shell 进程号查找终端前台进程组。
 // 只有前台进程是交互式 Shell 时才输出其有效用户对应的用户名；普通提权命令不会改变标签用户。
@@ -70,9 +78,47 @@ func parseShellUserProbeOutput(output []byte) (string, error) {
 	return value, nil
 }
 
-// probeShellUser 通过独立的 SSH exec 通道读取终端前台 Shell 的有效用户。
-// 探测失败时返回错误，由调用方保持当前标签不变，不影响终端输入输出。
+// looksLikeLinuxProcStat 判断读取到的内容是否符合 Linux /proc/<pid>/stat 的基本格式。
+func looksLikeLinuxProcStat(data []byte) bool {
+	text := string(data)
+	open := strings.Index(text, " (")
+	close := strings.LastIndex(text, ") ")
+	return open > 0 && close > open+2
+}
+
+// detectLinuxProcFS 通过 SFTP 读取 /proc/self/stat，确认远端提供兼容 Linux 的 procfs。
+// 非 Linux 系统不会因此执行任何 POSIX Shell 探测命令。
+func (c *terminalContext) detectLinuxProcFS() bool {
+	client, err := c.sftpClient()
+	if err != nil {
+		return false
+	}
+	file, err := client.Open("/proc/self/stat")
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	buffer := make([]byte, 256)
+	n, readErr := file.Read(buffer)
+	if n == 0 || (readErr != nil && !errors.Is(readErr, io.EOF)) {
+		return false
+	}
+	return looksLikeLinuxProcStat(buffer[:n])
+}
+
+// probeShellUser 在确认远端支持 Linux procfs 后，通过独立 SSH exec 通道读取终端前台 Shell 的有效用户。
+// 不支持的系统或任何探测失败都会返回错误，由调用方保持当前标签不变，不影响终端输入输出。
 func (c *terminalContext) probeShellUser(ctx context.Context) (string, error) {
+	return c.probeShellUserWith(ctx, c.detectLinuxProcFS)
+}
+
+// probeShellUserWith 使用可替换的能力检测函数执行探测，并缓存“不支持”结果避免重复检查。
+func (c *terminalContext) probeShellUserWith(ctx context.Context, detectLinuxProcFS func() bool) (string, error) {
+	c.userProbeMu.Lock()
+	defer c.userProbeMu.Unlock()
+	if c.procFSState == procFSStateUnsupported {
+		return "", errShellUserPending
+	}
 	c.mu.Lock()
 	pid := c.pid
 	client := c.client
@@ -80,6 +126,13 @@ func (c *terminalContext) probeShellUser(ctx context.Context) (string, error) {
 	c.mu.Unlock()
 	if closed || client == nil || pid <= 0 {
 		return "", errShellUserPending
+	}
+	if c.procFSState == procFSStateUnknown {
+		if detectLinuxProcFS == nil || !detectLinuxProcFS() {
+			c.procFSState = procFSStateUnsupported
+			return "", errShellUserPending
+		}
+		c.procFSState = procFSStateAvailable
 	}
 	command, err := shellUserProbeCommand(pid)
 	if err != nil {
