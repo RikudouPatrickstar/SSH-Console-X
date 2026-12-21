@@ -997,6 +997,8 @@
     utils.sendInput(tab, data);
     if (utils.hasNewline(data)) {
       app.files.scheduleCwdRefreshAfterCommand(tab);
+    } else {
+      app.files.cancelCommandTracking(tab);
     }
     if (!app.syncInputEnabled || !tab.syncEnabled) {
       return;
@@ -1008,6 +1010,8 @@
       utils.sendInput(other, data);
       if (utils.hasNewline(data)) {
         app.files.scheduleCwdRefreshAfterCommand(other);
+      } else {
+        app.files.cancelCommandTracking(other);
       }
     });
   }

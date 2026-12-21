@@ -162,6 +162,9 @@
       if (!tab.awaitingCommandCwd || !tab.connected || tab.closed) {
         return;
       }
+      // 已开始处理本次命令的刷新，取消无输出兜底定时器，避免同一命令重复刷新。
+      window.clearTimeout(tab.commandCwdTimer);
+      tab.commandCwdTimer = null;
       var previousCwd = tab.terminalCwd;
       refreshCwd(tab, { silent: true }).then(function (cwd) {
         var cwdChanged = Boolean(previousCwd && cwd && cwd !== previousCwd);
@@ -174,6 +177,12 @@
           loadFiles(tab, tab.panelFollowCwd ? null : (tab.browsePath || null), 0, { silent: true });
         }
       });
+    }
+
+    // 用户开始输入下一条命令时停止上一条命令的目录跟踪，避免输入回显反复触发刷新。
+    function cancelCommandTracking(tab) {
+      tab.awaitingCommandCwd = false;
+      clearCommandCwdTimers(tab);
     }
 
     function clearCommandCwdTimers(tab) {
@@ -693,6 +702,7 @@
       noteTerminalOutput: noteTerminalOutput,
       clearCommandCwdTimers: clearCommandCwdTimers,
       scheduleCwdRefreshAfterCommand: scheduleCwdRefreshAfterCommand,
+      cancelCommandTracking: cancelCommandTracking,
       updatePathDisplay: updatePathDisplay,
       updateCwdDisplays: updateCwdDisplays,
       updateModeUI: updateModeUI,
