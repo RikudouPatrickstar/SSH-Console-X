@@ -7,6 +7,8 @@
   ns.initFiles = function (app) {
     var utils = ns.utils;
     var els = app.els;
+    // 持续输出的命令执行期间，限制自动目录刷新的最小间隔，避免不断读取和解析大目录。
+    var AUTO_DIRECTORY_REFRESH_INTERVAL_MS = 1500;
 
     // 嵌套 SSH 或终端当前用户与登录账号不一致时，文件面板与实际终端权限不匹配，需要暂停。
     function isFilePanelPaused(tab) {
@@ -47,6 +49,50 @@
           els.filesNoticeEl.hidden = true;
         }, 4000);
       }
+    }
+
+    function clearPendingDirectoryRefresh(tab) {
+      if (!tab) {
+        return;
+      }
+      if (tab.autoDirectoryRefreshTimer !== null && tab.autoDirectoryRefreshTimer !== undefined) {
+        window.clearTimeout(tab.autoDirectoryRefreshTimer);
+      }
+      tab.autoDirectoryRefreshTimer = null;
+      tab.autoDirectoryRefreshPending = false;
+    }
+
+    // 静默刷新当前目录；命令持续输出时合并请求并限制频率，避免重复读取远端目录和解析列表。
+    function requestSilentDirectoryRefresh(tab) {
+      if (tab !== app.activeTab || !app.filesPanelOpen || isFilePanelPaused(tab) || !tab.connected) {
+        tab.filesLoaded = false;
+        clearPendingDirectoryRefresh(tab);
+        return;
+      }
+      var now = Date.now();
+      var elapsed = now - (tab.lastAutoDirectoryRefreshAt || 0);
+      var wait = AUTO_DIRECTORY_REFRESH_INTERVAL_MS - elapsed;
+      if (wait > 0) {
+        tab.autoDirectoryRefreshPending = true;
+        if (tab.autoDirectoryRefreshTimer === null || tab.autoDirectoryRefreshTimer === undefined) {
+          tab.autoDirectoryRefreshTimer = window.setTimeout(function () {
+            tab.autoDirectoryRefreshTimer = null;
+            if (!tab.autoDirectoryRefreshPending) {
+              return;
+            }
+            tab.autoDirectoryRefreshPending = false;
+            if (tab.closed || tab !== app.activeTab || !app.filesPanelOpen || isFilePanelPaused(tab) || !tab.connected) {
+              return;
+            }
+            tab.lastAutoDirectoryRefreshAt = Date.now();
+            loadFiles(tab, tab.panelFollowCwd ? null : (tab.browsePath || null), 0, { silent: true });
+          }, wait);
+        }
+        return;
+      }
+      clearPendingDirectoryRefresh(tab);
+      tab.lastAutoDirectoryRefreshAt = now;
+      loadFiles(tab, tab.panelFollowCwd ? null : (tab.browsePath || null), 0, { silent: true });
     }
 
     // 比较两次目录内容是否一致，一致时静默刷新不重建列表 DOM。
@@ -181,15 +227,11 @@
           if (cwdChanged) {
             tab.awaitingCommandCwd = false;
             clearCommandCwdTimers(tab);
+            clearPendingDirectoryRefresh(tab);
           }
-          if (tab === app.activeTab && app.filesPanelOpen && !isFilePanelPaused(tab)) {
-            // 命令可能只修改文件而不改变目录；目录未变化或正在浏览其他目录时静默刷新当前列表。
-            if (!cwdChanged || !tab.panelFollowCwd) {
-              loadFiles(tab, tab.panelFollowCwd ? null : (tab.browsePath || null), 0, { silent: true });
-            }
-          } else {
-            // 后台标签或面板未打开时标记过期，下次显示时再重新加载。
-            tab.filesLoaded = false;
+          // 命令可能只修改文件而不改变目录；目录未变化或正在浏览其他目录时静默刷新当前列表。
+          if (!cwdChanged || !tab.panelFollowCwd) {
+            requestSilentDirectoryRefresh(tab);
           }
         }
         if (tab.awaitingCommandCwd && tab.commandRefreshPending) {
@@ -204,6 +246,7 @@
       tab.awaitingCommandCwd = false;
       tab.commandCwdSeq = (tab.commandCwdSeq || 0) + 1;
       tab.commandRefreshPending = false;
+      clearPendingDirectoryRefresh(tab);
       clearCommandCwdTimers(tab);
     }
 
@@ -226,6 +269,7 @@
       }
       tab.commandCwdSeq = (tab.commandCwdSeq || 0) + 1;
       tab.commandRefreshPending = false;
+      clearPendingDirectoryRefresh(tab);
       clearCommandCwdTimers(tab);
       tab.awaitingCommandCwd = true;
       tab.commandStartCwd = tab.terminalCwd;
@@ -569,6 +613,7 @@
         return;
       }
 
+      var fragment = document.createDocumentFragment();
       tab.fileEntries.forEach(function (entry) {
         var row;
         if (entry.isDir) {
@@ -637,8 +682,9 @@
           });
           row.appendChild(downloadButton);
         }
-        els.filesListEl.appendChild(row);
+        fragment.appendChild(row);
       });
+      els.filesListEl.appendChild(fragment);
     }
 
     // 暂停原因出现时终止目录加载并清空状态；原因全部解除后重新加载原服务器目录。
@@ -659,6 +705,7 @@
         tab.awaitingCommandCwd = false;
         window.clearTimeout(tab.cwdRetryTimer);
         tab.cwdRetryTimer = null;
+        clearPendingDirectoryRefresh(tab);
         clearCommandCwdTimers(tab);
         if (app.uploads && app.uploads.cancelTabTransfers) {
           app.uploads.cancelTabTransfers(tab);
