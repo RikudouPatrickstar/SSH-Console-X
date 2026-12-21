@@ -128,7 +128,7 @@
     filesConnectionEl: document.getElementById('files-connection'),
     filesModeTagEl: document.getElementById('files-mode-tag'),
     filesFollowButton: document.getElementById('files-follow'),
-    filesNestedWarningEl: document.getElementById('files-nested-warning'),
+    filesPanelWarningEl: document.getElementById('files-panel-warning'),
     filesUploadButton: document.getElementById('files-upload-btn'),
     filesUploadInput: document.getElementById('files-upload-input'),
     filesListEl: document.getElementById('files-list'),
@@ -406,6 +406,7 @@
       tab.el.name.textContent = tab.name;
     }
     refreshTabLabel(tab);
+    app.files.syncFilePanelAccess(tab);
     if (tab === app.activeTab) {
       updateActiveHeader();
     }
@@ -414,7 +415,7 @@
     }
   }
 
-  // 终端运行嵌套 SSH 时暂停文件传输并明确提示文件面板仍指向原服务器。
+  // 终端运行嵌套 SSH 时更新标签保护提示，并同步文件面板暂停状态。
   function setTabNestedSSH(tab, active) {
     var next = Boolean(active);
     if (!tab || tab.nestedSSH === next) {
@@ -425,13 +426,10 @@
       tab.el.nested.hidden = !next;
     }
     refreshTabLabel(tab);
-    if (next) {
-      app.uploads.cancelTabTransfers(tab);
-    }
+    app.files.syncFilePanelAccess(tab);
     if (tab === app.activeTab) {
       updateActiveHeader();
     }
-    app.files.handleNestedSSHChange(tab, next);
     if (els.tabMenuPanel && !els.tabMenuPanel.hidden) {
       renderTabMenu();
     }
@@ -1314,6 +1312,7 @@
       accountUsername: accountUsername,
       currentUser: accountUsername,
       nestedSSH: false,
+      filePanelPaused: false,
       name: name,
       group: group,
       address: address,

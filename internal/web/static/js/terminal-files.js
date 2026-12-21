@@ -8,6 +8,28 @@
     var utils = ns.utils;
     var els = app.els;
 
+    // 嵌套 SSH 或终端当前用户与登录账号不一致时，文件面板与实际终端权限不匹配，需要暂停。
+    function isFilePanelPaused(tab) {
+      if (!tab) {
+        return false;
+      }
+      return Boolean(tab.nestedSSH || (tab.currentUser && tab.accountUsername && tab.currentUser !== tab.accountUsername));
+    }
+
+    // 暂停原因只显示一条，嵌套 SSH 优先于用户切换提示；未连接时不显示。
+    function filePanelPauseMessage(tab) {
+      if (!tab || !tab.connected) {
+        return '';
+      }
+      if (tab.nestedSSH) {
+        return '终端正在运行嵌套 SSH，文件面板已暂停';
+      }
+      if (tab.currentUser && tab.accountUsername && tab.currentUser !== tab.accountUsername) {
+        return '当前用户 ' + tab.currentUser + '，文件面板使用登录账号 ' + tab.accountUsername + '，已暂停';
+      }
+      return '';
+    }
+
     function setTerminalCwd(tab, newCwd, forceReload) {
       if (!newCwd) {
         return;
@@ -36,7 +58,7 @@
 
     function refreshCwd(tab, options) {
       options = options || {};
-      if (!tab.connected || !tab.token || tab.nestedSSH) {
+      if (!tab.connected || !tab.token || isFilePanelPaused(tab)) {
         return Promise.resolve(tab.terminalCwd);
       }
       var seq = ++tab.cwdSeq;
@@ -72,7 +94,7 @@
     // 若命令长时间运行，则在后续输出到来时继续刷新，直到发现目录变化或超时结束。
     function noteTerminalOutput(tab) {
       tab.lastTerminalOutputAt = Date.now();
-      if (!tab.awaitingCommandCwd || tab.nestedSSH) {
+      if (!tab.awaitingCommandCwd || isFilePanelPaused(tab)) {
         return;
       }
       window.clearTimeout(tab.commandCwdTimer);
@@ -122,7 +144,7 @@
     }
 
     function scheduleCwdRefreshAfterCommand(tab) {
-      if (tab.nestedSSH) {
+      if (isFilePanelPaused(tab)) {
         return;
       }
       clearCommandCwdTimers(tab);
@@ -169,10 +191,12 @@
       if (tab !== app.activeTab) {
         return;
       }
+      var paused = isFilePanelPaused(tab);
+      var pauseMessage = filePanelPauseMessage(tab);
       if (els.filesModeTagEl) {
         if (!tab.connected) {
           els.filesModeTagEl.textContent = '终端未连接';
-        } else if (tab.nestedSSH) {
+        } else if (paused) {
           els.filesModeTagEl.textContent = '原服务器目录';
         } else if (tab.panelFollowCwd) {
           els.filesModeTagEl.textContent = '跟随终端目录';
@@ -180,20 +204,21 @@
           els.filesModeTagEl.textContent = '正在浏览其他目录';
         }
       }
-      if (els.filesNestedWarningEl) {
-        els.filesNestedWarningEl.hidden = !tab.nestedSSH;
+      if (els.filesPanelWarningEl) {
+        els.filesPanelWarningEl.textContent = pauseMessage;
+        els.filesPanelWarningEl.hidden = !pauseMessage;
       }
       if (els.filesFollowButton) {
-        els.filesFollowButton.hidden = tab.panelFollowCwd || !tab.connected || tab.nestedSSH;
+        els.filesFollowButton.hidden = tab.panelFollowCwd || !tab.connected || paused;
       }
       if (els.filesUploadButton) {
-        els.filesUploadButton.disabled = !tab.connected || tab.filesLoading || tab.nestedSSH;
+        els.filesUploadButton.disabled = !tab.connected || tab.filesLoading || paused;
       }
       if (els.filesUpButton) {
-        els.filesUpButton.disabled = !tab.connected || tab.filesLoading || !tab.browseParent || tab.nestedSSH;
+        els.filesUpButton.disabled = !tab.connected || tab.filesLoading || !tab.browseParent || paused;
       }
       if (els.filesRefreshButton) {
-        els.filesRefreshButton.disabled = !tab.connected || tab.filesLoading || tab.nestedSSH;
+        els.filesRefreshButton.disabled = !tab.connected || tab.filesLoading || paused;
       }
     }
 
@@ -223,7 +248,7 @@
 
     function loadFiles(tab, requestedPath, retryCount) {
       retryCount = retryCount || 0;
-      if (!tab.connected || tab.nestedSSH) {
+      if (!tab.connected || isFilePanelPaused(tab)) {
         tab.filesLoading = false;
         tab.filesError = '';
         if (tab === app.activeTab && app.filesPanelOpen) {
@@ -322,7 +347,7 @@
 
     function refreshFiles() {
       var tab = app.activeTab;
-      if (!tab || !tab.connected || tab.nestedSSH) {
+      if (!tab || !tab.connected || isFilePanelPaused(tab)) {
         return;
       }
       if (tab.panelFollowCwd) {
@@ -337,7 +362,7 @@
 
     function followTerminalCwd() {
       var tab = app.activeTab;
-      if (!tab || tab.nestedSSH) {
+      if (!tab || isFilePanelPaused(tab)) {
         return;
       }
       tab.panelFollowCwd = true;
@@ -349,7 +374,7 @@
 
     function openDirectory(name) {
       var tab = app.activeTab;
-      if (!tab || tab.nestedSSH) {
+      if (!tab || isFilePanelPaused(tab)) {
         return;
       }
       var target = utils.joinRemotePath(tab.browsePath, name);
@@ -360,7 +385,7 @@
 
     function goToParentDirectory() {
       var tab = app.activeTab;
-      if (!tab || !tab.browseParent || tab.nestedSSH) {
+      if (!tab || !tab.browseParent || isFilePanelPaused(tab)) {
         return;
       }
       tab.panelFollowCwd = false;
@@ -370,7 +395,7 @@
 
     function downloadEntry(entry) {
       var tab = app.activeTab;
-      if (!tab || !tab.connected || tab.nestedSSH) {
+      if (!tab || !tab.connected || isFilePanelPaused(tab)) {
         return;
       }
       var fullPath = utils.joinRemotePath(tab.browsePath, entry.name);
@@ -403,7 +428,7 @@
         appendFileEmptyState('终端已断开，请重新连接。');
         return;
       }
-      if (tab.nestedSSH) {
+      if (isFilePanelPaused(tab)) {
         return;
       }
       if (tab.filesLoading || (!tab.filesLoaded && !tab.filesError)) {
@@ -494,7 +519,7 @@
           downloadButton.textContent = '下载';
           downloadButton.title = '下载 ' + entry.name;
           downloadButton.setAttribute('aria-label', '下载 ' + entry.name);
-          downloadButton.disabled = !tab.connected || tab.nestedSSH;
+          downloadButton.disabled = !tab.connected || isFilePanelPaused(tab);
           downloadButton.addEventListener('click', function (event) {
             event.stopPropagation();
             downloadEntry(entry);
@@ -505,22 +530,28 @@
       });
     }
 
-    // 嵌套 SSH 开始时终止目录加载并清空状态，避免继续显示加载中；退出后重新加载原服务器目录。
-    function handleNestedSSHChange(tab, active) {
+    // 暂停原因出现时终止目录加载并清空状态；原因全部解除后重新加载原服务器目录。
+    function syncFilePanelAccess(tab) {
       if (!tab || tab.closed) {
         return;
       }
-      if (active) {
+      var paused = isFilePanelPaused(tab);
+      var wasPaused = Boolean(tab.filePanelPaused);
+      tab.filePanelPaused = paused;
+      if (paused && !wasPaused) {
         tab.loadSeq++;
         tab.cwdSeq++;
         tab.filesLoading = false;
         tab.filesError = '';
-        // 标记目录待重新加载，后台标签退出嵌套 SSH 后再切换回来时不会显示旧列表。
+        // 标记目录待重新加载，后台标签解除暂停后再切换回来时不会显示旧列表。
         tab.filesLoaded = false;
         tab.awaitingCommandCwd = false;
         window.clearTimeout(tab.cwdRetryTimer);
         tab.cwdRetryTimer = null;
         clearCommandCwdTimers(tab);
+        if (app.uploads && app.uploads.cancelTabTransfers) {
+          app.uploads.cancelTabTransfers(tab);
+        }
       }
       if (tab !== app.activeTab) {
         return;
@@ -528,9 +559,9 @@
       updateModeUI(tab);
       if (app.filesPanelOpen) {
         renderFileList(tab);
-        if (active) {
+        if (paused) {
           updatePathDisplay(tab);
-        } else {
+        } else if (wasPaused) {
           refreshFiles();
         }
       }
@@ -589,7 +620,8 @@
       updateModeUI: updateModeUI,
       updateFilesConnectionUI: updateFilesConnectionUI,
       syncFilesPanelToActive: syncFilesPanelToActive,
-      handleNestedSSHChange: handleNestedSSHChange,
+      isFilePanelPaused: isFilePanelPaused,
+      syncFilePanelAccess: syncFilePanelAccess,
       loadFiles: loadFiles,
       refreshFiles: refreshFiles,
       followTerminalCwd: followTerminalCwd,

@@ -283,8 +283,9 @@
         addTransferFailure(tab, files[0].name, '终端未连接，无法上传');
         return;
       }
-      if (tab.nestedSSH) {
-        addTransferFailure(tab, files[0].name, '嵌套 SSH 中，已暂停上传');
+      if (app.files.isFilePanelPaused(tab)) {
+        var pauseText = tab.nestedSSH ? '嵌套 SSH 中，已暂停上传' : '当前用户与登录账号不一致，已暂停上传';
+        addTransferFailure(tab, files[0].name, pauseText);
         return;
       }
       var maxMB = app.maxUploadSizeMB;
@@ -388,7 +389,7 @@
         return;
       }
       event.preventDefault();
-      if (app.activeTab && app.activeTab.nestedSSH) {
+      if (app.activeTab && app.files.isFilePanelPaused(app.activeTab)) {
         return;
       }
       dragDepth++;
@@ -404,7 +405,7 @@
       }
       event.preventDefault();
       if (event.dataTransfer) {
-        event.dataTransfer.dropEffect = app.activeTab && app.activeTab.nestedSSH ? 'none' : 'copy';
+        event.dataTransfer.dropEffect = app.activeTab && app.files.isFilePanelPaused(app.activeTab) ? 'none' : 'copy';
       }
     });
 
