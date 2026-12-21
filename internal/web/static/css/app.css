@@ -2513,8 +2513,8 @@ body.terminal-body {
   flex: 1;
   width: 100%;
   min-height: 0;
-  /* 桌面端底部预留约三行空白；移动端由快捷键栏分隔，媒体查询中会缩回，避免占用命令显示区域。 */
-  padding: 10px 12px 52px;
+  /* 桌面端底部预留少量空白；移动端由快捷键栏分隔，媒体查询中会缩回，避免占用命令显示区域。 */
+  padding: 10px 12px 24px;
   overflow: hidden;
   background: #171717;
   color: #e5e5e5;
