@@ -577,6 +577,19 @@ h3 {
   border-bottom: none;
 }
 
+/* 桌面端操作列按按钮内容定宽，避免长名称把多个按钮挤成多行。 */
+@media (min-width: 901px) {
+  .data-table th.th-actions,
+  .data-table td:last-child {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .data-table .row-actions {
+    flex-wrap: nowrap;
+  }
+}
+
 .data-table tbody tr:hover {
   background: #fafcff;
 }
@@ -610,11 +623,13 @@ h3 {
 }
 
 .cell-title {
+  min-width: 0;
   font-weight: 600;
   color: var(--text);
   display: flex;
   align-items: center;
   gap: 6px;
+  overflow-wrap: anywhere;
 }
 
 .cell-desc {
