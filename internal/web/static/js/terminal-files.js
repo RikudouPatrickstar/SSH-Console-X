@@ -9,8 +9,9 @@
     var els = app.els;
     // 持续输出的命令执行期间，限制自动目录刷新的最小间隔，避免不断读取和解析大目录。
     var AUTO_DIRECTORY_REFRESH_INTERVAL_MS = 1500;
-    // 文件列表每次只向页面追加一小批，滚动接近底部时再继续渲染。
-    var FILE_RENDER_BATCH_SIZE = 80;
+    // 文件列表首次渲染 40 条，之后每次滚动接近底部再追加 15 条。
+    var FILE_INITIAL_RENDER_COUNT = 40;
+    var FILE_RENDER_BATCH_SIZE = 15;
 
     // 嵌套 SSH 或终端当前用户与登录账号不一致时，文件面板与实际终端权限不匹配，需要暂停。
     function isFilePanelPaused(tab) {
@@ -736,7 +737,7 @@
         appendFileEmptyState('当前目录为空，可上传或拖入文件。');
         return;
       }
-      appendFileRows(tab, FILE_RENDER_BATCH_SIZE);
+      appendFileRows(tab, FILE_INITIAL_RENDER_COUNT);
     }
 
     // 暂停原因出现时终止目录加载并清空状态；原因全部解除后重新加载原服务器目录。
