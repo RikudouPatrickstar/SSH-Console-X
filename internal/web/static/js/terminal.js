@@ -430,10 +430,8 @@
     }
     if (tab === app.activeTab) {
       updateActiveHeader();
-      if (app.filesPanelOpen) {
-        app.files.syncFilesPanelToActive();
-      }
     }
+    app.files.handleNestedSSHChange(tab, next);
     if (els.tabMenuPanel && !els.tabMenuPanel.hidden) {
       renderTabMenu();
     }

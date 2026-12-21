@@ -36,7 +36,7 @@
 
     function refreshCwd(tab, options) {
       options = options || {};
-      if (!tab.connected || !tab.token) {
+      if (!tab.connected || !tab.token || tab.nestedSSH) {
         return Promise.resolve(tab.terminalCwd);
       }
       var seq = ++tab.cwdSeq;
@@ -72,7 +72,7 @@
     // 若命令长时间运行，则在后续输出到来时继续刷新，直到发现目录变化或超时结束。
     function noteTerminalOutput(tab) {
       tab.lastTerminalOutputAt = Date.now();
-      if (!tab.awaitingCommandCwd) {
+      if (!tab.awaitingCommandCwd || tab.nestedSSH) {
         return;
       }
       window.clearTimeout(tab.commandCwdTimer);
@@ -122,6 +122,9 @@
     }
 
     function scheduleCwdRefreshAfterCommand(tab) {
+      if (tab.nestedSSH) {
+        return;
+      }
       clearCommandCwdTimers(tab);
       tab.awaitingCommandCwd = true;
       tab.commandStartCwd = tab.terminalCwd;
@@ -181,16 +184,16 @@
         els.filesNestedWarningEl.hidden = !tab.nestedSSH;
       }
       if (els.filesFollowButton) {
-        els.filesFollowButton.hidden = tab.panelFollowCwd || !tab.connected;
+        els.filesFollowButton.hidden = tab.panelFollowCwd || !tab.connected || tab.nestedSSH;
       }
       if (els.filesUploadButton) {
         els.filesUploadButton.disabled = !tab.connected || tab.filesLoading || tab.nestedSSH;
       }
       if (els.filesUpButton) {
-        els.filesUpButton.disabled = !tab.connected || tab.filesLoading || !tab.browseParent;
+        els.filesUpButton.disabled = !tab.connected || tab.filesLoading || !tab.browseParent || tab.nestedSSH;
       }
       if (els.filesRefreshButton) {
-        els.filesRefreshButton.disabled = !tab.connected || tab.filesLoading;
+        els.filesRefreshButton.disabled = !tab.connected || tab.filesLoading || tab.nestedSSH;
       }
     }
 
@@ -220,7 +223,7 @@
 
     function loadFiles(tab, requestedPath, retryCount) {
       retryCount = retryCount || 0;
-      if (!tab.connected) {
+      if (!tab.connected || tab.nestedSSH) {
         tab.filesLoading = false;
         tab.filesError = '';
         if (tab === app.activeTab && app.filesPanelOpen) {
@@ -319,7 +322,7 @@
 
     function refreshFiles() {
       var tab = app.activeTab;
-      if (!tab || !tab.connected) {
+      if (!tab || !tab.connected || tab.nestedSSH) {
         return;
       }
       if (tab.panelFollowCwd) {
@@ -334,7 +337,7 @@
 
     function followTerminalCwd() {
       var tab = app.activeTab;
-      if (!tab) {
+      if (!tab || tab.nestedSSH) {
         return;
       }
       tab.panelFollowCwd = true;
@@ -346,7 +349,7 @@
 
     function openDirectory(name) {
       var tab = app.activeTab;
-      if (!tab) {
+      if (!tab || tab.nestedSSH) {
         return;
       }
       var target = utils.joinRemotePath(tab.browsePath, name);
@@ -357,7 +360,7 @@
 
     function goToParentDirectory() {
       var tab = app.activeTab;
-      if (!tab || !tab.browseParent) {
+      if (!tab || !tab.browseParent || tab.nestedSSH) {
         return;
       }
       tab.panelFollowCwd = false;
@@ -398,6 +401,9 @@
       els.filesListEl.textContent = '';
       if (!tab.connected) {
         appendFileEmptyState('终端已断开，请重新连接。');
+        return;
+      }
+      if (tab.nestedSSH) {
         return;
       }
       if (tab.filesLoading || (!tab.filesLoaded && !tab.filesError)) {
@@ -499,6 +505,35 @@
       });
     }
 
+    // 嵌套 SSH 开始时终止目录加载并清空状态，避免继续显示加载中；退出后重新加载原服务器目录。
+    function handleNestedSSHChange(tab, active) {
+      if (!tab) {
+        return;
+      }
+      if (active) {
+        tab.loadSeq++;
+        tab.cwdSeq++;
+        tab.filesLoading = false;
+        tab.filesError = '';
+        tab.awaitingCommandCwd = false;
+        window.clearTimeout(tab.cwdRetryTimer);
+        tab.cwdRetryTimer = null;
+        clearCommandCwdTimers(tab);
+      }
+      if (tab !== app.activeTab) {
+        return;
+      }
+      updateModeUI(tab);
+      if (app.filesPanelOpen) {
+        renderFileList(tab);
+        if (active) {
+          updatePathDisplay(tab);
+        } else {
+          refreshFiles();
+        }
+      }
+    }
+
     function openFilesPanel() {
       if (!els.filesPanel) {
         return;
@@ -552,6 +587,7 @@
       updateModeUI: updateModeUI,
       updateFilesConnectionUI: updateFilesConnectionUI,
       syncFilesPanelToActive: syncFilesPanelToActive,
+      handleNestedSSHChange: handleNestedSSHChange,
       loadFiles: loadFiles,
       refreshFiles: refreshFiles,
       followTerminalCwd: followTerminalCwd,
