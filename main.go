@@ -24,7 +24,7 @@ import (
 // main 启动基于 Web 的 SSH 工具服务。
 func main() {
 	addr := flag.String("addr", "", "HTTP 监听地址，可选；留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:8080")
-	dataDir := flag.String("data", "./data", "数据目录，保存 config.yaml、data.yaml 与 secret.key；日志默认保存在同级 logs 目录")
+	dataDir := flag.String("data", defaultDataDir(), "数据目录，默认位于可执行文件同级 data 目录；日志默认保存在其同级 logs 目录")
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)
@@ -139,6 +139,18 @@ func main() {
 		_ = logWriter.Close()
 		os.Exit(1)
 	}
+}
+
+// defaultDataDir 返回可执行文件同级的 data 目录，避免从其他工作目录启动时把数据和日志生成到当前目录。
+func defaultDataDir() string {
+	executable, err := os.Executable()
+	if err != nil {
+		return "./data"
+	}
+	if resolved, resolveErr := filepath.EvalSymlinks(executable); resolveErr == nil {
+		executable = resolved
+	}
+	return filepath.Join(filepath.Dir(executable), "data")
 }
 
 // firstRunPortAttempts 是首次启动端口被占用时依次尝试的端口数量。

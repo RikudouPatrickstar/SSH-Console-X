@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -76,5 +77,23 @@ func TestBindFirstRunPortSkipsOccupiedPort(t *testing.T) {
 	defer listener.Close()
 	if chosenPort == occupiedPort || addr != fmt.Sprintf(":%d", chosenPort) {
 		t.Fatalf("应跳过被占用端口 %d，实际监听 %s", occupiedPort, addr)
+	}
+}
+
+func TestDefaultDataDirBesideExecutable(t *testing.T) {
+	got := defaultDataDir()
+	if !filepath.IsAbs(got) || filepath.Base(got) != "data" {
+		t.Fatalf("默认数据目录应为可执行文件同级的绝对 data 路径，实际 %q", got)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("获取测试可执行文件路径失败：%v", err)
+	}
+	if resolved, resolveErr := filepath.EvalSymlinks(exe); resolveErr == nil {
+		exe = resolved
+	}
+	want := filepath.Join(filepath.Dir(exe), "data")
+	if got != want {
+		t.Fatalf("默认数据目录 = %q，期望 %q", got, want)
 	}
 }

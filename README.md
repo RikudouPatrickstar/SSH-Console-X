@@ -81,12 +81,12 @@ SSH控制台-X 是一个使用 Go 编写、通过浏览器使用的 SSH 管理�
 需要 Go 1.26 或更高版本。
 
 ```bash
-# 直接运行（默认监听 :8080，数据保存在 ./data，日志保存在 ./logs）
-go run .
+# 开发时直接运行，显式把数据放在当前目录
+go run . -data ./data
 
-# 或编译后运行
+# 或编译后运行（默认数据在程序同级 data，日志在程序同级 logs）
 go build -o ssh-console-x .
-./ssh-console-x -data ./data
+./ssh-console-x
 ```
 
 启动后访问 <http://localhost:8080>：
@@ -102,7 +102,7 @@ go build -o ssh-console-x .
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `-addr` | 空（使用 `config.yaml` 的 `server.port`） | 临时覆盖 HTTP 监听地址，例如 `-addr 127.0.0.1:8080` |
-| `-data` | `./data` | 数据目录，保存 `config.yaml`、`data.yaml` 与 `secret.key`；默认日志目录为同级的 `./logs` |
+| `-data` | 可执行文件同级的 `data` 目录 | 数据目录，保存 `config.yaml`、`data.yaml` 与 `secret.key`；默认日志目录为同级的 `logs`。手动指定相对路径时按当前工作目录解析 |
 
 首次启动且 `config.yaml` 不存在时，会从默认端口开始尝试 10 个连续端口，仍被占用则由系统分配可用端口并写入配置。已有配置或指定 `-addr` 时不会自动换端口，绑定失败会提示修改 `server.port` 或 `-addr`。
 
@@ -187,7 +187,7 @@ go build -o ssh-console-x .
 
 ### 配置文件与数据
 
-默认数据目录为 `./data`，日志目录为与其同级的 `./logs`：
+默认数据目录为可执行文件同级的 `data`，日志目录为与其同级的 `logs`；使用 `-data` 指定时，默认日志目录为数据目录的上一级 `logs`：
 
 | 路径 | 说明 |
 | --- | --- |
