@@ -98,7 +98,7 @@ func main() {
 	go func() {
 		log.Printf("配置文件：%s", store.ConfigPath())
 		log.Printf("业务数据文件：%s", store.DataPath())
-		log.Printf("日志文件：%s（每天生成一个文件，最多保留 %d 天）", logWriter.FilePath(), logCfg.RetentionDays)
+		log.Printf("当前日志文件：%s（按天生成，保留最近 %d 天）", logWriter.FilePath(), logCfg.RetentionDays)
 		if store.Initialized() {
 			projects := store.ListProjects()
 			users := store.ListUsers()
