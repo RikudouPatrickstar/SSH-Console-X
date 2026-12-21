@@ -284,7 +284,7 @@
         return;
       }
       if (app.files.isFilePanelPaused(tab)) {
-        var pauseText = tab.nestedSSH ? '嵌套 SSH 中，已暂停上传' : '当前用户与登录账号不一致，已暂停上传';
+        var pauseText = tab.nestedSSH ? '嵌套 SSH 中，已暂停上传' : '文件服务已暂停';
         addTransferFailure(tab, files[0].name, pauseText);
         return;
       }
