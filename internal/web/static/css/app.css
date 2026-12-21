@@ -2513,7 +2513,7 @@ body.terminal-body {
   flex: 1;
   width: 100%;
   min-height: 0;
-  /* 底部预留约三行空白，避免最后一行紧贴视口边缘；内边距不计入终端可用高度。 */
+  /* 桌面端底部预留约三行空白；移动端由快捷键栏分隔，媒体查询中会缩回，避免占用命令显示区域。 */
   padding: 10px 12px 52px;
   overflow: hidden;
   background: #171717;
@@ -2590,6 +2590,11 @@ body.terminal-body {
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
+  /* 显示快捷键栏的设备不再叠加桌面端底部留白，避免压缩命令显示区域。 */
+  .terminal-container {
+    padding-bottom: 8px;
+  }
+
   .terminal-special-keys {
     display: grid;
   }
@@ -3223,7 +3228,7 @@ body.terminal-body {
   }
 
   .terminal-container {
-    padding: 6px 8px 32px;
+    padding: 6px 8px 8px;
   }
 
   .terminal-tabbar {
