@@ -515,6 +515,8 @@
         tab.cwdSeq++;
         tab.filesLoading = false;
         tab.filesError = '';
+        // 标记目录待重新加载，后台标签退出嵌套 SSH 后再切换回来时不会显示旧列表。
+        tab.filesLoaded = false;
         tab.awaitingCommandCwd = false;
         window.clearTimeout(tab.cwdRetryTimer);
         tab.cwdRetryTimer = null;

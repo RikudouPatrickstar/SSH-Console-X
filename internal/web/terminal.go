@@ -434,7 +434,11 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 	userWatcher := newShellUserWatcher(tctx, writer)
 	if userWatcher != nil {
 		userWatcher.start()
-		defer userWatcher.stop()
+		// 先关闭 SSH 客户端以中断可能阻塞的 SFTP/exec 探测，再等待监视协程退出；外层清理会再次调用且保持幂等。
+		defer func() {
+			tctx.shutdown()
+			userWatcher.stop()
+		}()
 	}
 
 	// 将远程标准输出与标准错误转发到浏览器，并过滤内部的目录追踪控制序列。
