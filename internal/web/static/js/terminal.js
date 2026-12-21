@@ -551,15 +551,22 @@
     scheduleTerminalOutputFlush(tab);
   }
 
-  // 调度下一次输出写入；已有待执行任务或正在写入时不重复调度。
+  // 调度下一次输出写入；后台标签暂不写入终端，已有待执行任务或正在写入时不重复调度。
   function scheduleTerminalOutputFlush(tab) {
-    if (!tab || tab.closed || tab.outputWriting || tab.outputFlushTimer !== null) {
+    if (!tab || tab.closed || tab !== app.activeTab || tab.outputWriting || tab.outputFlushTimer !== null) {
       return;
     }
     tab.outputFlushTimer = window.setTimeout(function () {
       tab.outputFlushTimer = null;
       flushTerminalOutput(tab);
     }, OUTPUT_FLUSH_INTERVAL_MS);
+  }
+
+  // 切回标签时继续写入其积压输出；后端流控保证后台标签的待处理数据有上限。
+  function resumeTerminalOutput(tab) {
+    if (tab && !tab.closed && tab.outputQueue.length > 0) {
+      scheduleTerminalOutputFlush(tab);
+    }
   }
 
   // 触摸滚动结束后恢复所有标签积压输出的写入。
@@ -573,7 +580,7 @@
 
   // 按批次合并输出并写入 xterm，写入完成后向对应连接发送 ACK。
   function flushTerminalOutput(tab) {
-    if (!tab || tab.closed || tab.outputWriting || tab.outputQueue.length === 0) {
+    if (!tab || tab.closed || tab !== app.activeTab || tab.outputWriting || tab.outputQueue.length === 0) {
       return;
     }
     // 手指正在滚动终端时暂缓写入 xterm，把主线程让给滚动渲染，松手后再继续追平输出。
@@ -1053,6 +1060,8 @@
     window.requestAnimationFrame(function () {
       if (app.activeTab === tab && !tab.closed) {
         fitAndResize(tab);
+        // 尺寸适配完成后再写入后台积压输出，避免按旧列数换行。
+        resumeTerminalOutput(tab);
         if (focus !== false) {
           tab.terminal.focus();
         }
