@@ -18,6 +18,7 @@ func TestTerminalMobileHeaderManualOnlyAndBottomAnchor(t *testing.T) {
 		"function restoreTerminalBottom(tab)",
 		"function clampTerminalToHost(tab)",
 		"function shouldUseCanvasRenderer()",
+		"function getTerminalFontSize()",
 		"tab.terminal.scrollToBottom();",
 		"deltaY <= -32",
 		"deltaY >= 32",

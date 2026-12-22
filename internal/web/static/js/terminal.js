@@ -95,6 +95,10 @@
   var MOBILE_SCROLLBACK = 1000;
   var DESKTOP_FONT_SIZE = 14;
   var MOBILE_FONT_SIZE = 8;
+  // 移动端字号随视口短边从手机 8px 平滑增大到平板 12px，避免新尺寸设备落在固定断点之外。
+  var TABLET_FONT_SIZE_MAX = 12;
+  var TABLET_FONT_RAMP_START = 480;
+  var TABLET_FONT_RAMP_END = 1000;
   var OUTPUT_FLUSH_INTERVAL_MS = 16;
   var MOBILE_WRITE_BATCH_BYTES = 16 * 1024;
   var DESKTOP_WRITE_BATCH_BYTES = 64 * 1024;
@@ -1371,7 +1375,7 @@
     var terminal = new Terminal({
       cursorBlink: !mobileLayout,
       cursorStyle: 'bar',
-      fontSize: mobileLayout ? MOBILE_FONT_SIZE : DESKTOP_FONT_SIZE,
+      fontSize: getTerminalFontSize(),
       lineHeight: 1.2,
       scrollback: mobileLayout ? MOBILE_SCROLLBACK : DESKTOP_SCROLLBACK,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace',
@@ -1524,6 +1528,27 @@
     return mobileHeaderQuery ? mobileHeaderQuery.matches : window.innerWidth <= 900;
   }
 
+  // 仅在宽度变化（旋转、分屏、缩放）时刷新短边缓存，避免输入法弹出压缩高度导致字号跳动。
+  var fontViewportWidth = window.innerWidth;
+  var fontViewportShortSide = Math.min(window.innerWidth, window.innerHeight);
+  function getTerminalViewportShortSide() {
+    if (window.innerWidth !== fontViewportWidth) {
+      fontViewportWidth = window.innerWidth;
+      fontViewportShortSide = Math.min(window.innerWidth, window.innerHeight);
+    }
+    return fontViewportShortSide;
+  }
+
+  function getTerminalFontSize() {
+    if (!isMobileTerminalLayout()) {
+      return DESKTOP_FONT_SIZE;
+    }
+    var shortSide = getTerminalViewportShortSide();
+    var progress = Math.max(0, Math.min(1, (shortSide - TABLET_FONT_RAMP_START) / (TABLET_FONT_RAMP_END - TABLET_FONT_RAMP_START)));
+    var size = MOBILE_FONT_SIZE + progress * (TABLET_FONT_SIZE_MAX - MOBILE_FONT_SIZE);
+    return Math.round(size * 2) / 2;
+  }
+
   // 根据当前视口/设备模拟状态同步已有终端的字体、回滚缓冲与光标闪烁设置。
   function applyTerminalResponsiveOptions() {
     var mobile = isMobileTerminalLayout();
@@ -1531,7 +1556,7 @@
     if (!mobile && headerHidden) {
       setTerminalHeaderHidden(false);
     }
-    var targetFontSize = mobile ? MOBILE_FONT_SIZE : DESKTOP_FONT_SIZE;
+    var targetFontSize = getTerminalFontSize();
     var targetScrollback = mobile ? MOBILE_SCROLLBACK : DESKTOP_SCROLLBACK;
     var targetCursorBlink = !mobile;
     var changed = false;
