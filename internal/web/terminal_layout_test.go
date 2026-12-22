@@ -16,6 +16,8 @@ func TestTerminalMobileHeaderManualOnlyAndBottomAnchor(t *testing.T) {
 	for _, snippet := range []string{
 		"function terminalIsAtBottom(tab)",
 		"function restoreTerminalBottom(tab)",
+		"function clampTerminalToHost(tab)",
+		"function shouldUseCanvasRenderer()",
 		"tab.terminal.scrollToBottom();",
 		"deltaY <= -32",
 		"deltaY >= 32",

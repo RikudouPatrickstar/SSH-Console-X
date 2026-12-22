@@ -512,6 +512,52 @@
     window.requestAnimationFrame(pin);
   }
 
+  // 用渲染后的实际像素尺寸校正 FitAddon 结果，并保留少量余量，避免缩放取整造成右侧和底部裁切。
+  function clampTerminalToHost(tab) {
+    var hostEl = tab.paneEl.querySelector('.terminal-host');
+    var viewportEl = tab.paneEl.querySelector('.xterm-viewport');
+    var screenEl = tab.paneEl.querySelector('.xterm-screen');
+    if (!hostEl || !viewportEl || !screenEl) {
+      return;
+    }
+    var terminal = tab.terminal;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      var hostRect = hostEl.getBoundingClientRect();
+      var viewportRect = viewportEl.getBoundingClientRect();
+      var screenRect = screenEl.getBoundingClientRect();
+      if (hostRect.height <= 0 || viewportRect.width <= 0 || screenRect.width <= 0 || screenRect.height <= 0) {
+        return;
+      }
+      // 宽度需要扣除纵向滚动条实际占位；高度以 host 为准，避免出现横向滚动条后可视高度被二次压缩。
+      var widthScale = viewportEl.offsetWidth > 0 ? viewportEl.clientWidth / viewportEl.offsetWidth : 1;
+      var availableWidth = viewportRect.width * widthScale;
+      var availableHeight = hostRect.height;
+      var cellWidth = screenRect.width / terminal.cols;
+      var cellHeight = screenRect.height / terminal.rows;
+      var removeCols = Math.max(0, Math.ceil((screenRect.width - availableWidth - 0.5) / cellWidth));
+      var removeRows = Math.max(0, Math.ceil((screenRect.height - availableHeight - 0.5) / cellHeight));
+      // 移动端在首次校正时额外留出一列一行，抵消非整数缩放下的边缘取整误差。
+      if (attempt === 0 && isMobileTerminalLayout()) {
+        removeCols = Math.max(removeCols, 1);
+        removeRows = Math.max(removeRows, 1);
+      }
+      if (removeCols === 0 && removeRows === 0) {
+        return;
+      }
+      var newCols = Math.max(2, terminal.cols - removeCols);
+      var newRows = Math.max(1, terminal.rows - removeRows);
+      if (newCols === terminal.cols && newRows === terminal.rows) {
+        return;
+      }
+      terminal.resize(newCols, newRows);
+    }
+  }
+
+  // 低 DPR 或非整数缩放下 Canvas 后备尺寸容易与 CSS 单元格尺寸不一致，改用默认 DOM 渲染器。
+  function shouldUseCanvasRenderer() {
+    return isMobileTerminalLayout() && (window.devicePixelRatio || 1) >= 2;
+  }
+
   function fitAndResize(tab) {
     if (!tab || tab.closed || tab !== app.activeTab || tab.paneEl.hidden) {
       return;
@@ -522,6 +568,7 @@
     } catch (error) {
       return;
     }
+    clampTerminalToHost(tab);
     if (wasAtBottom) {
       restoreTerminalBottom(tab);
     }
@@ -1354,8 +1401,8 @@
     });
     var fitAddon = new FitAddon.FitAddon();
     terminal.loadAddon(fitAddon);
-    // 使用 Canvas 渲染器替代默认 DOM 渲染器，显著降低移动端滚动时的大量 DOM 更新开销。
-    if (typeof CanvasAddon !== 'undefined') {
+    // 高分屏移动设备使用 Canvas 渲染器降低滚动开销；缩放笔记本或桌面模拟改用 DOM 渲染器保证几何一致。
+    if (typeof CanvasAddon !== 'undefined' && shouldUseCanvasRenderer()) {
       try {
         terminal.loadAddon(new CanvasAddon.CanvasAddon());
       } catch (error) {
