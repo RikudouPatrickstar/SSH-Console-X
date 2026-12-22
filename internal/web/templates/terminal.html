@@ -67,6 +67,14 @@
             <div class="terminal-drop-path" id="drop-target-path">正在获取终端当前目录…</div>
           </div>
         </div>
+        <button type="button" id="terminal-select-toggle" class="terminal-select-toggle" aria-pressed="false" title="选择终端文字">选择</button>
+        <div class="terminal-selection-bar" id="terminal-selection-bar" role="toolbar" aria-label="终端文字选择" hidden>
+          <span class="terminal-selection-info" id="terminal-selection-info" aria-live="polite">在终端上拖动选择文字</span>
+          <button type="button" id="terminal-selection-all" class="terminal-selection-btn">全选</button>
+          <button type="button" id="terminal-selection-copy" class="terminal-selection-btn terminal-selection-btn-primary" disabled>复制</button>
+          <button type="button" id="terminal-selection-done" class="terminal-selection-btn">完成</button>
+        </div>
+        <div class="terminal-copy-toast" id="terminal-copy-toast" role="status" aria-live="polite" hidden></div>
       </div>
       <aside id="files-panel" class="files-panel" aria-label="远程文件" hidden>
         <div class="files-panel-head">

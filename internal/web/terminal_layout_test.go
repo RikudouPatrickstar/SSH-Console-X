@@ -38,3 +38,65 @@ func TestTerminalMobileHeaderManualOnlyAndBottomAnchor(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalMobileTextSelectionAndCopy(t *testing.T) {
+	templateRaw, err := fs.ReadFile(templateFiles, "templates/terminal.html")
+	if err != nil {
+		t.Fatalf("读取终端模板失败：%v", err)
+	}
+	template := string(templateRaw)
+	for _, snippet := range []string{
+		`id="terminal-select-toggle"`,
+		`id="terminal-selection-bar"`,
+		`id="terminal-selection-info"`,
+		`id="terminal-selection-all"`,
+		`id="terminal-selection-copy"`,
+		`id="terminal-selection-done"`,
+		`id="terminal-copy-toast"`,
+	} {
+		if !strings.Contains(template, snippet) {
+			t.Fatalf("终端模板缺少移动端文字选择控件：%s", snippet)
+		}
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/terminal.js")
+	if err != nil {
+		t.Fatalf("读取终端脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"function getTerminalCellFromPoint(tab, clientX, clientY)",
+		"function selectTerminalRange(tab, anchor, current)",
+		"function enterSelectionMode()",
+		"function exitSelectionMode(clearSelection)",
+		"function copyTextWithFallback(text, onSuccess, onFailure)",
+		"function copySelectedTerminalText()",
+		"handleTerminalSelectionChange(tab)",
+		"tab.terminal.select(",
+		"tab.terminal.selectAll()",
+		"tab.terminal.getSelection()",
+		"navigator.clipboard.writeText(text)",
+		"document.execCommand('copy')",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("终端脚本缺少移动端选区或复制逻辑：%s", snippet)
+		}
+	}
+
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		".terminal-select-toggle",
+		".terminal-selection-bar[hidden]",
+		".terminal-page.is-selecting",
+		"touch-action: none",
+		"pointer-events: none",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("样式缺少移动端文字选择规则：%s", snippet)
+		}
+	}
+}

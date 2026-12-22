@@ -45,6 +45,10 @@
   updateTerminalViewportHeight();
   var resizeResponsiveTimer = null;
   window.addEventListener('resize', function () {
+    // 仅宽度变化（旋转、分屏）会改变坐标基准并退出选择模式；收起输入法只改变高度，不应打断选区。
+    if (selectionState && selectionState.active && window.innerWidth !== selectionState.layoutWidth) {
+      exitSelectionMode(true);
+    }
     updateTerminalViewportHeight();
     scheduleFit();
     pinTerminalViewport();
@@ -57,6 +61,9 @@
     }, 80);
   });
   window.addEventListener('orientationchange', function () {
+    if (selectionState && selectionState.active) {
+      exitSelectionMode(true);
+    }
     window.setTimeout(function () {
       updateTerminalViewportHeight();
       scheduleFit();
@@ -143,7 +150,14 @@
     dropTargetPathEl: document.getElementById('drop-target-path'),
     transferTray: document.getElementById('transfer-tray'),
     transferList: document.getElementById('transfer-list'),
-    transferClearButton: document.getElementById('transfer-clear')
+    transferClearButton: document.getElementById('transfer-clear'),
+    selectToggle: document.getElementById('terminal-select-toggle'),
+    selectionBar: document.getElementById('terminal-selection-bar'),
+    selectionInfo: document.getElementById('terminal-selection-info'),
+    selectionAllButton: document.getElementById('terminal-selection-all'),
+    selectionCopyButton: document.getElementById('terminal-selection-copy'),
+    selectionDoneButton: document.getElementById('terminal-selection-done'),
+    copyToast: document.getElementById('terminal-copy-toast')
   };
   els.statusText = els.statusEl ? els.statusEl.querySelector('.status-text') : null;
 
@@ -1123,10 +1137,13 @@
       return;
     }
     if (app.activeTab === tab) {
-      if (focus) {
+      if (focus && !selectionState.active) {
         tab.terminal.focus();
       }
       return;
+    }
+    if (selectionState.active) {
+      exitSelectionMode(true);
     }
     if (app.activeTab) {
       app.activeTab.paneEl.hidden = true;
@@ -1177,6 +1194,9 @@
   function closeTab(tab) {
     if (!tab || tab.closed) {
       return;
+    }
+    if (selectionState.active && (selectionState.tab === tab || app.activeTab === tab)) {
+      exitSelectionMode(false);
     }
     if (app.tabs.length <= 1) {
       tab.closed = true;
@@ -1513,9 +1533,296 @@
     terminal.onData(function (data) {
       handleTabInput(tab, applyTerminalModifiers(tab, data));
     });
+    terminal.onSelectionChange(function () {
+      handleTerminalSelectionChange(tab);
+    });
 
     els.tabsBar.appendChild(tabEl);
     return tab;
+  }
+
+  // ===== 移动端终端文字选择与复制 =====
+
+  // xterm 的选区依赖鼠标事件，移动端触摸只触发滚动且 Canvas/DOM 文本均不可原生选中，
+  // 因此通过显式“选择模式”接管单指拖动，并用 xterm 公开选区 API 完成选字与复制。
+  var selectionState = {
+    active: false,
+    tab: null,
+    pointerId: null,
+    anchor: null,
+    current: null,
+    layoutWidth: 0
+  };
+  var copyToastTimer = null;
+
+  // 将屏幕坐标换算为终端单元格坐标：row 为视口行，bufferRow 为包含回滚缓冲的绝对行。
+  function getTerminalCellFromPoint(tab, clientX, clientY) {
+    if (!tab || tab.closed || !tab.terminal || !tab.paneEl) {
+      return null;
+    }
+    var screenEl = tab.paneEl.querySelector('.xterm-screen');
+    if (!screenEl) {
+      return null;
+    }
+    var rect = screenEl.getBoundingClientRect();
+    var cols = tab.terminal.cols;
+    var rows = tab.terminal.rows;
+    if (rect.width <= 0 || rect.height <= 0 || cols <= 0 || rows <= 0) {
+      return null;
+    }
+    var col = Math.floor((clientX - rect.left) / (rect.width / cols));
+    var row = Math.floor((clientY - rect.top) / (rect.height / rows));
+    col = Math.max(0, Math.min(cols - 1, col));
+    row = Math.max(0, Math.min(rows - 1, row));
+    return {
+      col: col,
+      row: row,
+      bufferRow: row + tab.terminal.buffer.active.viewportY
+    };
+  }
+
+  // xterm 的 select(column, row, length) 使用缓冲区绝对行号和连续单元格长度，可跨行选中。
+  function selectTerminalRange(tab, anchor, current) {
+    if (!tab || tab.closed || !tab.terminal || !anchor || !current) {
+      return;
+    }
+    var cols = tab.terminal.cols;
+    var startIndex = anchor.bufferRow * cols + anchor.col;
+    var endIndex = current.bufferRow * cols + current.col;
+    var minIndex = Math.min(startIndex, endIndex);
+    var maxIndex = Math.max(startIndex, endIndex);
+    try {
+      tab.terminal.select(minIndex % cols, Math.floor(minIndex / cols), maxIndex - minIndex + 1);
+    } catch (error) {
+      // 终端已销毁或参数异常时忽略选区更新。
+    }
+  }
+
+  // 刷新选择操作条上的字数与复制按钮状态。
+  function updateSelectionToolbar() {
+    if (!els.selectionBar) {
+      return;
+    }
+    var tab = selectionState.tab || app.activeTab;
+    var text = '';
+    if (tab && !tab.closed && tab.terminal) {
+      try {
+        text = tab.terminal.getSelection() || '';
+      } catch (error) {
+        text = '';
+      }
+    }
+    if (els.selectionInfo) {
+      els.selectionInfo.textContent = text ? ('已选 ' + text.length + ' 字') : '在终端上拖动选择文字';
+    }
+    if (els.selectionCopyButton) {
+      els.selectionCopyButton.disabled = !text;
+    }
+  }
+
+  function handleTerminalSelectionChange(tab) {
+    if (!selectionState.active || selectionState.tab !== tab) {
+      return;
+    }
+    updateSelectionToolbar();
+  }
+
+  function enterSelectionMode() {
+    var tab = app.activeTab;
+    if (!tab || tab.closed || !tab.terminal) {
+      return;
+    }
+    selectionState.active = true;
+    selectionState.tab = tab;
+    selectionState.pointerId = null;
+    selectionState.anchor = null;
+    selectionState.current = null;
+    selectionState.layoutWidth = window.innerWidth;
+    // 进入选择模式时收起键盘并解除滚动暂停，保证选区坐标稳定。
+    activeTouchScrolling = false;
+    resumeTerminalOutputAfterScroll();
+    try {
+      tab.terminal.blur();
+    } catch (error) {
+      // 忽略失焦异常。
+    }
+    try {
+      tab.terminal.clearSelection();
+    } catch (error) {
+      // 忽略清除选区异常。
+    }
+    resetTabModifiers(tab);
+    if (els.page) {
+      els.page.classList.add('is-selecting');
+    }
+    if (els.selectToggle) {
+      els.selectToggle.setAttribute('aria-pressed', 'true');
+    }
+    if (els.selectionBar) {
+      els.selectionBar.hidden = false;
+    }
+    updateSelectionToolbar();
+  }
+
+  function exitSelectionMode(clearSelection) {
+    if (!selectionState.active) {
+      return;
+    }
+    var tab = selectionState.tab || app.activeTab;
+    selectionState.active = false;
+    selectionState.tab = null;
+    selectionState.pointerId = null;
+    selectionState.anchor = null;
+    selectionState.current = null;
+    if (els.page) {
+      els.page.classList.remove('is-selecting');
+    }
+    if (els.selectToggle) {
+      els.selectToggle.setAttribute('aria-pressed', 'false');
+    }
+    if (els.selectionBar) {
+      els.selectionBar.hidden = true;
+    }
+    if (clearSelection !== false && tab && !tab.closed && tab.terminal) {
+      try {
+        tab.terminal.clearSelection();
+      } catch (error) {
+        // 忽略清除选区异常。
+      }
+    }
+  }
+
+  function showTerminalCopyToast(message) {
+    if (!els.copyToast) {
+      return;
+    }
+    els.copyToast.textContent = message;
+    els.copyToast.hidden = false;
+    if (copyToastTimer !== null) {
+      window.clearTimeout(copyToastTimer);
+    }
+    copyToastTimer = window.setTimeout(function () {
+      copyToastTimer = null;
+      if (els.copyToast) {
+        els.copyToast.hidden = true;
+      }
+    }, 2000);
+  }
+
+  // 优先使用异步剪贴板 API，非安全上下文或权限被拒时回退到临时 textarea + execCommand。
+  function copyTextWithFallback(text, onSuccess, onFailure) {
+    var fallbackCopy = function () {
+      var textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.setAttribute('aria-hidden', 'true');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '0';
+      textarea.style.left = '-9999px';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      var copied = false;
+      try {
+        textarea.focus();
+        textarea.select();
+        textarea.setSelectionRange(0, text.length);
+        copied = document.execCommand('copy');
+      } catch (error) {
+        copied = false;
+      }
+      if (textarea.parentNode) {
+        textarea.parentNode.removeChild(textarea);
+      }
+      if (copied) {
+        onSuccess();
+      } else {
+        onFailure();
+      }
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(onSuccess, fallbackCopy);
+      return;
+    }
+    fallbackCopy();
+  }
+
+  function copySelectedTerminalText() {
+    var tab = selectionState.tab || app.activeTab;
+    if (!tab || tab.closed || !tab.terminal) {
+      return;
+    }
+    var text = '';
+    try {
+      text = tab.terminal.getSelection() || '';
+    } catch (error) {
+      text = '';
+    }
+    if (!text) {
+      showTerminalCopyToast('请先拖动选择文字');
+      updateSelectionToolbar();
+      return;
+    }
+    copyTextWithFallback(text, function () {
+      showTerminalCopyToast('已复制 ' + text.length + ' 字');
+      exitSelectionMode(true);
+    }, function () {
+      showTerminalCopyToast('复制失败，请检查浏览器剪贴板权限');
+    });
+  }
+
+  function handleSelectionPointerDown(event) {
+    if (!selectionState.active) {
+      return;
+    }
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return;
+    }
+    var tab = selectionState.tab || app.activeTab;
+    if (!tab || tab.closed || !tab.terminal || tab !== app.activeTab) {
+      return;
+    }
+    var cell = getTerminalCellFromPoint(tab, event.clientX, event.clientY);
+    if (!cell) {
+      return;
+    }
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+    selectionState.pointerId = event.pointerId;
+    selectionState.anchor = cell;
+    selectionState.current = cell;
+    selectTerminalRange(tab, cell, cell);
+  }
+
+  function handleSelectionPointerMove(event) {
+    if (!selectionState.active || selectionState.pointerId === null || event.pointerId !== selectionState.pointerId) {
+      return;
+    }
+    var tab = selectionState.tab;
+    if (!tab || tab.closed || !tab.terminal || tab !== app.activeTab || !selectionState.anchor) {
+      return;
+    }
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+    var cell = getTerminalCellFromPoint(tab, event.clientX, event.clientY);
+    if (!cell) {
+      return;
+    }
+    if (selectionState.current &&
+      cell.bufferRow === selectionState.current.bufferRow &&
+      cell.col === selectionState.current.col) {
+      return;
+    }
+    selectionState.current = cell;
+    selectTerminalRange(tab, selectionState.anchor, cell);
+  }
+
+  function handleSelectionPointerEnd(event) {
+    if (selectionState.pointerId === null || event.pointerId !== selectionState.pointerId) {
+      return;
+    }
+    selectionState.pointerId = null;
   }
 
   // ===== 移动端标题栏折叠 =====
@@ -1615,6 +1922,10 @@
       }
     };
     els.panesEl.addEventListener('touchstart', function (event) {
+      if (selectionState.active) {
+        activeTouchScrolling = false;
+        return;
+      }
       if (!isMobileTerminalLayout() || event.touches.length !== 1) {
         activeTouchScrolling = false;
         return;
@@ -1696,6 +2007,9 @@
 
   if (mobileHeaderQuery) {
     var handleMobileHeaderChange = function () {
+      if (selectionState.active) {
+        exitSelectionMode(true);
+      }
       applyTerminalResponsiveOptions();
       if (!isMobileTerminalLayout()) {
         setTerminalHeaderHidden(false);
@@ -1793,6 +2107,54 @@
     });
   }
   updateSpecialKeyUI();
+  if (els.selectToggle) {
+    els.selectToggle.addEventListener('click', function () {
+      if (selectionState.active) {
+        exitSelectionMode(true);
+      } else {
+        enterSelectionMode();
+      }
+    });
+  }
+  if (els.selectionAllButton) {
+    els.selectionAllButton.addEventListener('click', function () {
+      var tab = selectionState.tab || app.activeTab;
+      if (!selectionState.active || !tab || tab.closed || !tab.terminal) {
+        return;
+      }
+      try {
+        tab.terminal.selectAll();
+      } catch (error) {
+        // 终端已销毁时忽略全选异常。
+      }
+      updateSelectionToolbar();
+    });
+  }
+  if (els.selectionCopyButton) {
+    els.selectionCopyButton.addEventListener('click', copySelectedTerminalText);
+  }
+  if (els.selectionDoneButton) {
+    els.selectionDoneButton.addEventListener('click', function () {
+      exitSelectionMode(true);
+    });
+  }
+  if (els.panesEl) {
+    // 选择模式下 xterm 元素禁用 pointer-events，由外层容器统一接收指针拖动。
+    els.panesEl.addEventListener('pointerdown', handleSelectionPointerDown, { passive: false });
+    els.panesEl.addEventListener('contextmenu', function (event) {
+      if (selectionState.active) {
+        event.preventDefault();
+      }
+    });
+    els.panesEl.addEventListener('selectstart', function (event) {
+      if (selectionState.active) {
+        event.preventDefault();
+      }
+    });
+    window.addEventListener('pointermove', handleSelectionPointerMove, { passive: false });
+    window.addEventListener('pointerup', handleSelectionPointerEnd, { passive: true });
+    window.addEventListener('pointercancel', handleSelectionPointerEnd, { passive: true });
+  }
   if (els.syncButton) {
     els.syncButton.addEventListener('click', toggleSyncInput);
   }

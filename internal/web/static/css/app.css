@@ -2696,6 +2696,151 @@ body.terminal-body {
   overflow-wrap: anywhere;
 }
 
+/* 移动端终端文字选择与复制 */
+.terminal-select-toggle {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 5;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(38, 38, 38, 0.86);
+  color: #e5e5e5;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.terminal-select-toggle:active {
+  background: rgba(82, 82, 82, 0.94);
+}
+
+.terminal-page.is-selecting .terminal-select-toggle {
+  display: none;
+}
+
+.terminal-selection-bar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(38, 38, 38, 0.96);
+  box-shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.85);
+  color: #e5e5e5;
+}
+
+.terminal-selection-bar[hidden] {
+  display: none;
+}
+
+.terminal-selection-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #d4d4d4;
+}
+
+.terminal-selection-btn {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e5e5;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.terminal-selection-btn:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.terminal-selection-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.terminal-selection-btn-primary {
+  background: #d4d4d4;
+  border-color: #d4d4d4;
+  color: #171717;
+}
+
+.terminal-selection-btn-primary:active:not(:disabled) {
+  background: #f0f0f0;
+}
+
+.terminal-copy-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 7;
+  max-width: min(86%, 320px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fafafa;
+  font-size: 12.5px;
+  line-height: 1.3;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.terminal-copy-toast[hidden] {
+  display: none;
+}
+
+/* 选择模式下禁用终端自身滚动与点击，把单指拖动交给选区逻辑处理。 */
+.terminal-page.is-selecting,
+.terminal-page.is-selecting .terminal-panes,
+.terminal-page.is-selecting .terminal-pane {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.terminal-page.is-selecting .terminal-panes .xterm {
+  pointer-events: none;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .terminal-select-toggle {
+    display: inline-flex;
+  }
+}
+
 /* 远程文件抽屉 */
 .files-panel {
   width: 336px;
