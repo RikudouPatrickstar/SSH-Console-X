@@ -2518,6 +2518,8 @@ body.terminal-body {
 
 .terminal-pane {
   min-width: 0;
+  /* 明确撑满终端区域高度的内容盒，确保 xterm 内部视口不会越过快捷键栏上边界。 */
+  height: 100%;
 }
 
 .terminal-pane[hidden] {

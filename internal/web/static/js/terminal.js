@@ -39,7 +39,8 @@
     if (!height || height <= 0) {
       return;
     }
-    document.documentElement.style.setProperty('--terminal-viewport-height', Math.round(height) + 'px');
+    // 向下取整，避免缩放后小数像素四舍五入导致页面底边超出可视视口。
+    document.documentElement.style.setProperty('--terminal-viewport-height', Math.max(1, Math.floor(height)) + 'px');
   };
   updateTerminalViewportHeight();
   var resizeResponsiveTimer = null;
@@ -159,6 +160,8 @@
   }
 
   var resizeTimer = null;
+  // 标题栏折叠/展开过渡期间暂缓适配，等最终尺寸稳定后再计算行列与底部位置。
+  var fitNotBefore = 0;
 
   var app = {
     projectId: projectId,
@@ -477,18 +480,50 @@
     }
   }
 
+  // 判断终端逻辑视口是否位于缓冲区底部；用户浏览历史时不能强行拉回底部。
+  function terminalIsAtBottom(tab) {
+    var buffer = tab && tab.terminal && tab.terminal.buffer ? tab.terminal.buffer.active : null;
+    if (!buffer || typeof buffer.baseY !== 'number' || typeof buffer.viewportY !== 'number') {
+      return false;
+    }
+    return buffer.viewportY >= buffer.baseY;
+  }
+
+  // fit 改变行数后显式恢复底部锚点，确保新增行不会把最后一行留在可视区下方。
+  function restoreTerminalBottom(tab) {
+    if (!tab || tab.closed || tab !== app.activeTab) {
+      return;
+    }
+    try {
+      tab.terminal.scrollToBottom();
+    } catch (error) {
+      return;
+    }
+    var pin = function () {
+      if (tab !== app.activeTab || tab.closed || !terminalIsAtBottom(tab)) {
+        return;
+      }
+      try {
+        tab.terminal.scrollToBottom();
+      } catch (error) {
+        // 终端已销毁时忽略。
+      }
+    };
+    window.requestAnimationFrame(pin);
+  }
+
   function fitAndResize(tab) {
     if (!tab || tab.closed || tab !== app.activeTab || tab.paneEl.hidden) {
       return;
     }
+    var wasAtBottom = terminalIsAtBottom(tab);
     try {
       tab.fitAddon.fit();
     } catch (error) {
       return;
     }
-    // 标题栏收起/展开或窗口变化会触发终端尺寸适配，重置滚动基线避免误判为滚动方向变化。
-    if (tab === app.activeTab) {
-      resetTerminalScrollBaseline();
+    if (wasAtBottom) {
+      restoreTerminalBottom(tab);
     }
     if (tab.socket && tab.socket.readyState === WebSocket.OPEN) {
       utils.sendJSON(tab, { type: 'resize', cols: tab.terminal.cols, rows: tab.terminal.rows });
@@ -497,11 +532,17 @@
 
   function scheduleFit() {
     window.clearTimeout(resizeTimer);
+    var delay = 100;
+    var now = Date.now();
+    if (fitNotBefore > now + delay) {
+      delay = fitNotBefore - now;
+    }
     resizeTimer = window.setTimeout(function () {
+      resizeTimer = null;
       if (app.activeTab) {
         fitAndResize(app.activeTab);
       }
-    }, 100);
+    }, delay);
   }
 
   function setConnected(tab, value) {
@@ -1426,19 +1467,11 @@
     return tab;
   }
 
-  // ===== 移动端滚动收起标题栏 =====
+  // ===== 移动端标题栏折叠 =====
 
   // 窄屏或触屏设备（含横屏手机）启用移动端交互，桌面设备始终保持展开。
   var mobileHeaderQuery = window.matchMedia ? window.matchMedia('(max-width: 900px), (pointer: coarse)') : null;
   var headerHidden = false;
-  var lastHeaderToggleAt = 0;
-  var headerScrollLockUntil = 0;
-  var headerScrollAccum = 0;
-  var lastTerminalScrollTop = null;
-  var lastScrollTarget = null;
-  var lastTerminalScrollEventAt = 0;
-  var scrollRafId = null;
-  var pendingScrollTarget = null;
 
   function isMobileTerminalLayout() {
     return mobileHeaderQuery ? mobileHeaderQuery.matches : window.innerWidth <= 900;
@@ -1476,7 +1509,7 @@
       }
     });
     if (changed) {
-      window.setTimeout(scheduleFit, 50);
+      scheduleFit();
       if (app.activeTab && app.activeTab.terminal) {
         try {
           app.activeTab.terminal.refresh(0, app.activeTab.terminal.rows - 1);
@@ -1493,169 +1526,30 @@
       return;
     }
     headerHidden = shouldHide;
-    headerScrollAccum = 0;
-    // 收起/展开会改变终端高度并在过渡后触发 resize，锁定一小段时间忽略期间产生的滚动事件。
-    headerScrollLockUntil = Date.now() + 500;
-    resetTerminalScrollBaseline();
     if (els.page) {
       els.page.classList.toggle('is-header-hidden', shouldHide);
     }
-    // 有 ResizeObserver 时由终端区域尺寸变化统一触发 fit；旧浏览器在过渡结束后补一次适配。
-    if (typeof ResizeObserver === 'undefined') {
-      window.setTimeout(scheduleFit, 230);
-    }
+    // 标题栏过渡结束后统一适配一次，避免在动画中间尺寸上计算行列并丢失底部锚点。
+    fitNotBefore = Date.now() + 230;
+    scheduleFit();
   }
 
-  // 重置滚动方向基线，避免 resize 或标题栏切换引发的滚动位置变化被误判为用户滚动。
-  function resetTerminalScrollBaseline() {
-    headerScrollAccum = 0;
-    lastScrollTarget = null;
-    lastTerminalScrollTop = null;
-    lastTouchY = null;
-    lastTouchX = null;
-    touchCanScroll = false;
-    if (app.activeTab && app.activeTab.paneEl) {
-      var viewport = app.activeTab.paneEl.querySelector('.xterm-viewport');
-      if (viewport) {
-        lastScrollTarget = viewport;
-        lastTerminalScrollTop = viewport.scrollTop;
-      }
-    }
-  }
-
-  // 带冷却时间与状态判断的方向切换，避免惯性滚动过程中反复收起/展开标题栏。
-  function toggleTerminalHeaderForScroll(shouldHide) {
-    var target = Boolean(shouldHide) && isMobileTerminalLayout();
-    if (headerHidden === target) {
-      return;
-    }
-    var now = Date.now();
-    if (now - lastHeaderToggleAt < 180) {
-      return;
-    }
-    lastHeaderToggleAt = now;
-    setTerminalHeaderHidden(target);
-  }
-
-  // 监听当前活动终端视口的滚动方向：仅在标题栏显示时向下滚动自动收起，不再自动展开。
+  // 终端上的触摸监听仅用于滚动期间暂缓输出，不再根据终端滚动自动折叠或展开标题栏。
   if (els.panesEl) {
-    var scheduleScrollRaf = window.requestAnimationFrame || function (callback) {
-      return window.setTimeout(callback, 16);
-    };
-    els.panesEl.addEventListener('scroll', function (event) {
-      if (!isMobileTerminalLayout()) {
-        return;
-      }
-      var target = event.target;
-      if (!target || !target.classList || !target.classList.contains('xterm-viewport')) {
-        return;
-      }
-      if (!app.activeTab || !app.activeTab.paneEl || !app.activeTab.paneEl.contains(target)) {
-        return;
-      }
-      lastTerminalScrollEventAt = Date.now();
-      if (Date.now() < headerScrollLockUntil) {
-        lastScrollTarget = target;
-        lastTerminalScrollTop = target.scrollTop;
-        headerScrollAccum = 0;
-        pendingScrollTarget = null;
-        return;
-      }
-      pendingScrollTarget = target;
-      if (scrollRafId !== null) {
-        return;
-      }
-      scrollRafId = scheduleScrollRaf(function () {
-        scrollRafId = null;
-        var currentTarget = pendingScrollTarget;
-        pendingScrollTarget = null;
-        if (!currentTarget || !isMobileTerminalLayout()) {
-          return;
-        }
-        var top = currentTarget.scrollTop;
-        if (Date.now() < headerScrollLockUntil) {
-          lastScrollTarget = currentTarget;
-          lastTerminalScrollTop = top;
-          headerScrollAccum = 0;
-          return;
-        }
-        if (lastScrollTarget !== currentTarget) {
-          lastScrollTarget = currentTarget;
-          lastTerminalScrollTop = top;
-          headerScrollAccum = 0;
-          return;
-        }
-        var delta = top - (lastTerminalScrollTop || 0);
-        lastTerminalScrollTop = top;
-        if (headerHidden) {
-          headerScrollAccum = 0;
-          return;
-        }
-        headerScrollAccum += delta;
-        if (headerScrollAccum >= 24) {
-          headerScrollAccum = 0;
-          toggleTerminalHeaderForScroll(true);
-        } else if (headerScrollAccum < 0) {
-          headerScrollAccum = 0;
-        }
-      });
-    }, { capture: true, passive: true });
-
-    // 触摸滑动作为补充，仅在 touchstart 时检查一次是否可滚动，避免 touchmove 频繁触发布局计算。
-    var lastTouchY = null;
-    var lastTouchX = null;
-    var touchCanScroll = false;
-    els.panesEl.addEventListener('touchstart', function (event) {
-      if (!isMobileTerminalLayout() || event.touches.length !== 1) {
-        lastTouchY = null;
-        lastTouchX = null;
-        touchCanScroll = false;
-        return;
-      }
-      var viewport = app.activeTab && app.activeTab.paneEl ? app.activeTab.paneEl.querySelector('.xterm-viewport') : null;
-      touchCanScroll = Boolean(viewport && viewport.scrollHeight > viewport.clientHeight + 1);
-      activeTouchScrolling = touchCanScroll;
-      lastTouchY = event.touches[0].clientY;
-      lastTouchX = event.touches[0].clientX;
-    }, { passive: true });
-    els.panesEl.addEventListener('touchmove', function (event) {
-      if (!isMobileTerminalLayout() || !touchCanScroll || event.touches.length !== 1 || lastTouchY === null) {
-        return;
-      }
-      var currentY = event.touches[0].clientY;
-      var currentX = event.touches[0].clientX;
-      if (headerHidden || Date.now() < headerScrollLockUntil) {
-        lastTouchY = currentY;
-        lastTouchX = currentX;
-        return;
-      }
-      var deltaY = currentY - lastTouchY;
-      var deltaX = currentX - lastTouchX;
-      // 原生滚动事件已经生效时由滚动监听处理，避免两套逻辑重复触发。
-      if (Date.now() - lastTerminalScrollEventAt < 120) {
-        lastTouchY = currentY;
-        lastTouchX = currentX;
-        return;
-      }
-      if (Math.abs(deltaY) < 24 || Math.abs(deltaX) > Math.abs(deltaY)) {
-        return;
-      }
-      lastTouchY = currentY;
-      lastTouchX = currentX;
-      // 仅在标题栏可见时，手指向上滑动（内容向下滚动）自动收起；展开需在标签栏下滑。
-      if (deltaY < 0) {
-        toggleTerminalHeaderForScroll(true);
-      }
-    }, { passive: true });
     var finishTerminalTouchScroll = function () {
-      lastTouchY = null;
-      lastTouchX = null;
-      touchCanScroll = false;
       if (activeTouchScrolling) {
         activeTouchScrolling = false;
         resumeTerminalOutputAfterScroll();
       }
     };
+    els.panesEl.addEventListener('touchstart', function (event) {
+      if (!isMobileTerminalLayout() || event.touches.length !== 1) {
+        activeTouchScrolling = false;
+        return;
+      }
+      var viewport = app.activeTab && app.activeTab.paneEl ? app.activeTab.paneEl.querySelector('.xterm-viewport') : null;
+      activeTouchScrolling = Boolean(viewport && viewport.scrollHeight > viewport.clientHeight + 1);
+    }, { passive: true });
     els.panesEl.addEventListener('touchend', finishTerminalTouchScroll, { passive: true });
     els.panesEl.addEventListener('touchcancel', finishTerminalTouchScroll, { passive: true });
   }
@@ -1715,13 +1609,11 @@
       if (deltaY <= -32) {
         resetTabbarTouch();
         if (!headerHidden) {
-          lastHeaderToggleAt = 0;
           setTerminalHeaderHidden(true);
         }
       } else if (deltaY >= 32) {
         resetTabbarTouch();
         if (headerHidden) {
-          lastHeaderToggleAt = 0;
           setTerminalHeaderHidden(false);
         }
       }
@@ -1734,7 +1626,6 @@
     var handleMobileHeaderChange = function () {
       applyTerminalResponsiveOptions();
       if (!isMobileTerminalLayout()) {
-        lastHeaderToggleAt = 0;
         setTerminalHeaderHidden(false);
       }
     };
@@ -1890,6 +1781,10 @@
   });
   if (typeof ResizeObserver !== 'undefined' && els.panesEl) {
     new ResizeObserver(scheduleFit).observe(els.panesEl);
+  }
+  // 字体加载或缩放导致单元格尺寸变化后重新适配，避免行列与可视区错位。
+  if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+    document.fonts.ready.then(scheduleFit);
   }
   window.addEventListener('beforeunload', function () {
     app.tabs.forEach(function (tab) {
