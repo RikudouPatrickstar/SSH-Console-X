@@ -157,7 +157,7 @@
     selectionInfo: document.getElementById('terminal-selection-info'),
     selectionAllButton: document.getElementById('terminal-selection-all'),
     selectionCopyButton: document.getElementById('terminal-selection-copy'),
-    selectionDoneButton: document.getElementById('terminal-selection-done'),
+    selectionCancelButton: document.getElementById('terminal-selection-cancel'),
     mobileToast: document.getElementById('terminal-mobile-toast'),
     pasteDialog: document.getElementById('terminal-paste-dialog'),
     pasteInput: document.getElementById('terminal-paste-input'),
@@ -1811,6 +1811,8 @@
     if (els.selectionBar) {
       els.selectionBar.hidden = false;
     }
+    // 操作条在终端上方独立占位，显示后立即重算行列并保留底部锚点。
+    fitAndResize(tab);
     updateSelectionToolbar();
   }
 
@@ -1847,8 +1849,9 @@
         // 忽略清除选区异常。
       }
     }
-    // 退出复制模式后恢复当前终端积压输出的写入。
+    // 退出复制模式后操作条让出空间，先重算行列再恢复当前终端积压输出的写入。
     if (tab && !tab.closed && tab === app.activeTab) {
+      fitAndResize(tab);
       resumeTerminalOutput(tab);
     }
   }
@@ -2460,8 +2463,8 @@
   if (els.selectionCopyButton) {
     els.selectionCopyButton.addEventListener('click', copySelectedTerminalText);
   }
-  if (els.selectionDoneButton) {
-    els.selectionDoneButton.addEventListener('click', function () {
+  if (els.selectionCancelButton) {
+    els.selectionCancelButton.addEventListener('click', function () {
       exitSelectionMode(true);
     });
   }

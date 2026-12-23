@@ -2737,20 +2737,18 @@ body.terminal-body {
   display: none;
 }
 
+/* 复制操作条在终端上方独立占位，不再绝对定位遮挡顶部内容。 */
 .terminal-selection-bar {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
-  z-index: 6;
+  order: -1;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
+  margin: 8px 8px 0;
   padding: 6px 8px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 12px;
   background: rgba(38, 38, 38, 0.96);
-  box-shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.85);
   color: #e5e5e5;
 }
 

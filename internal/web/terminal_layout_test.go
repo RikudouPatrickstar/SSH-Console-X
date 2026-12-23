@@ -53,9 +53,9 @@ func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 		`id="terminal-selection-info"`,
 		`id="terminal-selection-all"`,
 		`id="terminal-selection-copy"`,
-		`id="terminal-selection-done"`,
+		`id="terminal-selection-cancel"`,
 		`class="terminal-selection-btn terminal-selection-icon-btn"`,
-		`aria-label="完成"`,
+		`aria-label="取消选择"`,
 		`id="terminal-mobile-toast"`,
 		`id="terminal-paste-dialog"`,
 		`id="terminal-paste-input"`,
@@ -82,6 +82,8 @@ func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 		"function selectTerminalRange(tab, anchor, current)",
 		"function enterSelectionMode()",
 		"function exitSelectionMode(clearSelection)",
+		"els.selectionCancelButton.addEventListener('click'",
+		"fitAndResize(tab);",
 		"if (activeTouchScrolling || (selectionState && selectionState.active))",
 		"function copyTextWithFallback(text, onSuccess, onFailure)",
 		"function copySelectedTerminalText()",
@@ -113,6 +115,7 @@ func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 		".terminal-mobile-tools",
 		".terminal-mobile-tool",
 		".terminal-selection-bar[hidden]",
+		".terminal-selection-bar {\n  order: -1;",
 		".terminal-selection-icon-btn",
 		".terminal-mobile-toast",
 		".terminal-paste-dialog",
@@ -129,6 +132,8 @@ func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 	for _, obsolete := range []string{
 		"terminal-select-toggle",
 		"terminal-copy-toast",
+		"terminal-selection-done",
+		"selectionDoneButton",
 	} {
 		if strings.Contains(template, obsolete) || strings.Contains(script, obsolete) || strings.Contains(css, obsolete) {
 			t.Fatalf("移动端工具栏已调整语义，不应保留旧选择器或提示标识：%s", obsolete)
