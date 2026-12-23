@@ -2696,16 +2696,22 @@ body.terminal-body {
   overflow-wrap: anywhere;
 }
 
-/* 移动端终端文字选择与复制 */
-.terminal-select-toggle {
+/* 移动端终端工具栏、文字选择复制与粘贴 */
+.terminal-mobile-tools {
   position: absolute;
   top: 8px;
   right: 10px;
   z-index: 5;
   display: none;
   align-items: center;
+  gap: 6px;
+}
+
+.terminal-mobile-tool {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 999px;
@@ -2715,6 +2721,7 @@ body.terminal-body {
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
@@ -2722,11 +2729,11 @@ body.terminal-body {
   touch-action: manipulation;
 }
 
-.terminal-select-toggle:active {
+.terminal-mobile-tool:active {
   background: rgba(82, 82, 82, 0.94);
 }
 
-.terminal-page.is-selecting .terminal-select-toggle {
+.terminal-page.is-selecting .terminal-mobile-tools {
   display: none;
 }
 
@@ -2763,7 +2770,7 @@ body.terminal-body {
 
 .terminal-selection-btn {
   flex-shrink: 0;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
@@ -2799,7 +2806,15 @@ body.terminal-body {
   background: #f0f0f0;
 }
 
-.terminal-copy-toast {
+.terminal-selection-icon-btn {
+  width: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.terminal-mobile-toast {
   position: absolute;
   left: 50%;
   bottom: 14px;
@@ -2817,7 +2832,7 @@ body.terminal-body {
   pointer-events: none;
 }
 
-.terminal-copy-toast[hidden] {
+.terminal-mobile-toast[hidden] {
   display: none;
 }
 
@@ -2835,9 +2850,21 @@ body.terminal-body {
   pointer-events: none;
 }
 
+.terminal-paste-dialog {
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(var(--terminal-viewport-height, 100dvh) - 24px);
+}
+
+.terminal-paste-dialog .field textarea {
+  min-height: 120px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 @media (max-width: 1024px), (pointer: coarse) {
-  .terminal-select-toggle {
-    display: inline-flex;
+  .terminal-mobile-tools {
+    display: flex;
   }
 }
 

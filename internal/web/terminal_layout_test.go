@@ -39,23 +39,31 @@ func TestTerminalMobileHeaderManualOnlyAndBottomAnchor(t *testing.T) {
 	}
 }
 
-func TestTerminalMobileTextSelectionAndCopy(t *testing.T) {
+func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 	templateRaw, err := fs.ReadFile(templateFiles, "templates/terminal.html")
 	if err != nil {
 		t.Fatalf("读取终端模板失败：%v", err)
 	}
 	template := string(templateRaw)
 	for _, snippet := range []string{
-		`id="terminal-select-toggle"`,
+		`id="terminal-mobile-tools"`,
+		`id="terminal-copy-toggle"`,
+		`id="terminal-paste-button"`,
 		`id="terminal-selection-bar"`,
 		`id="terminal-selection-info"`,
 		`id="terminal-selection-all"`,
 		`id="terminal-selection-copy"`,
 		`id="terminal-selection-done"`,
-		`id="terminal-copy-toast"`,
+		`class="terminal-selection-btn terminal-selection-icon-btn"`,
+		`aria-label="完成"`,
+		`id="terminal-mobile-toast"`,
+		`id="terminal-paste-dialog"`,
+		`id="terminal-paste-input"`,
+		`id="terminal-paste-cancel"`,
+		`id="terminal-paste-send"`,
 	} {
 		if !strings.Contains(template, snippet) {
-			t.Fatalf("终端模板缺少移动端文字选择控件：%s", snippet)
+			t.Fatalf("终端模板缺少移动端文字选择、复制或粘贴控件：%s", snippet)
 		}
 	}
 
@@ -66,20 +74,33 @@ func TestTerminalMobileTextSelectionAndCopy(t *testing.T) {
 	script := string(scriptRaw)
 	for _, snippet := range []string{
 		"function getTerminalCellFromPoint(tab, clientX, clientY)",
+		"function getSelectionAutoScrollConfig(tab, clientY)",
+		"function runSelectionAutoScroll()",
+		"tab.terminal.scrollLines(config.direction * config.lines)",
+		"requestAnimationFrame(runSelectionAutoScroll)",
+		"function scheduleSelectionToolbarUpdate()",
 		"function selectTerminalRange(tab, anchor, current)",
 		"function enterSelectionMode()",
 		"function exitSelectionMode(clearSelection)",
+		"if (activeTouchScrolling || (selectionState && selectionState.active))",
 		"function copyTextWithFallback(text, onSuccess, onFailure)",
 		"function copySelectedTerminalText()",
+		"function pasteTextIntoTab(tab, text)",
+		"function openTerminalPasteDialog(tab)",
+		"function pasteFromClipboard()",
+		"tab.terminal.paste(text)",
+		"var clipboard = navigator.clipboard;",
+		"clipboard.readText()",
+		"navigator.clipboard.writeText(text)",
 		"handleTerminalSelectionChange(tab)",
 		"tab.terminal.select(",
 		"tab.terminal.selectAll()",
 		"tab.terminal.getSelection()",
-		"navigator.clipboard.writeText(text)",
+		"resetTabModifiers(tab);",
 		"document.execCommand('copy')",
 	} {
 		if !strings.Contains(script, snippet) {
-			t.Fatalf("终端脚本缺少移动端选区或复制逻辑：%s", snippet)
+			t.Fatalf("终端脚本缺少移动端选区、复制或粘贴逻辑：%s", snippet)
 		}
 	}
 
@@ -89,14 +110,28 @@ func TestTerminalMobileTextSelectionAndCopy(t *testing.T) {
 	}
 	css := string(cssRaw)
 	for _, snippet := range []string{
-		".terminal-select-toggle",
+		".terminal-mobile-tools",
+		".terminal-mobile-tool",
 		".terminal-selection-bar[hidden]",
+		".terminal-selection-icon-btn",
+		".terminal-mobile-toast",
+		".terminal-paste-dialog",
+		".terminal-page.is-selecting .terminal-mobile-tools",
 		".terminal-page.is-selecting",
 		"touch-action: none",
 		"pointer-events: none",
 	} {
 		if !strings.Contains(css, snippet) {
-			t.Fatalf("样式缺少移动端文字选择规则：%s", snippet)
+			t.Fatalf("样式缺少移动端文字选择、复制或粘贴规则：%s", snippet)
+		}
+	}
+
+	for _, obsolete := range []string{
+		"terminal-select-toggle",
+		"terminal-copy-toast",
+	} {
+		if strings.Contains(template, obsolete) || strings.Contains(script, obsolete) || strings.Contains(css, obsolete) {
+			t.Fatalf("移动端工具栏已调整语义，不应保留旧选择器或提示标识：%s", obsolete)
 		}
 	}
 }

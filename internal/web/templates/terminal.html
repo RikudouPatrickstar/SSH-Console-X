@@ -67,14 +67,19 @@
             <div class="terminal-drop-path" id="drop-target-path">正在获取终端当前目录…</div>
           </div>
         </div>
-        <button type="button" id="terminal-select-toggle" class="terminal-select-toggle" aria-pressed="false" title="选择终端文字">选择</button>
-        <div class="terminal-selection-bar" id="terminal-selection-bar" role="toolbar" aria-label="终端文字选择" hidden>
+        <div class="terminal-mobile-tools" id="terminal-mobile-tools" role="toolbar" aria-label="移动端终端操作">
+          <button type="button" id="terminal-copy-toggle" class="terminal-mobile-tool" aria-pressed="false" title="选择并复制终端文字" aria-label="选择并复制终端文字">复制</button>
+          <button type="button" id="terminal-paste-button" class="terminal-mobile-tool" title="粘贴到当前终端" aria-label="粘贴到当前终端">粘贴</button>
+        </div>
+        <div class="terminal-selection-bar" id="terminal-selection-bar" role="toolbar" aria-label="终端文字选择与复制" hidden>
           <span class="terminal-selection-info" id="terminal-selection-info" aria-live="polite">在终端上拖动选择文字</span>
           <button type="button" id="terminal-selection-all" class="terminal-selection-btn">全选</button>
           <button type="button" id="terminal-selection-copy" class="terminal-selection-btn terminal-selection-btn-primary" disabled>复制</button>
-          <button type="button" id="terminal-selection-done" class="terminal-selection-btn">完成</button>
+          <button type="button" id="terminal-selection-done" class="terminal-selection-btn terminal-selection-icon-btn" aria-label="完成" title="完成选择">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg>
+          </button>
         </div>
-        <div class="terminal-copy-toast" id="terminal-copy-toast" role="status" aria-live="polite" hidden></div>
+        <div class="terminal-mobile-toast" id="terminal-mobile-toast" role="status" aria-live="polite" hidden></div>
       </div>
       <aside id="files-panel" class="files-panel" aria-label="远程文件" hidden>
         <div class="files-panel-head">
@@ -131,6 +136,23 @@
       {{range .TerminalTabs}}<span data-server-id="{{.Server.ID}}" data-server-name="{{.Server.Name}}" data-server-host="{{.Server.Host}}" data-server-port="{{.Server.Port}}" data-server-group="{{if .Server.Group}}{{.Server.Group}}{{else}}未分组{{end}}" data-account-id="{{.Account.ID}}" data-account-username="{{.Account.Username}}" data-terminal-session="{{.Session}}"></span>{{end}}
     </div>
   </div>
+  <dialog id="terminal-paste-dialog" class="modal terminal-paste-dialog" aria-labelledby="terminal-paste-title">
+    <div class="modal-body form-stack">
+      <div class="modal-head">
+        <h2 id="terminal-paste-title">粘贴到终端</h2>
+        <button type="button" id="terminal-paste-close" class="modal-close" aria-label="关闭">×</button>
+      </div>
+      <p class="hint">浏览器无法直接读取剪贴板，请长按下方输入框粘贴内容，然后点击“发送”。</p>
+      <div class="field">
+        <label for="terminal-paste-input">粘贴内容</label>
+        <textarea id="terminal-paste-input" rows="5" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="在此长按并粘贴文本"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="terminal-paste-cancel" class="btn btn-secondary">取消</button>
+        <button type="button" id="terminal-paste-send" class="btn btn-primary" disabled>发送</button>
+      </div>
+    </div>
+  </dialog>
   <script src="{{asset "/static/vendor/xterm.js"}}"></script>
   <script src="{{asset "/static/vendor/addon-fit.js"}}"></script>
   <script src="{{asset "/static/vendor/addon-canvas.js"}}"></script>
