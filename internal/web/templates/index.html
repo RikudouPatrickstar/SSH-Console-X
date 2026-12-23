@@ -1,28 +1,30 @@
 {{define "content"}}
-<div class="page-head">
+<div class="page-head server-page-head">
   <div>
     {{if gt .ProjectCount 1}}<a class="back-link" href="/projects">← 项目列表</a>{{end}}
     <h1>{{.Project.Name}}</h1>
     <p class="page-subtitle">管理服务器连接与登录账号</p>
   </div>
-  <div class="page-actions">
-    {{if and .User.IsAdmin .Projects}}<button type="button" id="batch-export-button" class="btn btn-secondary" disabled>批量导出</button>{{end}}
-    <button type="button" id="batch-open-button" class="btn btn-connect" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量连接</button>
-    <a class="btn btn-primary" href="/projects/{{.Project.ID}}/servers/new">＋ 新增服务器</a>
-  </div>
 </div>
 <form id="batch-open-form" method="get" action="/projects/{{.Project.ID}}/terminals" target="_blank" hidden></form>
 
 {{if .Servers}}
-<div class="toolbar">
-  <div class="search-box">
-    <span class="search-icon" aria-hidden="true">⌕</span>
-    <input type="search" id="server-search" placeholder="搜索名称、分组、地址、账号或备注…" autocomplete="off" aria-label="搜索服务器">
+<div class="server-command-bar" id="server-command-bar">
+  <div class="server-command-controls">
+    <div class="search-box">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input type="search" id="server-search" placeholder="搜索名称、分组、地址、账号或备注…" autocomplete="off" aria-label="搜索服务器">
+    </div>
+    <span class="count-label selection-count" id="server-selection-count" aria-live="polite">已选 0 / {{len .Servers}}</span>
+    <button type="button" class="selection-clear-button" id="clear-server-selection" title="清空已选服务器" hidden>清空选择</button>
   </div>
-  <span class="count-label">共 {{len .Servers}} 台服务器</span>
+  <div class="page-actions server-command-actions">
+    {{if and .User.IsAdmin .Projects}}<button type="button" id="batch-export-button" class="btn btn-secondary" disabled>批量导出</button>{{end}}
+    <button type="button" id="batch-open-button" class="btn btn-connect" data-max-tabs="{{.MaxTerminalTabs}}" disabled>批量连接</button>
+  </div>
 </div>
-<div class="card table-card">
-  <div class="table-scroll">
+<div class="card table-card server-table-card">
+  <div class="table-scroll server-table-scroll">
     <table class="data-table" id="server-table">
       <thead>
         <tr>
@@ -183,5 +185,39 @@
     </div>
   </form>
 </dialog>
+{{end}}
+<div class="server-fab-stack">
+  {{if .HasNamedServerGroups}}
+  <button type="button" class="server-fab server-fab-nav" id="server-group-nav-toggle" title="分组导航" aria-label="分组导航" aria-controls="server-group-nav-panel" aria-expanded="false">
+    <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 6h1M8 6h8M4 10h1M8 10h8M4 14h1M8 14h8"></path>
+    </svg>
+  </button>
+  {{end}}
+  <a class="server-fab server-fab-add" href="/projects/{{.Project.ID}}/servers/new" title="新增服务器" aria-label="新增服务器">
+    <svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <path d="M10 4v12M4 10h12"></path>
+    </svg>
+  </a>
+  <button type="button" class="server-fab server-fab-top" id="back-to-top-button" title="回到顶部" aria-label="回到顶部" hidden>
+    <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 16V5M5 10l5-5 5 5"></path>
+    </svg>
+  </button>
+</div>
+{{if .HasNamedServerGroups}}
+<nav class="server-group-nav" id="server-group-nav" aria-label="分组导航">
+  <ul class="server-group-nav-list" id="server-group-nav-panel">
+    {{range $index, $group := .ServerGroups}}
+    <li class="server-group-nav-entry">
+      <button type="button" class="server-group-nav-item" data-group-target="{{$index}}" data-group-name="{{.Name}}" title="{{.Name}}">
+        <span class="server-group-nav-dot" aria-hidden="true"></span>
+        <span class="server-group-nav-name">{{.Name}}</span>
+        <span class="server-group-nav-count">{{len .Servers}}</span>
+      </button>
+    </li>
+    {{end}}
+  </ul>
+</nav>
 {{end}}
 {{end}}

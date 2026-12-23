@@ -118,6 +118,9 @@
     // 服务器批量选择：支持多选、全选当前搜索结果并按配置限制最大终端数
     var batchButton = document.getElementById('batch-open-button');
     var selectAllCheckbox = document.getElementById('server-select-all');
+    var serverSearchInput = document.getElementById('server-search');
+    var selectionCount = document.getElementById('server-selection-count');
+    var clearSelectionButton = document.getElementById('clear-server-selection');
     var serverCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-select'));
     var groupCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-group-select'));
     var maxBatchTabs = batchButton ? parseInt(batchButton.getAttribute('data-max-tabs') || '', 10) : 0;
@@ -140,13 +143,24 @@
       var visibleChecked = visibleCheckboxes.filter(function (checkbox) {
         return checkbox.checked;
       }).length;
+      var keyword = serverSearchInput ? serverSearchInput.value.trim() : '';
       if (batchButton) {
         batchButton.disabled = checkedCount === 0;
-        batchButton.textContent = checkedCount > 0 ? '批量连接（' + checkedCount + '）' : '批量连接';
+        batchButton.textContent = '批量连接';
       }
       if (batchExportButton) {
         batchExportButton.disabled = checkedCount === 0;
-        batchExportButton.textContent = checkedCount > 0 ? '批量导出（' + checkedCount + '）' : '批量导出';
+        batchExportButton.textContent = '批量导出';
+      }
+      if (selectionCount) {
+        selectionCount.textContent = '已选 ' + checkedCount + ' / ' + serverCheckboxes.length
+          + (keyword ? ' · 显示 ' + visibleCheckboxes.length : '');
+        selectionCount.classList.toggle('has-selection', checkedCount > 0);
+        selectionCount.title = '已选 ' + checkedCount + ' 台，共 ' + serverCheckboxes.length + ' 台服务器'
+          + (keyword ? '，当前搜索显示 ' + visibleCheckboxes.length + ' 台' : '');
+      }
+      if (clearSelectionButton) {
+        clearSelectionButton.hidden = checkedCount === 0;
       }
       if (selectAllCheckbox) {
         selectAllCheckbox.checked = visibleCheckboxes.length > 0 && visibleChecked === visibleCheckboxes.length;
@@ -201,6 +215,18 @@
         updateBatchSelection();
       });
     });
+    if (clearSelectionButton) {
+      clearSelectionButton.addEventListener('click', function () {
+        serverCheckboxes.forEach(function (checkbox) {
+          checkbox.checked = false;
+        });
+        updateBatchSelection();
+        // 清空按钮随之隐藏，把焦点移到搜索框避免键盘操作时焦点丢失。
+        if (serverSearchInput) {
+          serverSearchInput.focus();
+        }
+      });
+    }
     // 读取服务器行内的账号模板，供批量连接与单服务器连接共用
     var readServerAccountOptions = function (row) {
       var optionsTemplate = row ? row.querySelector('template.server-account-options') : null;
@@ -555,6 +581,266 @@
 
     updateBatchSelection();
 
+    // 服务器列表：顶部操作栏与吸顶表头需要实时同步实际高度，适配顶栏换行、缩放与字体变化。
+    var serverCommandBar = document.getElementById('server-command-bar');
+    var appHeader = document.querySelector('.app-header');
+    if (serverCommandBar) {
+      var rootElement = document.documentElement;
+      var serverTable = document.getElementById('server-table');
+      var serverTableHead = serverTable ? serverTable.querySelector('thead') : null;
+      var syncStickyHeights = function () {
+        if (appHeader) {
+          rootElement.style.setProperty('--app-header-height', appHeader.getBoundingClientRect().height + 'px');
+        }
+        rootElement.style.setProperty('--server-bar-height', serverCommandBar.getBoundingClientRect().height + 'px');
+        if (serverTableHead) {
+          rootElement.style.setProperty('--server-thead-height', serverTableHead.getBoundingClientRect().height + 'px');
+        }
+        // 搜索过滤后部分分组标题可能被隐藏，只取当前可见分组标题的高度。
+        var visibleGroupRow = document.querySelector('#server-table tr.server-group-row:not([hidden])');
+        if (visibleGroupRow) {
+          var groupRowHeight = visibleGroupRow.getBoundingClientRect().height;
+          if (groupRowHeight > 0) {
+            rootElement.style.setProperty('--server-group-row-height', groupRowHeight + 'px');
+          }
+        }
+      };
+      syncStickyHeights();
+      window.addEventListener('resize', syncStickyHeights);
+      window.addEventListener('load', syncStickyHeights);
+      if (typeof ResizeObserver === 'function') {
+        var stickyHeightObserver = new ResizeObserver(syncStickyHeights);
+        if (appHeader) {
+          stickyHeightObserver.observe(appHeader);
+        }
+        stickyHeightObserver.observe(serverCommandBar);
+        if (serverTableHead) {
+          stickyHeightObserver.observe(serverTableHead);
+        }
+        if (serverTable) {
+          stickyHeightObserver.observe(serverTable);
+        }
+      }
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(syncStickyHeights);
+      }
+    }
+
+    // 右下角回到顶部按钮：仅在页面滚动一定距离后显示，并尊重减少动态效果偏好。
+    var backToTopButton = document.getElementById('back-to-top-button');
+    if (backToTopButton) {
+      var backToTopThreshold = 400;
+      var scrollTicking = false;
+      var updateBackToTopVisibility = function () {
+        var scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
+        backToTopButton.hidden = scrollTop < backToTopThreshold;
+      };
+      window.addEventListener('scroll', function () {
+        if (scrollTicking) {
+          return;
+        }
+        scrollTicking = true;
+        window.requestAnimationFrame(function () {
+          scrollTicking = false;
+          updateBackToTopVisibility();
+        });
+      }, { passive: true });
+      backToTopButton.addEventListener('click', function () {
+        var prefersReducedMotion = window.matchMedia
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+      });
+      updateBackToTopVisibility();
+    }
+
+    // 服务器分组导航：所有屏幕尺寸统一由右下角悬浮按钮控制显示，
+    // 宽屏默认展开，中等屏幕与移动端默认收起；全部未分组时由服务端不渲染导航。
+    var syncServerGroupNav = function () {};
+    var serverGroupNav = document.getElementById('server-group-nav');
+    var serverGroupNavToggle = document.getElementById('server-group-nav-toggle');
+    if (serverGroupNav && serverGroupNavToggle) {
+      var groupNavTable = document.getElementById('server-table');
+      var groupNavRows = groupNavTable
+        ? Array.prototype.slice.call(groupNavTable.querySelectorAll('tbody.server-group'))
+        : [];
+      var groupNavItems = Array.prototype.slice.call(serverGroupNav.querySelectorAll('.server-group-nav-item'));
+      var groupNavEntries = groupNavItems.map(function (item) {
+        return item.closest('li');
+      });
+      var groupNavWideQuery = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(min-width: 1600px)')
+        : null;
+      // 用户手动切换过面板后，本次页面会话内不再随窗口宽度变化自动展开或收起。
+      var groupNavUserToggled = false;
+      var isWideGroupNav = function () {
+        return Boolean(groupNavWideQuery && groupNavWideQuery.matches);
+      };
+      var groupRowForNavItem = function (item) {
+        var index = parseInt(item.getAttribute('data-group-target') || '', 10);
+        if (isNaN(index) || index < 0 || index >= groupNavRows.length) {
+          return null;
+        }
+        return groupNavRows[index].querySelector('tr.server-group-row');
+      };
+      var isGroupNavItemVisible = function (item) {
+        var row = groupRowForNavItem(item);
+        return Boolean(row && !row.hidden);
+      };
+      var isNamedGroupNavItem = function (item) {
+        return item.getAttribute('data-group-name') !== '未分组';
+      };
+      var getGroupStickyOffset = function () {
+        var header = document.querySelector('.app-header');
+        var commandBar = document.getElementById('server-command-bar');
+        var tableHead = groupNavTable ? groupNavTable.querySelector('thead') : null;
+        var offset = 0;
+        if (header) {
+          offset += header.getBoundingClientRect().height;
+        }
+        if (commandBar) {
+          offset += commandBar.getBoundingClientRect().height;
+        }
+        if (tableHead) {
+          var tableHeadHeight = tableHead.getBoundingClientRect().height;
+          if (tableHeadHeight > 0) {
+            offset += tableHeadHeight;
+          }
+        }
+        return offset;
+      };
+      var setGroupNavOpen = function (open) {
+        serverGroupNav.classList.toggle('is-open', open);
+        serverGroupNavToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+      var applyGroupNavDefault = function () {
+        if (groupNavUserToggled) {
+          return;
+        }
+        setGroupNavOpen(isWideGroupNav());
+      };
+      var updateActiveGroup = function () {
+        var visibleItems = groupNavItems.filter(isGroupNavItemVisible);
+        var visibleRows = visibleItems.map(groupRowForNavItem);
+        if (!visibleRows.length) {
+          return;
+        }
+        var activeIndex = 0;
+        var scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        var pageScrollable = document.documentElement.scrollHeight > viewportHeight + 2;
+        var atPageBottom = pageScrollable && scrollTop + viewportHeight >= document.documentElement.scrollHeight - 2;
+        if (atPageBottom) {
+          activeIndex = visibleRows.length - 1;
+        } else {
+          var stickyOffset = getGroupStickyOffset();
+          visibleRows.forEach(function (row, index) {
+            if (row.getBoundingClientRect().top <= stickyOffset + 1) {
+              activeIndex = index;
+            }
+          });
+        }
+        var activeItem = visibleItems[activeIndex];
+        groupNavItems.forEach(function (item) {
+          var active = item === activeItem;
+          item.classList.toggle('is-active', active);
+          if (active) {
+            item.setAttribute('aria-current', 'true');
+          } else {
+            item.removeAttribute('aria-current');
+          }
+        });
+      };
+      syncServerGroupNav = function () {
+        var visibleNamedCount = 0;
+        groupNavItems.forEach(function (item, index) {
+          var visible = isGroupNavItemVisible(item);
+          if (visible && isNamedGroupNavItem(item)) {
+            visibleNamedCount += 1;
+          }
+          if (groupNavEntries[index]) {
+            groupNavEntries[index].hidden = !visible;
+          }
+        });
+        // 只要还有可见的命名分组就保留导航；搜索后只剩未分组或没有结果时暂时隐藏。
+        var shouldShow = visibleNamedCount > 0;
+        serverGroupNav.hidden = !shouldShow;
+        serverGroupNavToggle.hidden = !shouldShow;
+        updateActiveGroup();
+      };
+      var scrollToGroup = function (item) {
+        var row = groupRowForNavItem(item);
+        if (!row) {
+          return;
+        }
+        var currentScrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var targetTop = row.getBoundingClientRect().top + currentScrollTop - getGroupStickyOffset();
+        var prefersReducedMotion = window.matchMedia
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: Math.max(0, targetTop), behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+        if (!isWideGroupNav()) {
+          setGroupNavOpen(false);
+          serverGroupNavToggle.focus();
+        }
+        updateActiveGroup();
+      };
+      groupNavItems.forEach(function (item) {
+        item.addEventListener('click', function () {
+          scrollToGroup(item);
+        });
+      });
+      serverGroupNavToggle.addEventListener('click', function (event) {
+        event.stopPropagation();
+        var willOpen = !serverGroupNav.classList.contains('is-open');
+        groupNavUserToggled = true;
+        setGroupNavOpen(willOpen);
+        if (willOpen) {
+          updateActiveGroup();
+        }
+      });
+      document.addEventListener('click', function (event) {
+        if (!serverGroupNav.classList.contains('is-open')) {
+          return;
+        }
+        if (serverGroupNav.contains(event.target) || serverGroupNavToggle.contains(event.target)) {
+          return;
+        }
+        groupNavUserToggled = true;
+        setGroupNavOpen(false);
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && serverGroupNav.classList.contains('is-open')) {
+          groupNavUserToggled = true;
+          setGroupNavOpen(false);
+          serverGroupNavToggle.focus();
+        }
+      });
+      var syncGroupNavScrollTick = false;
+      window.addEventListener('scroll', function () {
+        if (syncGroupNavScrollTick) {
+          return;
+        }
+        syncGroupNavScrollTick = true;
+        window.requestAnimationFrame(function () {
+          syncGroupNavScrollTick = false;
+          updateActiveGroup();
+        });
+      }, { passive: true });
+      var handleGroupNavResize = function () {
+        applyGroupNavDefault();
+        syncServerGroupNav();
+      };
+      window.addEventListener('resize', handleGroupNavResize);
+      if (groupNavWideQuery) {
+        if (typeof groupNavWideQuery.addEventListener === 'function') {
+          groupNavWideQuery.addEventListener('change', handleGroupNavResize);
+        } else if (typeof groupNavWideQuery.addListener === 'function') {
+          groupNavWideQuery.addListener(handleGroupNavResize);
+        }
+      }
+      applyGroupNavDefault();
+      syncServerGroupNav();
+    }
+
     // 服务器列表与项目列表前端即时搜索
     var bindCardSearch = function (inputId, itemSelector, emptyId, countId, unitLabel, afterFilter) {
       var searchInput = document.getElementById(inputId);
@@ -565,7 +851,7 @@
       var emptySearch = document.getElementById(emptyId);
       var countLabel = countId
         ? document.getElementById(countId)
-        : document.querySelector('.count-label');
+        : null;
       var applyFilter = function () {
         var keyword = searchInput.value.trim().toLowerCase();
         var visible = 0;
@@ -603,6 +889,7 @@
       // 搜索过滤后取消隐藏服务器的勾选，确保批量连接只作用于当前搜索结果。
       uncheckHiddenServers();
       updateBatchSelection();
+      syncServerGroupNav();
     });
     bindCardSearch('project-search', '#project-grid .project-card', 'project-empty-search', 'project-count', '个项目');
 

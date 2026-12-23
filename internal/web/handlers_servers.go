@@ -59,6 +59,17 @@ func groupServers(servers []*config.Server) []serverGroup {
 	return groups
 }
 
+// hasNamedServerGroups 判断服务器列表中是否存在至少一个命名分组（排除“未分组”）。
+// 分组导航仅在存在命名分组时展示；全部服务器都未分组时隐藏，避免只提供一个“未分组”入口。
+func hasNamedServerGroups(groups []serverGroup) bool {
+	for _, group := range groups {
+		if group.Name != ungroupedServerGroupName {
+			return true
+		}
+	}
+	return false
+}
+
 // loadProject 根据路径参数加载当前项目并校验访问权限。
 // 项目不存在时渲染中文 404 页面；当前用户无权限时渲染中文 403 页面。
 func (s *Server) loadProject(w http.ResponseWriter, r *http.Request, user *config.User) (*config.Project, bool) {
@@ -91,6 +102,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *a
 	data.Project = project
 	data.Servers = servers
 	data.ServerGroups = groupServers(servers)
+	data.HasNamedServerGroups = hasNamedServerGroups(data.ServerGroups)
 	data.ProjectCount = len(s.store.ListProjectsForUser(user))
 	data.MaxTerminalTabs = s.store.TerminalConfig().MaxTabs
 	if data.MaxTerminalTabs <= 0 {

@@ -505,10 +505,19 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	store, _, project, _ := newTestStore(t, false)
 	servers := make([]*config.Server, 0, 13)
 	for i := 1; i <= 13; i++ {
+		// 前三台保持未分组，其余服务器分到两个分组，用于验证分组导航渲染。
+		group := ""
+		if i > 3 {
+			group = "测试环境"
+			if i%2 == 0 {
+				group = "生产环境"
+			}
+		}
 		server, err := store.CreateServer(project.ID, config.ServerInput{
-			Name: fmt.Sprintf("节点 %d", i),
-			Host: fmt.Sprintf("192.0.2.%d", i),
-			Port: 22,
+			Name:  fmt.Sprintf("节点 %d", i),
+			Group: group,
+			Host:  fmt.Sprintf("192.0.2.%d", i),
+			Port:  22,
 		}, config.ServerAccountInput{
 			Username: "root",
 			AuthType: config.AuthPassword,
@@ -560,7 +569,26 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("访问项目页失败：%d", resp.StatusCode)
 	}
-	for _, want := range []string{`id="batch-open-button"`, `id="batch-open-form"`, `class="server-select"`, `id="batch-account-dialog"`, `data-max-tabs="12"`, "批量连接"} {
+	for _, want := range []string{
+		`id="batch-open-button"`,
+		`id="batch-open-form"`,
+		`class="server-select"`,
+		`id="batch-account-dialog"`,
+		`data-max-tabs="12"`,
+		"批量连接",
+		`id="server-command-bar"`,
+		`id="server-selection-count"`,
+		`id="clear-server-selection"`,
+		`class="server-fab server-fab-add"`,
+		`href="/projects/` + project.ID + `/servers/new"`,
+		`id="back-to-top-button"`,
+		`id="server-group-nav"`,
+		`id="server-group-nav-toggle"`,
+		`class="server-group-nav-item"`,
+		`data-group-target="0"`,
+		`data-group-name="未分组"`,
+		`aria-label="分组导航"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("项目页缺少批量连接相关元素 %q", want)
 		}
@@ -637,6 +665,32 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	}, config.ServerAccountInput{Username: "root", AuthType: config.AuthPassword, Password: "password"})
 	if err != nil {
 		t.Fatalf("创建其他项目服务器失败：%v", err)
+	}
+	resp, body = get("/projects/" + otherProject.ID)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问全部未分组项目页失败：%d", resp.StatusCode)
+	}
+	if strings.Contains(body, `id="server-group-nav"`) || strings.Contains(body, `id="server-group-nav-toggle"`) {
+		t.Fatalf("全部服务器未分组的项目不应渲染分组导航")
+	}
+	// 只要存在一个命名分组就应显示分组导航，即使只有单个分组。
+	singleGroupProject, err := store.AddProject("单命名分组项目", "")
+	if err != nil {
+		t.Fatalf("创建单命名分组项目失败：%v", err)
+	}
+	_, err = store.CreateServer(singleGroupProject.ID, config.ServerInput{
+		Name: "唯一分组节点", Group: "唯一分组", Host: "192.0.2.21", Port: 22,
+	}, config.ServerAccountInput{Username: "root", AuthType: config.AuthPassword, Password: "password"})
+	if err != nil {
+		t.Fatalf("创建单命名分组服务器失败：%v", err)
+	}
+	resp, body = get("/projects/" + singleGroupProject.ID)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("访问单命名分组项目页失败：%d", resp.StatusCode)
+	}
+	if !strings.Contains(body, `id="server-group-nav"`) || !strings.Contains(body, `id="server-group-nav-toggle"`) ||
+		!strings.Contains(body, `data-group-name="唯一分组"`) {
+		t.Fatalf("单个命名分组项目应渲染分组导航")
 	}
 	resp, body = get("/projects/" + project.ID + "/terminals?target=" + url.QueryEscape(otherServer.ID+":"+otherServer.DefaultAccountID))
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "服务器不存在") {
@@ -1179,6 +1233,12 @@ func TestGroupServersUngroupedLast(t *testing.T) {
 	}
 	if len(groups[2].Servers) != 2 || groups[2].Servers[0].Name != "未分组节点" || groups[2].Servers[1].Name != "显式未分组" {
 		t.Fatalf("未分组应合并空分组与显式“未分组”并保持顺序：%+v", groups[2].Servers)
+	}
+	if !hasNamedServerGroups(groups) {
+		t.Fatalf("包含命名分组时应判定存在命名分组")
+	}
+	if hasNamedServerGroups(groups[2:]) {
+		t.Fatalf("只有未分组时不应判定存在命名分组")
 	}
 }
 
