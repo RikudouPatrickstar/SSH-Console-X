@@ -140,3 +140,37 @@ func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalModalUsesDarkThemeWithinTerminalPage(t *testing.T) {
+	templateRaw, err := fs.ReadFile(templateFiles, "templates/terminal.html")
+	if err != nil {
+		t.Fatalf("读取终端模板失败：%v", err)
+	}
+	if !strings.Contains(string(templateRaw), `class="modal terminal-paste-dialog"`) {
+		t.Fatalf("粘贴弹窗应继续复用 modal 基础类以保持结构一致")
+	}
+
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		"body.terminal-body .modal {",
+		"background: #262626;",
+		"body.terminal-body .modal::backdrop",
+		"background: rgba(0, 0, 0, 0.62);",
+		"body.terminal-body .modal .confirm-message",
+		"background: #171717;",
+		"body.terminal-body .modal .btn-primary {",
+		"background: #d4d4d4;",
+		"color: #171717;",
+		"body.terminal-body .modal .btn-secondary {",
+		"background: rgba(255, 255, 255, 0.06);",
+		"outline-color: #d4d4d4;",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("终端页深色弹窗样式缺少规则：%s", snippet)
+		}
+	}
+}
