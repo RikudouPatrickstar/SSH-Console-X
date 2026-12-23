@@ -45,9 +45,22 @@
     </div>
   </header>
 
+  <div class="page-toast-region" id="page-toast-region" aria-live="polite">
+    {{if .Flash}}
+    <div class="page-toast page-toast-success" role="status" data-page-toast data-toast-dismiss-ms="5000">
+      <span class="page-toast-message">{{.Flash}}</span>
+      <button type="button" class="page-toast-close" data-dismiss-toast aria-label="关闭提示" title="关闭提示">×</button>
+    </div>
+    {{end}}
+    {{if .Error}}
+    <div class="page-toast page-toast-error" role="alert" data-page-toast>
+      <span class="page-toast-message">{{.Error}}</span>
+      <button type="button" class="page-toast-close" data-dismiss-toast aria-label="关闭提示" title="关闭提示">×</button>
+    </div>
+    {{end}}
+  </div>
+
   <main class="page">
-    {{if .Flash}}<div class="alert alert-success" role="status">{{.Flash}}</div>{{end}}
-    {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
     {{template "content" .}}
   </main>
 

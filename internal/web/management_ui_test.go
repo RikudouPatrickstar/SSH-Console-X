@@ -1,0 +1,102 @@
+package web
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+)
+
+func TestManagementPageToastAndScrollRestoration(t *testing.T) {
+	layoutRaw, err := fs.ReadFile(templateFiles, "templates/layout.html")
+	if err != nil {
+		t.Fatalf("读取管理页布局模板失败：%v", err)
+	}
+	layout := string(layoutRaw)
+
+	toastIndex := strings.Index(layout, `class="page-toast-region"`)
+	mainIndex := strings.Index(layout, `<main class="page">`)
+	if toastIndex < 0 || mainIndex < 0 || toastIndex > mainIndex {
+		t.Fatalf("悬浮提示区域应位于正文之外且置于正文之前")
+	}
+	for _, snippet := range []string{
+		`class="page-toast page-toast-success"`,
+		`class="page-toast page-toast-error"`,
+		`data-page-toast`,
+		`data-dismiss-toast`,
+		`data-toast-dismiss-ms="5000"`,
+		`aria-live="polite"`,
+	} {
+		if !strings.Contains(layout, snippet) {
+			t.Fatalf("管理页布局缺少悬浮提示结构：%s", snippet)
+		}
+	}
+	for _, obsolete := range []string{
+		`<main class="page">
+    {{if .Flash}}`,
+		`class="alert alert-success" role="status"`,
+		`class="alert alert-error" role="alert"`,
+	} {
+		if strings.Contains(layout, obsolete) {
+			t.Fatalf("管理页消息不应继续渲染在正文顶部：%s", obsolete)
+		}
+	}
+
+	for _, name := range []string{"templates/server_form.html", "templates/server_account_form.html"} {
+		raw, err := fs.ReadFile(templateFiles, name)
+		if err != nil {
+			t.Fatalf("读取模板失败 %s：%v", name, err)
+		}
+		if strings.Contains(string(raw), `class="form-error"`) {
+			t.Fatalf("模板 %s 不应重复渲染页面级错误提示", name)
+		}
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取管理页脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"function saveCurrentScrollPosition()",
+		"function restoreSavedScrollPosition()",
+		"function removeFlashMessageQueryParam()",
+		"function initPageToasts()",
+		"window.addEventListener('pagehide', saveCurrentScrollPosition)",
+		"window.sessionStorage",
+		"window.history.replaceState",
+		"url.searchParams.delete('msg')",
+		"window.scrollTo(0, y)",
+		"data-toast-dismiss-ms",
+		"data-dismiss-toast",
+		"--app-header-height",
+		"prefers-reduced-motion: reduce",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("管理页脚本缺少提示或滚动恢复逻辑：%s", snippet)
+		}
+	}
+
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		".page-toast-region {",
+		"position: fixed;",
+		"top: calc(var(--app-header-height, 62px) + 12px);",
+		"right: max(24px, env(safe-area-inset-right, 0px));",
+		"width: min(380px, calc(100vw - 32px));",
+		".page-toast-success {",
+		".page-toast-error {",
+		".page-toast.is-leaving {",
+		"@keyframes page-toast-in",
+		"@keyframes page-toast-out",
+		"@media (max-width: 640px)",
+		"prefers-reduced-motion: reduce",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("管理页悬浮提示样式缺少规则：%s", snippet)
+		}
+	}
+}

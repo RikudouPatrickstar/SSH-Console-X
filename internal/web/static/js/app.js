@@ -1,6 +1,207 @@
 (function () {
   'use strict';
 
+  // ===== 管理页面导航状态：滚动位置恢复与悬浮提示 =====
+  var scrollStorageKey = 'ssh-console-x.management-scroll';
+  var scrollPositionTTL = 30 * 60 * 1000;
+  var maxScrollEntries = 20;
+  var toastRemoveDelay = 180;
+
+  function hasManagementLayout() {
+    return Boolean(document.querySelector('.app-header'));
+  }
+
+  function readScrollEntries() {
+    try {
+      var raw = window.sessionStorage.getItem(scrollStorageKey);
+      if (!raw) {
+        return {};
+      }
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function writeScrollEntries(entries) {
+    try {
+      window.sessionStorage.setItem(scrollStorageKey, JSON.stringify(entries));
+    } catch (error) {
+      // 隐私模式或存储被禁用时忽略滚动位置记录。
+    }
+  }
+
+  function pruneScrollEntries(entries) {
+    var now = Date.now();
+    Object.keys(entries).forEach(function (path) {
+      var entry = entries[path];
+      if (!entry || typeof entry.y !== 'number' || typeof entry.ts !== 'number' || now - entry.ts > scrollPositionTTL) {
+        delete entries[path];
+      }
+    });
+    var paths = Object.keys(entries);
+    if (paths.length > maxScrollEntries) {
+      paths.sort(function (left, right) {
+        return entries[left].ts - entries[right].ts;
+      });
+      paths.slice(0, paths.length - maxScrollEntries).forEach(function (path) {
+        delete entries[path];
+      });
+    }
+    return entries;
+  }
+
+  function saveCurrentScrollPosition() {
+    if (!hasManagementLayout()) {
+      return;
+    }
+    var entries = pruneScrollEntries(readScrollEntries());
+    entries[window.location.pathname] = {
+      y: Math.max(0, Math.round(window.pageYOffset || document.documentElement.scrollTop || 0)),
+      ts: Date.now()
+    };
+    writeScrollEntries(pruneScrollEntries(entries));
+  }
+
+  function consumeSavedScrollPosition(path) {
+    var entries = pruneScrollEntries(readScrollEntries());
+    var entry = entries[path];
+    if (!entry) {
+      return null;
+    }
+    var y = entry.y;
+    delete entries[path];
+    writeScrollEntries(entries);
+    return y;
+  }
+
+  function restoreSavedScrollPosition() {
+    var y = consumeSavedScrollPosition(window.location.pathname);
+    if (y === null || y <= 0) {
+      return;
+    }
+    try {
+      window.scrollTo(0, y);
+    } catch (error) {
+      document.documentElement.scrollTop = y;
+    }
+    // 部分浏览器会在首帧布局后重置滚动位置，下一帧再校正一次。
+    window.requestAnimationFrame(function () {
+      if (!window.pageYOffset && !document.documentElement.scrollTop) {
+        window.scrollTo(0, y);
+      }
+    });
+  }
+
+  function removeFlashMessageQueryParam() {
+    if (!window.history || typeof window.history.replaceState !== 'function' || typeof window.URL !== 'function') {
+      return;
+    }
+    try {
+      var url = new URL(window.location.href);
+      if (!url.searchParams.has('msg')) {
+        return;
+      }
+      url.searchParams.delete('msg');
+      var query = url.searchParams.toString();
+      window.history.replaceState(window.history.state, '', url.pathname + (query ? '?' + query : '') + url.hash);
+    } catch (error) {
+      // 地址栏清理失败不影响提示展示与滚动恢复。
+    }
+  }
+
+  function syncAppHeaderHeight() {
+    var header = document.querySelector('.app-header');
+    if (!header) {
+      return;
+    }
+    var height = header.getBoundingClientRect().height;
+    if (height > 0) {
+      document.documentElement.style.setProperty('--app-header-height', height + 'px');
+    }
+  }
+
+  function initPageToasts() {
+    var toasts = Array.prototype.slice.call(document.querySelectorAll('[data-page-toast]'));
+    toasts.forEach(function (toast) {
+      var closeButton = toast.querySelector('[data-dismiss-toast]');
+      var dismissMs = parseInt(toast.getAttribute('data-toast-dismiss-ms') || '', 10);
+      var remaining = dismissMs > 0 ? dismissMs : 0;
+      var startedAt = 0;
+      var timer = null;
+      var dismissed = false;
+      var prefersReducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+      var dismissToast = function () {
+        if (dismissed) {
+          return;
+        }
+        dismissed = true;
+        if (timer) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        if (prefersReducedMotion) {
+          if (toast.parentNode) {
+            toast.parentNode.removeChild(toast);
+          }
+          return;
+        }
+        toast.classList.add('is-leaving');
+        window.setTimeout(function () {
+          if (toast.parentNode) {
+            toast.parentNode.removeChild(toast);
+          }
+        }, toastRemoveDelay);
+      };
+
+      var startTimer = function () {
+        if (dismissed || timer || remaining <= 0) {
+          return;
+        }
+        startedAt = Date.now();
+        timer = window.setTimeout(dismissToast, remaining);
+      };
+
+      var pauseTimer = function () {
+        if (!timer) {
+          return;
+        }
+        window.clearTimeout(timer);
+        timer = null;
+        remaining -= Date.now() - startedAt;
+        if (remaining < 0) {
+          remaining = 0;
+        }
+      };
+
+      if (closeButton) {
+        closeButton.addEventListener('click', dismissToast);
+      }
+      if (remaining > 0) {
+        // 鼠标悬停或键盘聚焦时暂停自动关闭，离开后继续计时。
+        toast.addEventListener('mouseenter', pauseTimer);
+        toast.addEventListener('mouseleave', startTimer);
+        toast.addEventListener('focusin', pauseTimer);
+        toast.addEventListener('focusout', startTimer);
+        startTimer();
+      }
+    });
+  }
+
+  if (hasManagementLayout()) {
+    syncAppHeaderHeight();
+    removeFlashMessageQueryParam();
+    restoreSavedScrollPosition();
+    window.addEventListener('pagehide', saveCurrentScrollPosition);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') {
+        saveCurrentScrollPosition();
+      }
+    });
+  }
+
   // 浏览器后退或前进从往返缓存恢复页面时强制重新加载，确保显示最新界面。
   window.addEventListener('pageshow', function (event) {
     if (event.persisted) {
@@ -9,6 +210,20 @@
   });
 
   document.addEventListener('DOMContentLoaded', function () {
+    initPageToasts();
+    syncAppHeaderHeight();
+    var appHeader = document.querySelector('.app-header');
+    if (appHeader) {
+      window.addEventListener('resize', syncAppHeaderHeight);
+      window.addEventListener('load', syncAppHeaderHeight);
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(syncAppHeaderHeight).observe(appHeader);
+      }
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(syncAppHeaderHeight);
+      }
+    }
+
     // 账号下拉菜单：点击头像展开，点击页面其他位置或按 Esc 收起
     var userDropdown = document.getElementById('user-dropdown');
     if (userDropdown) {
@@ -583,15 +798,11 @@
 
     // 列表页：顶部命令栏与吸顶表头需要实时同步实际高度，适配顶栏换行、缩放与字体变化。
     var listCommandBar = document.querySelector('.list-command-bar, #server-command-bar');
-    var appHeader = document.querySelector('.app-header');
     if (listCommandBar) {
       var rootElement = document.documentElement;
       var stickyTable = document.querySelector('#server-table, #users-table');
       var stickyTableHead = stickyTable ? stickyTable.querySelector('thead') : null;
       var syncStickyHeights = function () {
-        if (appHeader) {
-          rootElement.style.setProperty('--app-header-height', appHeader.getBoundingClientRect().height + 'px');
-        }
         rootElement.style.setProperty('--list-bar-height', listCommandBar.getBoundingClientRect().height + 'px');
         if (stickyTableHead) {
           rootElement.style.setProperty('--list-thead-height', stickyTableHead.getBoundingClientRect().height + 'px');

@@ -9,8 +9,6 @@
   </div>
 </div>
 
-{{if .Error}}<div class="form-error" role="alert">{{.Error}}</div>{{end}}
-
 <form method="post" action="{{if .IsEdit}}/projects/{{.Project.ID}}/servers/{{.Server.ID}}{{else}}/projects/{{.Project.ID}}/servers{{end}}" class="form-card card" autocomplete="off" id="server-form" data-auth-form>
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
 

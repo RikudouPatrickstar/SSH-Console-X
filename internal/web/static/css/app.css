@@ -443,6 +443,126 @@ h3 {
   color: #991b1b;
 }
 
+/* ===== 管理页悬浮提示 =====
+   固定定位在顶部导航下方居右，不参与正文排版，避免操作后提示把页面顶回顶部。 */
+.page-toast-region {
+  position: fixed;
+  top: calc(var(--app-header-height, 62px) + 12px);
+  right: max(24px, env(safe-area-inset-right, 0px));
+  z-index: 28;
+  width: min(380px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.page-toast {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 10px 11px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 14px 36px -18px rgba(15, 23, 42, 0.4), 0 2px 8px rgba(15, 23, 42, 0.06);
+  font-size: 13.5px;
+  line-height: 1.6;
+  pointer-events: auto;
+  animation: page-toast-in 0.2s ease-out;
+}
+
+.page-toast-success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.page-toast-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.page-toast.is-leaving {
+  animation: page-toast-out 0.16s ease-in forwards;
+}
+
+.page-toast-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page-toast-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-top: -1px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: currentColor;
+  font-family: inherit;
+  font-size: 18px;
+  line-height: 1;
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.page-toast-close:hover {
+  background: rgba(15, 23, 42, 0.07);
+  opacity: 1;
+}
+
+.page-toast-close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+@keyframes page-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes page-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@media (max-width: 640px) {
+  .page-toast-region {
+    right: max(12px, env(safe-area-inset-right, 0px));
+    width: min(380px, calc(100vw - 24px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-toast,
+  .page-toast.is-leaving {
+    animation: none;
+  }
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;
