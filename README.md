@@ -108,7 +108,7 @@ go build -o ssh-console-x .
 ./ssh-console-x
 ```
 
-启动后访问 <http://localhost:8080>（端口被占用时以启动日志中的地址为准）：
+启动后访问 <http://localhost:2333>（端口被占用时以启动日志中的地址为准）：
 
 1. 首次启动自动跳转到初始化页面，输入启动日志中打印的初始化令牌，手动创建首个项目与管理员账号，或选择“导入 CSV 服务器清单”自动生成首个项目。
 2. 使用管理员账号登录。只有一个可访问项目时直接进入服务器列表，否则进入项目选择页。
@@ -120,10 +120,10 @@ go build -o ssh-console-x .
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `-addr` | 空（使用 `config.yaml` 的 `server.port`） | 临时覆盖 HTTP 监听地址，例如 `-addr 127.0.0.1:8080` |
+| `-addr` | 空（使用 `config.yaml` 的 `server.port`） | 临时覆盖 HTTP 监听地址，例如 `-addr 127.0.0.1:2333` |
 | `-data` | 可执行文件同级的 `data` 目录 | 数据目录，保存 `config.yaml`、`data.yaml` 与 `secret.key`；默认日志目录为同级的 `logs`。手动指定相对路径时按当前工作目录解析 |
 
-首次启动且 `config.yaml` 不存在时，会从默认端口开始尝试 10 个连续端口，仍被占用则由系统分配可用端口并写入配置。已有配置或指定 `-addr` 时不会自动换端口，绑定失败会提示修改 `server.port` 或 `-addr`。
+首次启动且 `config.yaml` 不存在时，会从默认端口 `2333` 开始尝试 `2333–2342` 共 10 个连续端口，仍被占用则由系统分配可用端口并写入配置。已有配置或指定 `-addr` 时不会自动换端口，绑定失败会提示修改 `server.port` 或 `-addr`；已有 `config.yaml` 中保存的端口不会因默认值调整而改变。
 
 ## 使用说明
 
@@ -242,7 +242,7 @@ go build -o ssh-console-x .
 
 ```yaml
 server:
-  port: 8080                 # HTTP 监听端口，1-65535，默认 8080
+  port: 2333                 # HTTP 监听端口，1-65535，默认 2333
   trusted_proxies: []        # 可信反向代理 IP/CIDR，留空只使用直连地址
   auth:
     login_window_minutes: 5  # 登录失败统计窗口（分钟）
