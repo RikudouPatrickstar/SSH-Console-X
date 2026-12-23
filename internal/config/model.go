@@ -61,8 +61,8 @@ func (a AuthType) Valid() bool {
 
 // 服务与日志配置的默认值。
 const (
-	// DefaultServerPort 是服务默认监听端口。
-	DefaultServerPort = 8080
+	// DefaultServerPort 是服务默认监听端口，选用较少被其他服务占用的高端口。
+	DefaultServerPort = 2333
 	// DefaultLogDir 是默认日志目录名，位于数据目录同一级（即其上一级目录中）。
 	DefaultLogDir = "logs"
 	// DefaultLogRetentionDays 是默认的日志保留天数（含当天）。

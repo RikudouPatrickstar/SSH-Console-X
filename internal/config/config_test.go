@@ -404,7 +404,7 @@ func TestServerConfigDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取补齐后的配置失败：%v", err)
 	}
-	if !strings.Contains(string(raw), "port: 8080") ||
+	if !strings.Contains(string(raw), "port: 2333") ||
 		!strings.Contains(string(raw), "login_max_attempts: 10") ||
 		!strings.Contains(string(raw), "login_max_ip_attempts: 15") ||
 		!strings.Contains(string(raw), "login_lock_minutes: 10") {
@@ -1359,7 +1359,7 @@ func TestSplitFilesCreatedAndMutationsOnlyWriteData(t *testing.T) {
 	}
 
 	// 手动修改 config.yaml 后重新打开应立即生效，且后续修改业务数据不会覆盖静态配置。
-	manualConfig := strings.Replace(string(configBefore), "port: 8080", "port: 9123", 1)
+	manualConfig := strings.Replace(string(configBefore), "port: 2333", "port: 9123", 1)
 	if manualConfig == string(configBefore) {
 		t.Fatalf("未找到默认服务端口配置：%s", string(configBefore))
 	}

@@ -23,7 +23,7 @@ import (
 
 // main 启动基于 Web 的 SSH 工具服务。
 func main() {
-	addr := flag.String("addr", "", "HTTP 监听地址，可选；留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:8080")
+	addr := flag.String("addr", "", "HTTP 监听地址，可选；留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:2333")
 	dataDir := flag.String("data", defaultDataDir(), "数据目录，默认位于可执行文件同级 data 目录；日志默认保存在其同级 logs 目录")
 	flag.Parse()
 
