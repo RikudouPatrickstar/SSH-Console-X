@@ -11,6 +11,22 @@ import (
 	"ssh-console-x/internal/config"
 )
 
+// defaultPasswordSuffix 是未填写初始密码或重置密码时追加到用户名后的固定后缀。
+const defaultPasswordSuffix = "6636"
+
+// maxPasswordBytes 与 config 包中的 bcrypt 密码字节上限保持一致。
+const maxPasswordBytes = 72
+
+// defaultPasswordFor 根据用户名生成默认密码（用户名 + 固定后缀）。
+// 若结果超过 bcrypt 支持的 72 字节，返回中文提示要求手动输入密码。
+func defaultPasswordFor(username string) (string, error) {
+	password := username + defaultPasswordSuffix
+	if len(password) > maxPasswordBytes {
+		return "", errors.New("用户名过长，默认密码超过 72 字节，请手动输入密码。")
+	}
+	return password, nil
+}
+
 // handleUsersPage 展示项目成员列表与新增用户表单。
 func (s *Server) handleUsersPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	form := map[string]string{"username": "", "role": string(config.RoleMember)}
@@ -29,7 +45,16 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request, sess *
 		s.renderUsersPage(w, r, sess, user, form, "用户角色不合法。", http.StatusUnprocessableEntity)
 		return
 	}
-	created, err := s.store.AddUser(username, r.PostFormValue("password"), role)
+	password := r.PostFormValue("password")
+	if password == "" {
+		generated, err := defaultPasswordFor(username)
+		if err != nil {
+			s.renderUsersPage(w, r, sess, user, form, friendlyUserError(err), http.StatusUnprocessableEntity)
+			return
+		}
+		password = generated
+	}
+	created, err := s.store.AddUser(username, password, role)
 	if err != nil {
 		s.renderUsersPage(w, r, sess, user, form, friendlyUserError(err), http.StatusUnprocessableEntity)
 		return
@@ -57,7 +82,14 @@ func (s *Server) handleUserResetPassword(w http.ResponseWriter, r *http.Request,
 	}
 	password := r.PostFormValue("password")
 	confirm := r.PostFormValue("password_confirm")
-	if password != confirm {
+	if password == "" && confirm == "" {
+		generated, err := defaultPasswordFor(target.Username)
+		if err != nil {
+			s.renderUserPage(w, r, sess, user, target, friendlyUserError(err), http.StatusUnprocessableEntity)
+			return
+		}
+		password = generated
+	} else if password != confirm {
 		s.renderUserPage(w, r, sess, user, target, "两次输入的密码不一致。", http.StatusUnprocessableEntity)
 		return
 	}

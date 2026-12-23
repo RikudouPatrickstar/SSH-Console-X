@@ -18,19 +18,19 @@
 <div class="settings-grid">
   <section class="card settings-card">
     <h2>重置密码</h2>
-    <p class="hint">重置后该用户其他会话将立即失效。</p>
+    <p class="hint">重置后该用户其他会话将立即失效；新密码与确认密码均留空时使用默认密码“用户名 + 6636”。</p>
     <form method="post" action="/users/{{.Target.ID}}/password" class="form-stack" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">
-        <label for="reset-password">新密码 <em>*</em></label>
+        <label for="reset-password">新密码</label>
         <div class="password-wrap">
-          <input id="reset-password" type="password" name="password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="至少 6 个字符，最多 72 字节">
+          <input id="reset-password" type="password" name="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="留空则使用“用户名 + 6636”">
           <button type="button" class="password-toggle" data-toggle-password>显示</button>
         </div>
       </div>
       <div class="field">
-        <label for="reset-password-confirm">确认新密码 <em>*</em></label>
-        <input id="reset-password-confirm" type="password" name="password_confirm" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="再次输入新密码">
+        <label for="reset-password-confirm">确认新密码</label>
+        <input id="reset-password-confirm" type="password" name="password_confirm" minlength="6" maxlength="72" autocomplete="new-password" placeholder="再次输入新密码">
       </div>
       <div><button type="submit" class="btn btn-primary">重置密码</button></div>
     </form>

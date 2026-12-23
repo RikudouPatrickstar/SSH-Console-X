@@ -15,9 +15,9 @@
       <input id="new-username" name="username" value="{{.FormValue "username"}}" required minlength="3" maxlength="32" placeholder="3 到 32 个字符">
     </div>
     <div class="field">
-      <label for="new-password">初始密码 <em>*</em></label>
+      <label for="new-password">初始密码</label>
       <div class="password-wrap">
-        <input id="new-password" type="password" name="password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="至少 6 个字符，最多 72 字节">
+        <input id="new-password" type="password" name="password" minlength="6" maxlength="72" autocomplete="new-password" placeholder="留空则使用“用户名 + 6636”">
         <button type="button" class="password-toggle" data-toggle-password>显示</button>
       </div>
     </div>
@@ -32,7 +32,7 @@
       <button type="submit" class="btn btn-primary">＋ 添加成员</button>
     </div>
   </div>
-  <p class="hint">管理员可访问全部项目；普通成员仅可访问被授权项目。</p>
+  <p class="hint">初始密码留空时默认为“用户名 + 6636”；管理员可访问全部项目，普通成员仅可访问被授权项目。</p>
 </form>
 
 <div class="list-command-bar" id="user-command-bar">
@@ -72,7 +72,13 @@
           <td>{{formatTime .CreatedAt}}</td>
           <td>
             <div class="row-actions">
-              <a class="btn btn-sm btn-secondary" href="/users/{{.ID}}">管理</a>
+              <a class="btn btn-sm btn-secondary" href="/users/{{.ID}}">编辑</a>
+              {{if ne .ID $.User.ID}}
+              <form method="post" action="/users/{{.ID}}/delete" class="inline-form" data-confirm="删除成员“{{.Username}}”？此操作不可恢复。" data-confirm-title="删除用户" data-confirm-ok="删除" data-confirm-danger>
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+                <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
+              </form>
+              {{end}}
             </div>
           </td>
         </tr>

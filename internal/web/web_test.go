@@ -1812,6 +1812,47 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("访问用户管理页失败：状态 %d", resp.StatusCode)
 	}
 
+	// 添加成员时留空初始密码，应使用“用户名 + 6636”作为默认密码。
+	resp = post("/users", url.Values{
+		"_csrf":    {usersCSRF},
+		"username": {"defaultpass"},
+		"password": {""},
+		"role":     {"member"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("留空初始密码添加成员应成功，实际：%d", resp.StatusCode)
+	}
+	defaultMember := store.UserByUsername("defaultpass")
+	if defaultMember == nil {
+		t.Fatal("留空初始密码新增的成员应已持久化")
+	}
+	if _, err := store.Authenticate("defaultpass", "defaultpass6636"); err != nil {
+		t.Fatalf("新增成员应可使用默认密码登录：%v", err)
+	}
+
+	// 用户名过长导致默认密码超过 72 字节时，应提示手动输入密码。
+	_, body = postBody("/users", url.Values{
+		"_csrf":    {usersCSRF},
+		"username": {strings.Repeat("测", 25)},
+		"password": {""},
+		"role":     {"member"},
+	})
+	if !strings.Contains(body, "默认密码超过 72 字节") {
+		t.Fatalf("默认密码超长应给出中文提示：%s", body)
+	}
+
+	// 用户列表行提供“编辑”与“删除”操作，当前登录账号不显示删除按钮。
+	_, body = get("/users")
+	if !strings.Contains(body, `href="/users/`+member.ID+`">编辑</a>`) {
+		t.Fatal("用户列表行应提供“编辑”入口")
+	}
+	if !strings.Contains(body, `action="/users/`+member.ID+`/delete"`) || !strings.Contains(body, `data-confirm-title="删除用户"`) {
+		t.Fatal("其他成员行应提供带确认弹窗的删除表单")
+	}
+	if strings.Contains(body, `action="/users/`+store.UserByUsername("admin").ID+`/delete"`) {
+		t.Fatal("当前登录账号所在行不应显示删除按钮")
+	}
+
 	// 管理员在项目编辑页面为该成员授予项目访问权限。
 	resp, body = get("/projects/" + projectID + "/edit")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="allowed_users" value="`+member.ID+`"`) {
@@ -1923,6 +1964,39 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	}
 	if got := store.UserByUsername("member"); got == nil || got.Role != config.RoleAdmin {
 		t.Fatalf("成员角色应更新为管理员，实际：%+v", got)
+	}
+
+	// 重置密码时只填写其中一个密码应提示不一致；两者均留空时使用“用户名 + 6636”。
+	resp, body = postBody("/users/"+member.ID+"/password", url.Values{
+		"_csrf":            {usersCSRF},
+		"password":         {""},
+		"password_confirm": {"only-one"},
+	})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "两次输入的密码不一致") {
+		t.Fatalf("只填写一个重置密码字段应返回 422，实际：%d %s", resp.StatusCode, body)
+	}
+	resp = post("/users/"+member.ID+"/password", url.Values{
+		"_csrf":            {usersCSRF},
+		"password":         {""},
+		"password_confirm": {""},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("留空重置密码应成功，实际：%d", resp.StatusCode)
+	}
+	if _, err := store.Authenticate("member", "member6636"); err != nil {
+		t.Fatalf("重置后目标用户应可使用默认密码登录：%v", err)
+	}
+	if _, err := store.Authenticate("member", "member1234"); err == nil {
+		t.Fatal("重置后旧密码应失效")
+	}
+
+	// 列表行删除按钮可删除其他成员。
+	resp = post("/users/"+defaultMember.ID+"/delete", url.Values{"_csrf": {usersCSRF}})
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/users") {
+		t.Fatalf("删除成员应成功，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if store.UserByID(defaultMember.ID) != nil {
+		t.Fatal("删除成员后不应再存在")
 	}
 
 	// 未知页面与不存在的项目返回中文 404
