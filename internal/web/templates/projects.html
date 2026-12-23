@@ -4,21 +4,23 @@
     <h1>{{if .User.IsAdmin}}项目管理{{else}}选择项目{{end}}</h1>
     <p class="page-subtitle">{{if .User.IsAdmin}}管理项目与成员访问权限{{else}}选择要进入的项目{{end}}</p>
   </div>
+</div>
+
+{{if .Projects}}
+<div class="list-command-bar" id="project-command-bar">
+  <div class="list-command-controls">
+    <div class="search-box">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input type="search" id="project-search" placeholder="搜索项目名称或描述…" autocomplete="off" aria-label="搜索项目">
+    </div>
+    <span class="list-count-pill" id="project-count" aria-live="polite">{{len .Projects}} 个项目</span>
+  </div>
   {{if .User.IsAdmin}}
-  <div class="page-actions">
+  <div class="page-actions list-command-actions">
     <button type="button" class="btn btn-secondary" data-open-dialog="project-import-dialog">导入项目</button>
     <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
   </div>
   {{end}}
-</div>
-
-{{if .Projects}}
-<div class="toolbar">
-  <div class="search-box">
-    <span class="search-icon" aria-hidden="true">⌕</span>
-    <input type="search" id="project-search" placeholder="搜索项目名称或描述…" autocomplete="off" aria-label="搜索项目">
-  </div>
-  <span class="count-label" id="project-count">共 {{len .Projects}} 个项目</span>
 </div>
 <div class="project-grid" id="project-grid">
   {{range .Projects}}
@@ -52,7 +54,7 @@
   </article>
   {{end}}
 </div>
-<div class="empty-state card project-empty-search" id="project-empty-search" hidden>
+<div class="empty-state card list-empty-search" id="project-empty-search" hidden>
   <div class="empty-icon" aria-hidden="true">⌕</div>
   <h2>没有找到匹配的项目</h2>
   <p>换一个关键词试试，或清空搜索条件查看全部项目。</p>
@@ -63,12 +65,23 @@
   <h2>还没有项目</h2>
   {{if .User.IsAdmin}}
   <p>创建第一个项目，即可在项目中添加并管理服务器连接。</p>
-  <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
+  <div class="empty-actions">
+    <button type="button" class="btn btn-secondary" data-open-dialog="project-import-dialog">导入项目</button>
+    <a class="btn btn-primary" href="/projects/new">＋ 新增项目</a>
+  </div>
   {{else}}
   <p>当前没有可访问的项目，请联系管理员创建项目或为您的账号授权。</p>
   {{end}}
 </div>
 {{end}}
+
+<div class="fab-stack">
+  <button type="button" class="fab fab-top" id="back-to-top-button" title="回到顶部" aria-label="回到顶部" hidden>
+    <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 16V5M5 10l5-5 5 5"></path>
+    </svg>
+  </button>
+</div>
 
 {{if .User.IsAdmin}}
 <dialog class="modal" id="project-export-dialog" aria-labelledby="project-export-title">

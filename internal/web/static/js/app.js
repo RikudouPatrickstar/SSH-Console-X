@@ -581,20 +581,20 @@
 
     updateBatchSelection();
 
-    // 服务器列表：顶部操作栏与吸顶表头需要实时同步实际高度，适配顶栏换行、缩放与字体变化。
-    var serverCommandBar = document.getElementById('server-command-bar');
+    // 列表页：顶部命令栏与吸顶表头需要实时同步实际高度，适配顶栏换行、缩放与字体变化。
+    var listCommandBar = document.querySelector('.list-command-bar, #server-command-bar');
     var appHeader = document.querySelector('.app-header');
-    if (serverCommandBar) {
+    if (listCommandBar) {
       var rootElement = document.documentElement;
-      var serverTable = document.getElementById('server-table');
-      var serverTableHead = serverTable ? serverTable.querySelector('thead') : null;
+      var stickyTable = document.querySelector('#server-table, #users-table');
+      var stickyTableHead = stickyTable ? stickyTable.querySelector('thead') : null;
       var syncStickyHeights = function () {
         if (appHeader) {
           rootElement.style.setProperty('--app-header-height', appHeader.getBoundingClientRect().height + 'px');
         }
-        rootElement.style.setProperty('--server-bar-height', serverCommandBar.getBoundingClientRect().height + 'px');
-        if (serverTableHead) {
-          rootElement.style.setProperty('--server-thead-height', serverTableHead.getBoundingClientRect().height + 'px');
+        rootElement.style.setProperty('--list-bar-height', listCommandBar.getBoundingClientRect().height + 'px');
+        if (stickyTableHead) {
+          rootElement.style.setProperty('--list-thead-height', stickyTableHead.getBoundingClientRect().height + 'px');
         }
         // 搜索过滤后部分分组标题可能被隐藏，只取当前可见分组标题的高度。
         var visibleGroupRow = document.querySelector('#server-table tr.server-group-row:not([hidden])');
@@ -613,12 +613,12 @@
         if (appHeader) {
           stickyHeightObserver.observe(appHeader);
         }
-        stickyHeightObserver.observe(serverCommandBar);
-        if (serverTableHead) {
-          stickyHeightObserver.observe(serverTableHead);
+        stickyHeightObserver.observe(listCommandBar);
+        if (stickyTableHead) {
+          stickyHeightObserver.observe(stickyTableHead);
         }
-        if (serverTable) {
-          stickyHeightObserver.observe(serverTable);
+        if (stickyTable) {
+          stickyHeightObserver.observe(stickyTable);
         }
       }
       if (document.fonts && document.fonts.ready) {
@@ -841,7 +841,7 @@
       syncServerGroupNav();
     }
 
-    // 服务器列表与项目列表前端即时搜索
+    // 列表页前端即时搜索，计数胶囊使用简洁格式：全部时“N 单位”，过滤时“x / N 单位”
     var bindCardSearch = function (inputId, itemSelector, emptyId, countId, unitLabel, afterFilter) {
       var searchInput = document.getElementById(inputId);
       if (!searchInput) {
@@ -871,8 +871,8 @@
         }
         if (countLabel) {
           countLabel.textContent = keyword
-            ? '显示 ' + visible + ' / 共 ' + items.length + ' ' + unitLabel
-            : '共 ' + items.length + ' ' + unitLabel;
+            ? visible + ' / ' + items.length + ' ' + unitLabel
+            : items.length + ' ' + unitLabel;
         }
       };
       searchInput.addEventListener('input', applyFilter);
@@ -892,6 +892,7 @@
       syncServerGroupNav();
     });
     bindCardSearch('project-search', '#project-grid .project-card', 'project-empty-search', 'project-count', '个项目');
+    bindCardSearch('user-search', '#users-table tbody tr', 'user-empty-search', 'user-count', '位成员');
 
     // 项目导入文件选择：隐藏原生文件控件，支持点击选择与拖拽放入 .scx-proj 文件
     var formatFileSize = function (bytes) {

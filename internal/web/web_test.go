@@ -1576,6 +1576,22 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "项目管理") || !strings.Contains(body, "生产项目") || !strings.Contains(body, "新增项目") {
 		t.Fatalf("项目列表页显示不正确：状态 %d", resp.StatusCode)
 	}
+	for _, want := range []string{
+		`class="list-command-bar" id="project-command-bar"`,
+		`id="project-search"`,
+		`class="list-count-pill" id="project-count"`,
+		`data-open-dialog="project-import-dialog"`,
+		`href="/projects/new"`,
+		`class="fab-stack"`,
+		`class="fab fab-top" id="back-to-top-button"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("项目列表页缺少列表命令栏或回到顶部元素 %q", want)
+		}
+	}
+	if strings.Contains(body, `class="page-actions"`) || strings.Contains(body, `fab-add`) {
+		t.Fatal("项目列表页不应在标题区显示操作按钮或右下角新增按钮")
+	}
 	if !strings.Contains(body, `class="brand" href="/"`) {
 		t.Fatal("点击左上角品牌应返回服务器列表或项目列表")
 	}
@@ -1758,6 +1774,24 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 	_, body = get("/users")
 	if !strings.Contains(body, "admin") {
 		t.Fatal("成员页应显示管理员")
+	}
+	for _, want := range []string{
+		`class="card add-user-card"`,
+		`class="list-command-bar" id="user-command-bar"`,
+		`id="user-search"`,
+		`class="list-count-pill" id="user-count"`,
+		`class="card table-card users-table-card"`,
+		`id="users-table"`,
+		`id="user-empty-search"`,
+		`class="fab-stack"`,
+		`class="fab fab-top" id="back-to-top-button"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("用户管理页缺少成员搜索、吸顶表头或回到顶部元素 %q", want)
+		}
+	}
+	if strings.Contains(body, `fab-add`) {
+		t.Fatal("用户管理页不应显示右下角新增按钮")
 	}
 	usersCSRF := extractCSRF(t, []byte(body))
 	resp = post("/users", url.Values{

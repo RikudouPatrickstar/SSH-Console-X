@@ -545,7 +545,8 @@ h3 {
   margin-bottom: 16px;
 }
 
-.server-command-bar {
+.server-command-bar,
+.list-command-bar {
   position: sticky;
   top: var(--app-header-height, 62px);
   z-index: 20;
@@ -561,7 +562,8 @@ h3 {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 24px -20px rgba(15, 23, 42, 0.4);
 }
 
-.server-command-controls {
+.server-command-controls,
+.list-command-controls {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -569,12 +571,14 @@ h3 {
   min-width: 0;
 }
 
-.server-command-controls .search-box {
+.server-command-controls .search-box,
+.list-command-controls .search-box {
   flex: 1 1 260px;
   max-width: 380px;
 }
 
-.selection-count {
+.selection-count,
+.list-count-pill {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
@@ -624,7 +628,8 @@ h3 {
   outline-offset: 2px;
 }
 
-.server-command-actions {
+.server-command-actions,
+.list-command-actions {
   flex-shrink: 0;
 }
 
@@ -881,6 +886,14 @@ h3 {
   margin: 0 0 20px;
 }
 
+.empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .empty-search {
   padding: 28px;
   text-align: center;
@@ -892,34 +905,40 @@ h3 {
    必须放在 .table-card / .table-scroll 基础规则之后，否则 sticky 会相对滚动容器偏移并遮挡表格内容。 */
 @media (min-width: 901px) {
   .server-table-card.table-card,
-  .server-table-card .server-table-scroll {
+  .server-table-card .server-table-scroll,
+  .users-table-card.table-card,
+  .users-table-card .table-scroll {
     overflow: visible;
   }
 
-  .server-table-card #server-table {
+  .server-table-card #server-table,
+  .users-table-card #users-table {
     border-collapse: separate;
     border-spacing: 0;
   }
 
-  .server-table-card #server-table thead th {
+  .server-table-card #server-table thead th,
+  .users-table-card #users-table thead th {
     position: sticky;
-    top: calc(var(--app-header-height, 62px) + var(--server-bar-height, 58px));
+    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
     z-index: 10;
     box-shadow: 0 1px 0 var(--border), 0 6px 12px -10px rgba(15, 23, 42, 0.28);
   }
 
-  .server-table-card #server-table thead th:first-child {
+  .server-table-card #server-table thead th:first-child,
+  .users-table-card #users-table thead th:first-child {
     border-top-left-radius: calc(var(--radius) - 1px);
   }
 
-  .server-table-card #server-table thead th:last-child {
+  .server-table-card #server-table thead th:last-child,
+  .users-table-card #users-table thead th:last-child {
     border-top-right-radius: calc(var(--radius) - 1px);
   }
 
   /* 分组标题栏吸附在表头下方；每个分组为独立 tbody，滚动到下一组时由浏览器自动切换。 */
   .server-table-card #server-table tbody.server-group tr.server-group-row td {
     position: sticky;
-    top: calc(var(--app-header-height, 62px) + var(--server-bar-height, 58px) + var(--server-thead-height, 44px));
+    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
     z-index: 9;
     background: #eef2f7;
     border-top: none;
@@ -928,7 +947,8 @@ h3 {
 }
 
 /* ===== 右下角悬浮按钮 ===== */
-.server-fab-stack {
+.server-fab-stack,
+.fab-stack {
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
   bottom: max(18px, env(safe-area-inset-bottom));
@@ -939,7 +959,8 @@ h3 {
   gap: 10px;
 }
 
-.server-fab {
+.server-fab,
+.fab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -956,18 +977,21 @@ h3 {
   transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.server-fab:hover {
+.server-fab:hover,
+.fab:hover {
   transform: translateY(-2px);
   border-color: #94a3b8;
   color: var(--text);
 }
 
-.server-fab:focus-visible {
+.server-fab:focus-visible,
+.fab:focus-visible {
   outline: 2px solid #60a5fa;
   outline-offset: 3px;
 }
 
-.server-fab svg {
+.server-fab svg,
+.fab svg {
   display: block;
 }
 
@@ -984,7 +1008,8 @@ h3 {
   color: #ffffff;
 }
 
-.server-fab-top {
+.server-fab-top,
+.fab-top {
   color: var(--muted);
 }
 
@@ -1098,14 +1123,22 @@ h3 {
   color: #1d4ed8;
 }
 
-/* 服务器页底部留出悬浮按钮空间，避免遮挡最后几行操作按钮 */
+/* 列表页底部留出悬浮按钮空间，避免遮挡最后几行操作按钮 */
 body:has(.server-fab-stack) .page {
   padding-bottom: 104px;
 }
 
+body:has(.fab-stack) .page {
+  padding-bottom: 96px;
+}
+
 /* 键盘聚焦或锚点跳转时，避免目标被吸顶栏遮挡 */
 html:has(.server-command-bar) {
-  scroll-padding-top: calc(var(--app-header-height, 62px) + var(--server-bar-height, 58px) + var(--server-thead-height, 44px) + var(--server-group-row-height, 48px) + 12px);
+  scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px) + var(--server-group-row-height, 48px) + 12px);
+}
+
+html:has(.list-command-bar) {
+  scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px) + 12px);
 }
 
 /* ===== 项目列表 ===== */
@@ -1280,7 +1313,7 @@ html:has(.server-command-bar) {
   margin-left: auto;
 }
 
-.project-empty-search {
+.list-empty-search {
   margin-top: 0;
 }
 
@@ -3732,26 +3765,30 @@ body.terminal-body {
     flex-basis: 100%;
   }
 
-  .server-command-bar {
+  .server-command-bar,
+  .list-command-bar {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
     padding: 10px;
   }
 
-  .server-command-controls {
+  .server-command-controls,
+  .list-command-controls {
     flex-wrap: wrap;
     gap: 8px;
     width: 100%;
   }
 
-  .server-command-controls .search-box {
+  .server-command-controls .search-box,
+  .list-command-controls .search-box {
     flex: 1 1 180px;
     min-width: 150px;
     max-width: none;
   }
 
-  .server-command-actions {
+  .server-command-actions,
+  .list-command-actions {
     width: 100%;
   }
 

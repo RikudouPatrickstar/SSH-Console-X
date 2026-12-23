@@ -35,9 +35,19 @@
   <p class="hint">管理员可访问全部项目；普通成员仅可访问被授权项目。</p>
 </form>
 
-<div class="card table-card">
+<div class="list-command-bar" id="user-command-bar">
+  <div class="list-command-controls">
+    <div class="search-box">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input type="search" id="user-search" placeholder="搜索用户名或角色…" autocomplete="off" aria-label="搜索成员">
+    </div>
+    <span class="list-count-pill" id="user-count" aria-live="polite">{{len .Users}} 位成员</span>
+  </div>
+</div>
+
+<div class="card table-card users-table-card">
   <div class="table-scroll">
-    <table class="data-table users-table">
+    <table class="data-table users-table" id="users-table">
       <thead>
         <tr>
           <th>成员</th>
@@ -48,7 +58,7 @@
       </thead>
       <tbody>
         {{range .Users}}
-        <tr>
+        <tr data-search="{{.Username}} {{.Role.Label}}">
           <td>
             <div class="user-cell">
               <span class="avatar avatar-light" aria-hidden="true">{{initial .Username}}</span>
@@ -70,5 +80,19 @@
       </tbody>
     </table>
   </div>
+</div>
+
+<div class="empty-state card list-empty-search" id="user-empty-search" hidden>
+  <div class="empty-icon" aria-hidden="true">⌕</div>
+  <h2>没有找到匹配的成员</h2>
+  <p>换一个关键词试试，或清空搜索条件查看全部成员。</p>
+</div>
+
+<div class="fab-stack">
+  <button type="button" class="fab fab-top" id="back-to-top-button" title="回到顶部" aria-label="回到顶部" hidden>
+    <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M10 16V5M5 10l5-5 5 5"></path>
+    </svg>
+  </button>
 </div>
 {{end}}
