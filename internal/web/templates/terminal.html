@@ -142,10 +142,8 @@
         <h2 id="terminal-paste-title">粘贴到终端</h2>
         <button type="button" id="terminal-paste-close" class="modal-close" aria-label="关闭">×</button>
       </div>
-      <p class="hint">浏览器无法直接读取剪贴板，请长按下方输入框粘贴内容，然后点击“发送”。</p>
       <div class="field">
-        <label for="terminal-paste-input">粘贴内容</label>
-        <textarea id="terminal-paste-input" rows="5" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="在此长按并粘贴文本"></textarea>
+        <textarea id="terminal-paste-input" rows="5" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="在此长按并粘贴文本" aria-label="粘贴内容"></textarea>
       </div>
       <div class="modal-actions">
         <button type="button" id="terminal-paste-cancel" class="btn btn-secondary">取消</button>
