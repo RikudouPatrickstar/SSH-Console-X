@@ -95,10 +95,11 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 // renderLoginError 重新渲染登录页面并显示错误。
 func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, username, message string, status int) {
 	data := pageData{
-		Title: "登录",
-		CSRF:  s.guestCSRF(w, r),
-		Error: message,
-		Form:  map[string]string{"username": username},
+		Title:        "登录",
+		CSRF:         s.guestCSRF(w, r),
+		Error:        message,
+		ErrorAsToast: true,
+		Form:         map[string]string{"username": username},
 	}
 	s.renderPage(w, "login", "auth_layout", data, status)
 }
@@ -266,10 +267,11 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 // renderSetupError 重新渲染初始化页面并显示错误。
 func (s *Server) renderSetupError(w http.ResponseWriter, r *http.Request, form map[string]string, status int, message string) {
 	data := pageData{
-		Title: "初始化项目",
-		CSRF:  s.guestCSRF(w, r),
-		Error: message,
-		Form:  form,
+		Title:        "初始化项目",
+		CSRF:         s.guestCSRF(w, r),
+		Error:        message,
+		ErrorAsToast: true,
+		Form:         form,
 	}
 	s.renderPage(w, "setup", "auth_layout", data, status)
 }

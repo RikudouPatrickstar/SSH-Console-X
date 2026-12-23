@@ -9,6 +9,20 @@
 </head>
 <body class="auth-body">
   <div class="auth-bg" aria-hidden="true"></div>
+  <div class="page-toast-region" id="page-toast-region" aria-live="polite">
+    {{if .Flash}}
+    <div class="page-toast page-toast-success" role="status" data-page-toast data-toast-dismiss-ms="5000">
+      <span class="page-toast-message">{{.Flash}}</span>
+      <button type="button" class="page-toast-close" data-dismiss-toast aria-label="关闭提示" title="关闭提示">×</button>
+    </div>
+    {{end}}
+    {{if and .Error .ErrorAsToast}}
+    <div class="page-toast page-toast-error" role="alert" data-page-toast>
+      <span class="page-toast-message">{{.Error}}</span>
+      <button type="button" class="page-toast-close" data-dismiss-toast aria-label="关闭提示" title="关闭提示">×</button>
+    </div>
+    {{end}}
+  </div>
   <main class="auth-wrap">
     <div class="auth-brand">
       <span class="brand-mark brand-mark-lg">&gt;_</span>
@@ -17,7 +31,6 @@
         <div class="auth-brand-sub">通过浏览器安全管理服务器连接</div>
       </div>
     </div>
-    {{if .Flash}}<div class="alert alert-success auth-alert" role="status">{{.Flash}}</div>{{end}}
     {{template "content" .}}
     <p class="auth-footnote">项目、成员与服务器配置均持久化保存在服务端文件中</p>
   </main>

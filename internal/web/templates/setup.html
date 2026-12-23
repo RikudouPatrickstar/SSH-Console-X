@@ -5,7 +5,6 @@
     <h1>初始化系统</h1>
     <p>创建首位管理员，并创建首个项目或从 CSV 导入。</p>
   </div>
-  {{if .Error}}<div class="alert alert-error" role="alert">{{.Error}}</div>{{end}}
   <form method="post" action="/setup" enctype="multipart/form-data" class="form-stack" autocomplete="off">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     <div class="form-grid">

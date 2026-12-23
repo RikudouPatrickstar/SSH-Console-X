@@ -32,6 +32,14 @@
     }
   }
 
+  function clearSavedScrollPositions() {
+    try {
+      window.sessionStorage.removeItem(scrollStorageKey);
+    } catch (error) {
+      // 隐私模式或存储被禁用时无需清理。
+    }
+  }
+
   function pruneScrollEntries(entries) {
     var now = Date.now();
     Object.keys(entries).forEach(function (path) {
@@ -192,7 +200,6 @@
 
   if (hasManagementLayout()) {
     syncAppHeaderHeight();
-    removeFlashMessageQueryParam();
     restoreSavedScrollPosition();
     window.addEventListener('pagehide', saveCurrentScrollPosition);
     document.addEventListener('visibilitychange', function () {
@@ -200,7 +207,11 @@
         saveCurrentScrollPosition();
       }
     });
+  } else {
+    // 登录、初始化与独立错误页不恢复管理页位置，避免退出后重新登录回到旧滚动位置。
+    clearSavedScrollPositions();
   }
+  removeFlashMessageQueryParam();
 
   // 浏览器后退或前进从往返缓存恢复页面时强制重新加载，确保显示最新界面。
   window.addEventListener('pageshow', function (event) {

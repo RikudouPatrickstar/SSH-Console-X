@@ -2123,6 +2123,11 @@ body.auth-body {
   min-height: 100vh;
 }
 
+/* 登录与初始化页没有顶部导航栏，悬浮提示固定在页面右上角。 */
+.auth-body .page-toast-region {
+  top: max(24px, env(safe-area-inset-top, 0px));
+}
+
 .auth-bg {
   position: fixed;
   inset: 0;
@@ -2216,10 +2221,6 @@ body.auth-body {
   line-height: 1.65;
 }
 
-.auth-card .alert {
-  margin-bottom: 18px;
-}
-
 .auth-card .field label,
 .auth-card .field .field-label {
   color: var(--text-secondary);
@@ -2252,12 +2253,6 @@ body.auth-body {
 
 .auth-card .form-divider {
   color: var(--muted);
-}
-
-.auth-alert {
-  width: 100%;
-  max-width: 440px;
-  margin: 0 auto 16px;
 }
 
 .auth-footnote {

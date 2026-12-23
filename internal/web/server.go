@@ -66,14 +66,17 @@ type Server struct {
 
 // pageData 是所有页面模板共用的数据结构。
 type pageData struct {
-	Title                string
-	Active               string
-	Project              *config.Project
-	Projects             []*config.Project
-	User                 *config.User
-	CSRF                 string
-	Flash                string
-	Error                string
+	Title    string
+	Active   string
+	Project  *config.Project
+	Projects []*config.Project
+	User     *config.User
+	CSRF     string
+	Flash    string
+	Error    string
+	// ErrorAsToast 标记登录或初始化表单错误需通过页面悬浮提示展示；
+	// 独立错误页仍将错误内容渲染在页面卡片中。
+	ErrorAsToast         bool
 	Code                 int
 	Form                 map[string]string
 	AllowedUsers         map[string]bool
