@@ -157,7 +157,7 @@ func TestTerminalMouseSelectionAutoCopy(t *testing.T) {
 		"screenEl.contains(event.target)",
 		"function handleTerminalMousePointerCancel(event)",
 		"function handleTerminalMouseUp(event)",
-		"if (!state.selectionChanged || selectionState.active)",
+		"if (event.button !== 0 || !selectionChanged || selectionState.active)",
 		"function copyTerminalSelectionText(tab, text, options)",
 		"copyTextWithFallback(text, function ()",
 		"restoreFocus();",
@@ -192,6 +192,30 @@ func TestTerminalMouseSelectionAutoCopy(t *testing.T) {
 	}
 	if strings.Contains(body, "copyTerminalSelectionText") || strings.Contains(body, "writeText") {
 		t.Fatalf("选区变化回调不应直接写剪贴板")
+	}
+
+	// mouseup 处理必须在 reset 清空共享状态前取出选区变化标记和所属标签，
+	// 否则 reset 后读取同一对象的字段会恒为 false，导致自动复制永远不执行。
+	mouseUpStart := strings.Index(script, "function handleTerminalMouseUp(event)")
+	if mouseUpStart < 0 {
+		t.Fatalf("缺少鼠标松开处理函数")
+	}
+	mouseUpEnd := strings.Index(script[mouseUpStart:], "\n  }\n")
+	if mouseUpEnd < 0 {
+		t.Fatalf("鼠标松开处理函数结构异常")
+	}
+	mouseUpBody := script[mouseUpStart : mouseUpStart+mouseUpEnd]
+	if strings.Contains(mouseUpBody, "var state = mouseSelectionState") {
+		t.Fatalf("鼠标松开处理不应在 reset 后继续读取共享状态引用")
+	}
+	resetIndex := strings.Index(mouseUpBody, "resetTerminalMouseSelection();")
+	selectionChangedIndex := strings.Index(mouseUpBody, "var selectionChanged = mouseSelectionState.selectionChanged;")
+	tabIndex := strings.Index(mouseUpBody, "var tab = mouseSelectionState.tab;")
+	if resetIndex < 0 || selectionChangedIndex < 0 || tabIndex < 0 {
+		t.Fatalf("鼠标松开处理缺少状态保存或清理逻辑")
+	}
+	if selectionChangedIndex > resetIndex || tabIndex > resetIndex {
+		t.Fatalf("鼠标松开处理必须在 reset 前保存 selectionChanged 和 tab")
 	}
 
 	// 进入复制模式、切标签、关闭标签与旋转屏幕都需要丢弃待复制手势。

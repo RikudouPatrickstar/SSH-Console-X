@@ -2175,16 +2175,13 @@
     if (!mouseSelectionState.pending) {
       return;
     }
-    var state = mouseSelectionState;
-    if (event.button !== 0) {
-      resetTerminalMouseSelection();
-      return;
-    }
+    // 清理状态会原地修改 mouseSelectionState，因此必须在 reset 前保存基础值，避免后续判断读到被清空的数据。
+    var selectionChanged = mouseSelectionState.selectionChanged;
+    var tab = mouseSelectionState.tab;
     resetTerminalMouseSelection();
-    if (!state.selectionChanged || selectionState.active) {
+    if (event.button !== 0 || !selectionChanged || selectionState.active) {
       return;
     }
-    var tab = state.tab;
     if (!tab || tab.closed || !tab.terminal || tab !== app.activeTab) {
       return;
     }
