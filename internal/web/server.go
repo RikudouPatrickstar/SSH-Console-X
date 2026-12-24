@@ -13,6 +13,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -109,6 +110,9 @@ func (d pageData) FormValue(key string) string {
 
 // New 初始化 Web 服务，加载内嵌模板与静态资源。
 func New(store *config.Store) (*Server, error) {
+	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
+		return nil, fmt.Errorf("注册 Web App Manifest 媒体类型失败：%w", err)
+	}
 	staticRoot, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		return nil, fmt.Errorf("加载静态资源失败：%w", err)
@@ -208,6 +212,13 @@ func (s *Server) routes() http.Handler {
 	// 静态资源
 	staticHandler := http.StripPrefix("/static/", cacheStatic(s.static, s.assetVersion))
 	mux.Handle("GET /static/", staticHandler)
+	// 兼容浏览器直接请求根路径 /favicon.ico（书签、固定到任务栏等场景）。
+	faviconHandler := cacheStatic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		faviconRequest := r.Clone(r.Context())
+		faviconRequest.URL.Path = "/img/favicon.ico"
+		s.static.ServeHTTP(w, faviconRequest)
+	}), s.assetVersion)
+	mux.Handle("GET /favicon.ico", faviconHandler)
 
 	// 未登录页面
 	mux.HandleFunc("GET /setup", s.handleSetupPage)

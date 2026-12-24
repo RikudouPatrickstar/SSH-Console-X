@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"io"
 	"io/fs"
 	"net/http"
@@ -80,8 +81,13 @@ func TestFaviconLinksAndAssets(t *testing.T) {
 		content := string(raw)
 		for _, snippet := range []string{
 			`<link rel="icon" href="{{asset "/static/img/favicon.svg"}}" type="image/svg+xml">`,
+			`<link rel="icon" href="{{asset "/static/img/favicon-16x16.png"}}" sizes="16x16" type="image/png">`,
 			`<link rel="icon" href="{{asset "/static/img/favicon-32x32.png"}}" sizes="32x32" type="image/png">`,
-			`<link rel="apple-touch-icon" href="{{asset "/static/img/apple-touch-icon.png"}}">`,
+			`<link rel="icon" href="{{asset "/static/img/favicon-48x48.png"}}" sizes="48x48" type="image/png">`,
+			`<link rel="icon" href="{{asset "/static/img/icon-192.png"}}" sizes="192x192" type="image/png">`,
+			`<link rel="icon" href="{{asset "/static/img/icon-512.png"}}" sizes="512x512" type="image/png">`,
+			`<link rel="apple-touch-icon" href="{{asset "/static/img/apple-touch-icon.png"}}" sizes="180x180">`,
+			`<link rel="manifest" href="{{asset "/static/img/site.webmanifest"}}">`,
 		} {
 			if !strings.Contains(content, snippet) {
 				t.Fatalf("模板 %s 缺少图标声明：%s", name, snippet)
@@ -104,6 +110,31 @@ func TestFaviconLinksAndAssets(t *testing.T) {
 		}
 	}
 
+	manifestRaw, err := fs.ReadFile(staticFiles, "static/img/site.webmanifest")
+	if err != nil {
+		t.Fatalf("读取 site.webmanifest 失败：%v", err)
+	}
+	var manifest struct {
+		Name  string `json:"name"`
+		Icons []struct {
+			Src   string `json:"src"`
+			Sizes string `json:"sizes"`
+			Type  string `json:"type"`
+		} `json:"icons"`
+	}
+	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
+		t.Fatalf("解析 site.webmanifest 失败：%v", err)
+	}
+	manifestSizes := make(map[string]string, len(manifest.Icons))
+	for _, icon := range manifest.Icons {
+		manifestSizes[icon.Sizes] = icon.Src
+	}
+	for _, size := range []string{"192x192", "512x512"} {
+		if manifestSizes[size] == "" {
+			t.Fatalf("Web App Manifest 缺少 %s 图标", size)
+		}
+	}
+
 	store, err := config.Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("打开测试配置失败：%v", err)
@@ -116,25 +147,41 @@ func TestFaviconLinksAndAssets(t *testing.T) {
 	httpServer := httptest.NewServer(webServer.Handler())
 	defer httpServer.Close()
 
-	for _, tc := range []struct {
+	assetCases := []struct {
 		path        string
 		contentType string
 	}{
 		{"/static/img/favicon.svg", "image/svg+xml"},
+		{"/static/img/favicon-16x16.png", "image/png"},
 		{"/static/img/favicon-32x32.png", "image/png"},
+		{"/static/img/favicon-48x48.png", "image/png"},
+		{"/static/img/icon-192.png", "image/png"},
+		{"/static/img/icon-512.png", "image/png"},
 		{"/static/img/apple-touch-icon.png", "image/png"},
-	} {
+		{"/static/img/site.webmanifest", "application/manifest+json"},
+		{"/favicon.ico", "image/vnd.microsoft.icon"},
+	}
+	for _, icon := range manifest.Icons {
+		assetCases = append(assetCases, struct {
+			path        string
+			contentType string
+		}{icon.Src, icon.Type})
+	}
+	for _, tc := range assetCases {
 		resp, getErr := http.Get(httpServer.URL + tc.path)
 		if getErr != nil {
 			t.Fatalf("GET %s 失败：%v", tc.path, getErr)
 		}
-		_, _ = io.Copy(io.Discard, resp.Body)
+		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("图标资源 %s 应返回 200，实际：%d", tc.path, resp.StatusCode)
 		}
 		if got := resp.Header.Get("Content-Type"); got != tc.contentType {
 			t.Fatalf("图标资源 %s 的 Content-Type 应为 %s，实际：%s", tc.path, tc.contentType, got)
+		}
+		if len(body) == 0 {
+			t.Fatalf("图标资源 %s 不应为空", tc.path)
 		}
 	}
 
@@ -151,7 +198,8 @@ func TestFaviconLinksAndAssets(t *testing.T) {
 	for _, snippet := range []string{
 		`<svg class="brand-mark"`,
 		`rel="icon" href="/static/img/favicon.svg?v=`,
-		`rel="icon" href="/static/img/favicon-32x32.png?v=`,
+		`rel="icon" href="/static/img/icon-512.png?v=`,
+		`rel="manifest" href="/static/img/site.webmanifest?v=`,
 	} {
 		if !strings.Contains(loginHTML, snippet) {
 			t.Fatalf("登录页缺少品牌图标或 favicon 声明：%s", snippet)
