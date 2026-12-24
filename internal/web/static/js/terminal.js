@@ -45,6 +45,9 @@
   updateTerminalViewportHeight();
   var resizeResponsiveTimer = null;
   window.addEventListener('resize', function () {
+    if (mouseSelectionState && mouseSelectionState.pending && window.innerWidth !== mouseSelectionState.layoutWidth) {
+      resetTerminalMouseSelection();
+    }
     // 仅宽度变化（旋转、分屏）会改变坐标基准并退出选择模式；收起输入法只改变高度，不应打断选区。
     if (selectionState && selectionState.active && window.innerWidth !== selectionState.layoutWidth) {
       exitSelectionMode(true);
@@ -61,6 +64,7 @@
     }, 80);
   });
   window.addEventListener('orientationchange', function () {
+    resetTerminalMouseSelection();
     if (selectionState && selectionState.active) {
       exitSelectionMode(true);
     }
@@ -1154,6 +1158,7 @@
       }
       return;
     }
+    resetTerminalMouseSelection();
     if (selectionState.active) {
       exitSelectionMode(true);
     }
@@ -1207,6 +1212,7 @@
     if (!tab || tab.closed) {
       return;
     }
+    resetTerminalMouseSelection();
     if (selectionState.active && (selectionState.tab === tab || app.activeTab === tab)) {
       exitSelectionMode(false);
     }
@@ -1567,6 +1573,15 @@
     current: null,
     layoutWidth: 0
   };
+  // 真实鼠标选区自动复制状态：按下终端屏幕区域后建立，松开时在 window 冒泡阶段统一处理。
+  // 通过 pointerType 区分实际输入设备，不依赖移动端/桌面端布局判断。
+  var mouseSelectionState = {
+    pending: false,
+    pointerId: null,
+    tab: null,
+    selectionChanged: false,
+    layoutWidth: 0
+  };
   var selectionAutoScroll = {
     rafId: null
   };
@@ -1761,10 +1776,25 @@
   }
 
   function handleTerminalSelectionChange(tab) {
-    if (!selectionState.active || selectionState.tab !== tab) {
+    if (selectionState.active) {
+      if (selectionState.tab === tab) {
+        scheduleSelectionToolbarUpdate();
+      }
       return;
     }
-    scheduleSelectionToolbarUpdate();
+    // xterm 在鼠标松开并更新最终选区后触发该回调，只打标，不在拖动过程中直接写剪贴板。
+    if (mouseSelectionState.pending && mouseSelectionState.tab === tab) {
+      mouseSelectionState.selectionChanged = true;
+    }
+  }
+
+  // 清理待处理的鼠标选区状态，覆盖切标签、失焦、取消触摸/指针和布局变化等中断场景。
+  function resetTerminalMouseSelection() {
+    mouseSelectionState.pending = false;
+    mouseSelectionState.pointerId = null;
+    mouseSelectionState.tab = null;
+    mouseSelectionState.selectionChanged = false;
+    mouseSelectionState.layoutWidth = 0;
   }
 
   function enterSelectionMode() {
@@ -1772,6 +1802,7 @@
     if (!tab || tab.closed || !tab.terminal) {
       return;
     }
+    resetTerminalMouseSelection();
     stopSelectionAutoScroll();
     if (selectionToolbarTimer !== null) {
       window.clearTimeout(selectionToolbarTimer);
@@ -1910,6 +1941,31 @@
     fallbackCopy();
   }
 
+  // 鼠标选区自动复制与复制模式按钮共用该路径，确保剪贴板回退和提示行为一致。
+  function copyTerminalSelectionText(tab, text, options) {
+    options = options || {};
+    var restoreFocus = function () {
+      if (!options.focusTerminal || !tab || tab.closed || tab !== app.activeTab || !tab.terminal) {
+        return;
+      }
+      try {
+        tab.terminal.focus();
+      } catch (error) {
+        // 忽略聚焦异常，避免影响剪贴板结果提示。
+      }
+    };
+    copyTextWithFallback(text, function () {
+      showTerminalMobileToast('已复制 ' + text.length + ' 字');
+      restoreFocus();
+      if (options.exitSelectionMode) {
+        exitSelectionMode(true);
+      }
+    }, function () {
+      showTerminalMobileToast('复制失败，请检查浏览器剪贴板权限');
+      restoreFocus();
+    });
+  }
+
   function copySelectedTerminalText() {
     var tab = selectionState.tab || app.activeTab;
     if (!tab || tab.closed || !tab.terminal) {
@@ -1926,12 +1982,7 @@
       updateSelectionToolbar();
       return;
     }
-    copyTextWithFallback(text, function () {
-      showTerminalMobileToast('已复制 ' + text.length + ' 字');
-      exitSelectionMode(true);
-    }, function () {
-      showTerminalMobileToast('复制失败，请检查浏览器剪贴板权限');
-    });
+    copyTerminalSelectionText(tab, text, { exitSelectionMode: true });
   }
 
   // 通过 xterm 的 paste 写入内容，自动处理换行与 bracketed paste 模式。
@@ -2088,6 +2139,65 @@
       }
       openTerminalPasteDialog(tab);
     });
+  }
+
+  // 仅当真实鼠标左键按在活动终端的屏幕区域内时才建立待复制状态，
+  // 排除滚动条、工具栏以及触摸产生的兼容鼠标事件。
+  function handleTerminalMousePointerDown(event) {
+    resetTerminalMouseSelection();
+    if (selectionState.active || event.pointerType !== 'mouse' || event.button !== 0) {
+      return;
+    }
+    var tab = app.activeTab;
+    if (!tab || tab.closed || !tab.terminal || !tab.paneEl) {
+      return;
+    }
+    var screenEl = tab.paneEl.querySelector('.xterm-screen');
+    if (!screenEl || typeof screenEl.contains !== 'function' || !screenEl.contains(event.target)) {
+      return;
+    }
+    mouseSelectionState.pending = true;
+    mouseSelectionState.pointerId = event.pointerId;
+    mouseSelectionState.tab = tab;
+    mouseSelectionState.selectionChanged = false;
+    mouseSelectionState.layoutWidth = window.innerWidth;
+  }
+
+  function handleTerminalMousePointerCancel(event) {
+    if (mouseSelectionState.pending && event.pointerId === mouseSelectionState.pointerId) {
+      resetTerminalMouseSelection();
+    }
+  }
+
+  // xterm 在 document 的 mouseup 中更新选区并触发 onSelectionChange，
+  // window 冒泡阶段可读取最终选区，并在一次手势结束时只复制一次。
+  function handleTerminalMouseUp(event) {
+    if (!mouseSelectionState.pending) {
+      return;
+    }
+    var state = mouseSelectionState;
+    if (event.button !== 0) {
+      resetTerminalMouseSelection();
+      return;
+    }
+    resetTerminalMouseSelection();
+    if (!state.selectionChanged || selectionState.active) {
+      return;
+    }
+    var tab = state.tab;
+    if (!tab || tab.closed || !tab.terminal || tab !== app.activeTab) {
+      return;
+    }
+    var text = '';
+    try {
+      text = tab.terminal.getSelection() || '';
+    } catch (error) {
+      text = '';
+    }
+    if (!text) {
+      return;
+    }
+    copyTerminalSelectionText(tab, text, { focusTerminal: true });
   }
 
   function handleSelectionPointerDown(event) {
@@ -2330,6 +2440,7 @@
 
   if (mobileHeaderQuery) {
     var handleMobileHeaderChange = function () {
+      resetTerminalMouseSelection();
       if (selectionState.active) {
         exitSelectionMode(true);
       }
@@ -2512,6 +2623,17 @@
     window.addEventListener('pointermove', handleSelectionPointerMove, { passive: false });
     window.addEventListener('pointerup', handleSelectionPointerEnd, { passive: true });
     window.addEventListener('pointercancel', handleSelectionPointerEnd, { passive: true });
+    // 捕获阶段记录真实鼠标左键按在终端屏幕内，冒泡阶段在 xterm 处理完 mouseup 后读取最终选区。
+    window.addEventListener('pointerdown', handleTerminalMousePointerDown, true);
+    window.addEventListener('pointercancel', handleTerminalMousePointerCancel, { passive: true });
+    window.addEventListener('mouseup', handleTerminalMouseUp);
+    window.addEventListener('blur', resetTerminalMouseSelection);
+    window.addEventListener('pagehide', resetTerminalMouseSelection);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        resetTerminalMouseSelection();
+      }
+    });
   }
   if (els.syncButton) {
     els.syncButton.addEventListener('click', toggleSyncInput);

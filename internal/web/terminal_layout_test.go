@@ -141,6 +141,75 @@ func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 	}
 }
 
+func TestTerminalMouseSelectionAutoCopy(t *testing.T) {
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/terminal.js")
+	if err != nil {
+		t.Fatalf("读取终端脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+
+	for _, snippet := range []string{
+		"var mouseSelectionState = {",
+		"function resetTerminalMouseSelection()",
+		"function handleTerminalMousePointerDown(event)",
+		"if (selectionState.active || event.pointerType !== 'mouse' || event.button !== 0)",
+		"var screenEl = tab.paneEl.querySelector('.xterm-screen');",
+		"screenEl.contains(event.target)",
+		"function handleTerminalMousePointerCancel(event)",
+		"function handleTerminalMouseUp(event)",
+		"if (!state.selectionChanged || selectionState.active)",
+		"function copyTerminalSelectionText(tab, text, options)",
+		"copyTextWithFallback(text, function ()",
+		"restoreFocus();",
+		"tab.terminal.focus();",
+		"copyTerminalSelectionText(tab, text, { focusTerminal: true });",
+		"copyTerminalSelectionText(tab, text, { exitSelectionMode: true });",
+		"window.addEventListener('pointerdown', handleTerminalMousePointerDown, true);",
+		"window.addEventListener('mouseup', handleTerminalMouseUp);",
+		"window.addEventListener('pointercancel', handleTerminalMousePointerCancel, { passive: true });",
+		"window.addEventListener('blur', resetTerminalMouseSelection);",
+		"window.addEventListener('pagehide', resetTerminalMouseSelection);",
+		"document.addEventListener('visibilitychange', function ()",
+		"if (document.hidden) {",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("终端脚本缺少鼠标选区自动复制逻辑：%s", snippet)
+		}
+	}
+
+	// 选区变化回调只负责打标，真正复制必须在 mouseup 后的冒泡阶段统一执行一次。
+	start := strings.Index(script, "function handleTerminalSelectionChange(tab)")
+	if start < 0 {
+		t.Fatalf("缺少选区变化处理函数")
+	}
+	end := strings.Index(script[start:], "\n  }")
+	if end < 0 {
+		t.Fatalf("选区变化处理函数结构异常")
+	}
+	body := script[start : start+end]
+	if !strings.Contains(body, "mouseSelectionState.selectionChanged = true;") {
+		t.Fatalf("鼠标手势期间应在选区变化回调中打标")
+	}
+	if strings.Contains(body, "copyTerminalSelectionText") || strings.Contains(body, "writeText") {
+		t.Fatalf("选区变化回调不应直接写剪贴板")
+	}
+
+	// 进入复制模式、切标签、关闭标签与旋转屏幕都需要丢弃待复制手势。
+	if count := strings.Count(script, "resetTerminalMouseSelection();"); count < 10 {
+		t.Fatalf("鼠标选区中断清理不完整，仅发现 %d 处 resetTerminalMouseSelection 调用", count)
+	}
+	for _, snippet := range []string{
+		"function enterSelectionMode()",
+		"function activateTab(tab, focus)",
+		"function closeTab(tab)",
+		"window.addEventListener('orientationchange', function ()",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("缺少预期的生命周期入口：%s", snippet)
+		}
+	}
+}
+
 func TestTerminalModalUsesDarkThemeWithinTerminalPage(t *testing.T) {
 	templateRaw, err := fs.ReadFile(templateFiles, "templates/terminal.html")
 	if err != nil {
