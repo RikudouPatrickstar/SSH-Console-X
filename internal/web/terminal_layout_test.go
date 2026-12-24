@@ -87,9 +87,9 @@ func TestTerminalMobileTextSelectionCopyAndPaste(t *testing.T) {
 		"if (activeTouchScrolling || (selectionState && selectionState.active))",
 		"function copyTextWithFallback(text, onSuccess, onFailure)",
 		"function copySelectedTerminalText()",
-		"function pasteTextIntoTab(tab, text)",
-		"function openTerminalPasteDialog(tab)",
-		"function pasteFromClipboard()",
+		"function pasteTextIntoTab(tab, text, options)",
+		"function openTerminalPasteDialog(tab, options)",
+		"function pasteFromClipboard(options)",
 		"tab.terminal.paste(text)",
 		"var clipboard = navigator.clipboard;",
 		"clipboard.readText()",
@@ -152,7 +152,8 @@ func TestTerminalMouseSelectionAutoCopy(t *testing.T) {
 		"var mouseSelectionState = {",
 		"function resetTerminalMouseSelection()",
 		"function handleTerminalMousePointerDown(event)",
-		"if (selectionState.active || event.pointerType !== 'mouse' || event.button !== 0)",
+		"if (selectionState.active || event.pointerType !== 'mouse')",
+		"if (event.button === 0) {",
 		"var screenEl = tab.paneEl.querySelector('.xterm-screen');",
 		"screenEl.contains(event.target)",
 		"function handleTerminalMousePointerCancel(event)",
@@ -231,6 +232,113 @@ func TestTerminalMouseSelectionAutoCopy(t *testing.T) {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("缺少预期的生命周期入口：%s", snippet)
 		}
+	}
+}
+
+func TestTerminalMouseRightClickPaste(t *testing.T) {
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/terminal.js")
+	if err != nil {
+		t.Fatalf("读取终端脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+
+	for _, snippet := range []string{
+		"var mouseContextMenuState = {",
+		"function resetTerminalMouseContextMenu()",
+		"window.setTimeout(resetTerminalMouseContextMenu, 2000)",
+		"function handleTerminalContextMenu(event)",
+		"if (selectionState.active) {",
+		"event.preventDefault();",
+		"event.stopPropagation();",
+		"pasteFromClipboard({ focusTerminal: true });",
+		"els.panesEl.addEventListener('contextmenu', handleTerminalContextMenu, true);",
+		"window.addEventListener('keydown', resetTerminalMouseContextMenu, true);",
+		"mouseContextMenuState && mouseContextMenuState.pending",
+		"var pasteDialogFocusTerminal = false;",
+		"pasteDialogFocusTerminal = Boolean(options.focusTerminal);",
+		"var focusTerminal = pasteDialogFocusTerminal;",
+		"pasteTextIntoTab(tab, text, { focusTerminal: focusTerminal });",
+		"if (options.focusTerminal && !tab.closed && tab === app.activeTab && tab.terminal)",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("终端脚本缺少鼠标右键粘贴逻辑：%s", snippet)
+		}
+	}
+
+	// 右键只在真实鼠标按下活动终端屏幕后建立状态，触摸与复制模式不会进入该流程。
+	pointerStart := strings.Index(script, "function handleTerminalMousePointerDown(event)")
+	if pointerStart < 0 {
+		t.Fatalf("缺少鼠标按下处理函数")
+	}
+	pointerEnd := strings.Index(script[pointerStart:], "\n  }\n")
+	if pointerEnd < 0 {
+		t.Fatalf("鼠标按下处理函数结构异常")
+	}
+	pointerBody := script[pointerStart : pointerStart+pointerEnd]
+	for _, snippet := range []string{
+		"if (selectionState.active || event.pointerType !== 'mouse')",
+		"if (event.button === 0) {",
+		"if (event.button !== 2) {",
+		"mouseContextMenuState.pending = true;",
+		"mouseContextMenuState.tab = tab;",
+		"screenEl.contains(event.target)",
+	} {
+		if !strings.Contains(pointerBody, snippet) {
+			t.Fatalf("鼠标按下处理缺少右键手势隔离或目标校验：%s", snippet)
+		}
+	}
+	guardIndex := strings.Index(pointerBody, "if (selectionState.active || event.pointerType !== 'mouse')")
+	leftButtonIndex := strings.Index(pointerBody, "if (event.button === 0) {")
+	rightButtonIndex := strings.Index(pointerBody, "if (event.button !== 2) {")
+	pendingIndex := strings.Index(pointerBody, "mouseContextMenuState.pending = true;")
+	if guardIndex < 0 || leftButtonIndex < 0 || rightButtonIndex < 0 || pendingIndex < 0 ||
+		guardIndex > leftButtonIndex || guardIndex > rightButtonIndex || rightButtonIndex > pendingIndex {
+		t.Fatalf("必须确认真实鼠标与右键按键后才能建立右键粘贴状态")
+	}
+
+	// contextmenu 必须在 reset 前保存所属标签，清理后再校验并复用粘贴链路。
+	contextStart := strings.Index(script, "function handleTerminalContextMenu(event)")
+	if contextStart < 0 {
+		t.Fatalf("缺少右键菜单处理函数")
+	}
+	contextEnd := strings.Index(script[contextStart:], "\n  }\n")
+	if contextEnd < 0 {
+		t.Fatalf("右键菜单处理函数结构异常")
+	}
+	contextBody := script[contextStart : contextStart+contextEnd]
+	if strings.Contains(contextBody, "var state = mouseContextMenuState") {
+		t.Fatalf("右键菜单处理不应在 reset 后继续读取共享状态引用")
+	}
+	tabIndex := strings.Index(contextBody, "var tab = mouseContextMenuState.tab;")
+	if tabIndex < 0 {
+		t.Fatalf("右键菜单处理必须在 reset 前保存所属标签")
+	}
+	mainBody := contextBody[tabIndex:]
+	resetIndex := strings.Index(mainBody, "resetTerminalMouseContextMenu();")
+	preventIndex := strings.Index(mainBody, "event.preventDefault();")
+	stopIndex := strings.Index(mainBody, "event.stopPropagation();")
+	pasteIndex := strings.Index(mainBody, "pasteFromClipboard({ focusTerminal: true });")
+	if resetIndex < 0 || preventIndex < 0 || stopIndex < 0 || pasteIndex < 0 ||
+		preventIndex > pasteIndex || stopIndex > pasteIndex || resetIndex > pasteIndex {
+		t.Fatalf("右键粘贴必须先保存标签并清理状态，再阻止默认菜单与事件传播后执行粘贴")
+	}
+	for _, forbidden := range []string{"writeText", "execCommand", "readText", "clearSelection"} {
+		if strings.Contains(contextBody, forbidden) {
+			t.Fatalf("右键菜单处理应复用现有粘贴链路，不应直接操作剪贴板或选区：%s", forbidden)
+		}
+	}
+
+	// 左键与右键状态共享生命周期清理，失焦、切标签、布局变化等入口都会清除残留手势。
+	selectionResetStart := strings.Index(script, "function resetTerminalMouseSelection()")
+	if selectionResetStart < 0 {
+		t.Fatalf("缺少鼠标选区清理函数")
+	}
+	selectionResetEnd := strings.Index(script[selectionResetStart:], "\n  }\n")
+	if selectionResetEnd < 0 {
+		t.Fatalf("鼠标选区清理函数结构异常")
+	}
+	if !strings.Contains(script[selectionResetStart:selectionResetStart+selectionResetEnd], "resetTerminalMouseContextMenu();") {
+		t.Fatalf("鼠标选区清理应同时清理右键粘贴状态")
 	}
 }
 

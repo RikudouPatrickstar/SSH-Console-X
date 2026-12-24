@@ -45,7 +45,8 @@
   updateTerminalViewportHeight();
   var resizeResponsiveTimer = null;
   window.addEventListener('resize', function () {
-    if (mouseSelectionState && mouseSelectionState.pending && window.innerWidth !== mouseSelectionState.layoutWidth) {
+    if ((mouseSelectionState && mouseSelectionState.pending && window.innerWidth !== mouseSelectionState.layoutWidth) ||
+      (mouseContextMenuState && mouseContextMenuState.pending && window.innerWidth !== mouseContextMenuState.layoutWidth)) {
       resetTerminalMouseSelection();
     }
     // 仅宽度变化（旋转、分屏）会改变坐标基准并退出选择模式；收起输入法只改变高度，不应打断选区。
@@ -1582,12 +1583,22 @@
     selectionChanged: false,
     layoutWidth: 0
   };
+  // 真实鼠标右键粘贴状态：按下终端屏幕区域后建立，在 contextmenu 事件中读取并清理。
+  // 不能等到 mouseup 就清理，因为部分平台的 contextmenu 在 mouseup 之后才触发。
+  var mouseContextMenuState = {
+    pending: false,
+    pointerId: null,
+    tab: null,
+    layoutWidth: 0,
+    timer: null
+  };
   var selectionAutoScroll = {
     rafId: null
   };
   var selectionToolbarTimer = null;
   var mobileToastTimer = null;
   var pasteDialogTab = null;
+  var pasteDialogFocusTerminal = false;
 
   // 获取终端屏幕区域，用于统一换算单元格坐标与上下边缘自动滚动热区。
   function getTerminalScreenRect(tab) {
@@ -1788,6 +1799,18 @@
     }
   }
 
+  // 清理待处理的右键粘贴状态；计时器用于兜底处理未触发 contextmenu 的异常手势。
+  function resetTerminalMouseContextMenu() {
+    mouseContextMenuState.pending = false;
+    mouseContextMenuState.pointerId = null;
+    mouseContextMenuState.tab = null;
+    mouseContextMenuState.layoutWidth = 0;
+    if (mouseContextMenuState.timer !== null) {
+      window.clearTimeout(mouseContextMenuState.timer);
+      mouseContextMenuState.timer = null;
+    }
+  }
+
   // 清理待处理的鼠标选区状态，覆盖切标签、失焦、取消触摸/指针和布局变化等中断场景。
   function resetTerminalMouseSelection() {
     mouseSelectionState.pending = false;
@@ -1795,6 +1818,8 @@
     mouseSelectionState.tab = null;
     mouseSelectionState.selectionChanged = false;
     mouseSelectionState.layoutWidth = 0;
+    // 右键粘贴与左键自动复制共享生命周期清理，避免焦点丢失或布局变化后残留待处理手势。
+    resetTerminalMouseContextMenu();
   }
 
   function enterSelectionMode() {
@@ -1986,7 +2011,9 @@
   }
 
   // 通过 xterm 的 paste 写入内容，自动处理换行与 bracketed paste 模式。
-  function pasteTextIntoTab(tab, text) {
+  // options.focusTerminal 供真实鼠标粘贴使用，移动端按钮不抢占输入焦点。
+  function pasteTextIntoTab(tab, text, options) {
+    options = options || {};
     if (!text) {
       showTerminalMobileToast('没有可粘贴的内容');
       return false;
@@ -2011,11 +2038,19 @@
       return false;
     }
     showTerminalMobileToast('已粘贴 ' + text.length + ' 字');
+    if (options.focusTerminal && !tab.closed && tab === app.activeTab && tab.terminal) {
+      try {
+        tab.terminal.focus();
+      } catch (error) {
+        // 忽略聚焦异常，避免影响粘贴结果提示。
+      }
+    }
     return true;
   }
 
   function resetTerminalPasteDialog() {
     pasteDialogTab = null;
+    pasteDialogFocusTerminal = false;
     if (els.pasteInput) {
       els.pasteInput.value = '';
     }
@@ -2036,7 +2071,8 @@
   }
 
   // 非安全上下文、权限被拒或浏览器不支持读取剪贴板时，提供手动长按粘贴弹窗。
-  function openTerminalPasteDialog(tab) {
+  function openTerminalPasteDialog(tab, options) {
+    options = options || {};
     if (!tab || tab.closed || !tab.connected || tab !== app.activeTab) {
       showTerminalMobileToast('当前终端未连接');
       return;
@@ -2044,11 +2080,12 @@
     if (!els.pasteDialog || !els.pasteInput || typeof els.pasteDialog.showModal !== 'function') {
       var fallbackText = window.prompt('请输入要粘贴到终端的内容');
       if (fallbackText) {
-        pasteTextIntoTab(tab, fallbackText);
+        pasteTextIntoTab(tab, fallbackText, options);
       }
       return;
     }
     pasteDialogTab = tab;
+    pasteDialogFocusTerminal = Boolean(options.focusTerminal);
     els.pasteInput.value = '';
     if (els.pasteSendButton) {
       els.pasteSendButton.disabled = true;
@@ -2059,7 +2096,7 @@
       resetTerminalPasteDialog();
       var promptText = window.prompt('请输入要粘贴到终端的内容');
       if (promptText) {
-        pasteTextIntoTab(tab, promptText);
+        pasteTextIntoTab(tab, promptText, options);
       }
       return;
     }
@@ -2080,6 +2117,7 @@
     }
     var text = els.pasteInput.value;
     var tab = pasteDialogTab;
+    var focusTerminal = pasteDialogFocusTerminal;
     if (!text) {
       try {
         els.pasteInput.focus({ preventScroll: true });
@@ -2089,10 +2127,11 @@
       return;
     }
     closeTerminalPasteDialog();
-    pasteTextIntoTab(tab, text);
+    pasteTextIntoTab(tab, text, { focusTerminal: focusTerminal });
   }
 
-  function pasteFromClipboard() {
+  function pasteFromClipboard(options) {
+    options = options || {};
     var tab = app.activeTab;
     if (!tab || tab.closed || !tab.terminal) {
       return;
@@ -2106,14 +2145,14 @@
     }
     var clipboard = navigator.clipboard;
     if (!clipboard || typeof clipboard.readText !== 'function') {
-      openTerminalPasteDialog(tab);
+      openTerminalPasteDialog(tab, options);
       return;
     }
     var readPromise;
     try {
       readPromise = clipboard.readText();
     } catch (error) {
-      openTerminalPasteDialog(tab);
+      openTerminalPasteDialog(tab, options);
       return;
     }
     readPromise.then(function (text) {
@@ -2128,7 +2167,7 @@
         showTerminalMobileToast('剪贴板为空');
         return;
       }
-      pasteTextIntoTab(tab, text);
+      pasteTextIntoTab(tab, text, options);
     }, function () {
       if (tab !== app.activeTab || tab.closed || selectionState.active) {
         return;
@@ -2137,15 +2176,15 @@
         showTerminalMobileToast('当前终端未连接');
         return;
       }
-      openTerminalPasteDialog(tab);
+      openTerminalPasteDialog(tab, options);
     });
   }
 
-  // 仅当真实鼠标左键按在活动终端的屏幕区域内时才建立待复制状态，
-  // 排除滚动条、工具栏以及触摸产生的兼容鼠标事件。
+  // 仅当真实鼠标按键按在活动终端的屏幕区域内时才建立待处理状态，
+  // 排除滚动条、工具栏以及触摸产生的兼容鼠标事件；左键用于自动复制，右键用于粘贴。
   function handleTerminalMousePointerDown(event) {
     resetTerminalMouseSelection();
-    if (selectionState.active || event.pointerType !== 'mouse' || event.button !== 0) {
+    if (selectionState.active || event.pointerType !== 'mouse') {
       return;
     }
     var tab = app.activeTab;
@@ -2156,17 +2195,55 @@
     if (!screenEl || typeof screenEl.contains !== 'function' || !screenEl.contains(event.target)) {
       return;
     }
-    mouseSelectionState.pending = true;
-    mouseSelectionState.pointerId = event.pointerId;
-    mouseSelectionState.tab = tab;
-    mouseSelectionState.selectionChanged = false;
-    mouseSelectionState.layoutWidth = window.innerWidth;
+    if (event.button === 0) {
+      mouseSelectionState.pending = true;
+      mouseSelectionState.pointerId = event.pointerId;
+      mouseSelectionState.tab = tab;
+      mouseSelectionState.selectionChanged = false;
+      mouseSelectionState.layoutWidth = window.innerWidth;
+      return;
+    }
+    if (event.button !== 2) {
+      return;
+    }
+    mouseContextMenuState.pending = true;
+    mouseContextMenuState.pointerId = event.pointerId;
+    mouseContextMenuState.tab = tab;
+    mouseContextMenuState.layoutWidth = window.innerWidth;
+    mouseContextMenuState.timer = window.setTimeout(resetTerminalMouseContextMenu, 2000);
   }
 
   function handleTerminalMousePointerCancel(event) {
-    if (mouseSelectionState.pending && event.pointerId === mouseSelectionState.pointerId) {
+    if ((mouseSelectionState.pending && event.pointerId === mouseSelectionState.pointerId) ||
+      (mouseContextMenuState.pending && event.pointerId === mouseContextMenuState.pointerId)) {
       resetTerminalMouseSelection();
     }
+  }
+
+  // 真实鼠标右键在终端屏幕内单击时接管浏览器菜单，复用剪贴板读取与手动粘贴回退。
+  function handleTerminalContextMenu(event) {
+    if (selectionState.active) {
+      event.preventDefault();
+      resetTerminalMouseContextMenu();
+      return;
+    }
+    if (!mouseContextMenuState.pending) {
+      return;
+    }
+    // 清理会原地修改状态对象，必须在 reset 前取出所属标签，避免后续判断读到被清空的数据。
+    var tab = mouseContextMenuState.tab;
+    resetTerminalMouseContextMenu();
+    if (!tab || tab.closed || !tab.terminal || tab !== app.activeTab || !tab.paneEl) {
+      return;
+    }
+    var screenEl = tab.paneEl.querySelector('.xterm-screen');
+    if (!screenEl || typeof screenEl.contains !== 'function' || !screenEl.contains(event.target)) {
+      return;
+    }
+    // 阻止浏览器默认菜单与 xterm 自带右键处理，避免弹出菜单或意外改动选区。
+    event.preventDefault();
+    event.stopPropagation();
+    pasteFromClipboard({ focusTerminal: true });
   }
 
   // xterm 在 document 的 mouseup 中更新选区并触发 onSelectionChange，
@@ -2548,7 +2625,9 @@
     });
   }
   if (els.pasteButton) {
-    els.pasteButton.addEventListener('click', pasteFromClipboard);
+    els.pasteButton.addEventListener('click', function () {
+      pasteFromClipboard();
+    });
   }
   if (els.selectionAllButton) {
     els.selectionAllButton.addEventListener('click', function () {
@@ -2607,11 +2686,8 @@
   if (els.panesEl) {
     // 选择模式下 xterm 元素禁用 pointer-events，由外层容器统一接收指针拖动。
     els.panesEl.addEventListener('pointerdown', handleSelectionPointerDown, { passive: false });
-    els.panesEl.addEventListener('contextmenu', function (event) {
-      if (selectionState.active) {
-        event.preventDefault();
-      }
-    });
+    // 捕获阶段先于 xterm 自身的 contextmenu 处理，只接管真实鼠标在终端屏幕内的右键。
+    els.panesEl.addEventListener('contextmenu', handleTerminalContextMenu, true);
     els.panesEl.addEventListener('selectstart', function (event) {
       if (selectionState.active) {
         event.preventDefault();
@@ -2620,9 +2696,11 @@
     window.addEventListener('pointermove', handleSelectionPointerMove, { passive: false });
     window.addEventListener('pointerup', handleSelectionPointerEnd, { passive: true });
     window.addEventListener('pointercancel', handleSelectionPointerEnd, { passive: true });
-    // 捕获阶段记录真实鼠标左键按在终端屏幕内，冒泡阶段在 xterm 处理完 mouseup 后读取最终选区。
+    // 捕获阶段记录真实鼠标按键按在终端屏幕内，冒泡阶段在 xterm 处理完 mouseup 后读取最终选区。
     window.addEventListener('pointerdown', handleTerminalMousePointerDown, true);
     window.addEventListener('pointercancel', handleTerminalMousePointerCancel, { passive: true });
+    // 键盘或菜单键可能触发 contextmenu，按下任意键时先清理可能残留的右键状态。
+    window.addEventListener('keydown', resetTerminalMouseContextMenu, true);
     window.addEventListener('mouseup', handleTerminalMouseUp);
     window.addEventListener('blur', resetTerminalMouseSelection);
     window.addEventListener('pagehide', resetTerminalMouseSelection);
