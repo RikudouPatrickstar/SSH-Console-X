@@ -1590,8 +1590,13 @@
     pointerId: null,
     tab: null,
     layoutWidth: 0,
-    timer: null
+    timer: null,
+    clipboardPromise: null,
+    requestId: 0
   };
+  var clipboardReadRequestSeq = 0;
+  // 剪贴板读取被拒后，当前页面后续右键直接交还给浏览器原生菜单，避免重复拦截。
+  var rightClickDirectPasteUnavailable = false;
   var selectionAutoScroll = {
     rafId: null
   };
@@ -1805,10 +1810,21 @@
     mouseContextMenuState.pointerId = null;
     mouseContextMenuState.tab = null;
     mouseContextMenuState.layoutWidth = 0;
+    mouseContextMenuState.clipboardPromise = null;
+    mouseContextMenuState.requestId = 0;
     if (mouseContextMenuState.timer !== null) {
       window.clearTimeout(mouseContextMenuState.timer);
       mouseContextMenuState.timer = null;
     }
+  }
+
+  // 只有安全上下文且剪贴板读取 API 可用时才接管右键；公网 HTTP 直接走浏览器原生菜单。
+  function canUseTerminalDirectRightClickPaste() {
+    if (rightClickDirectPasteUnavailable || !window.isSecureContext) {
+      return false;
+    }
+    var clipboard = navigator.clipboard;
+    return Boolean(clipboard && typeof clipboard.readText === 'function');
   }
 
   // 清理待处理的鼠标选区状态，覆盖切标签、失焦、取消触摸/指针和布局变化等中断场景。
@@ -2180,6 +2196,37 @@
     });
   }
 
+  // 右键直接粘贴复用 pointerdown 阶段发起的剪贴板读取结果；失败时不再弹出移动端粘贴框。
+  function pasteTerminalClipboardPromise(tab, readPromise, requestId, options) {
+    options = options || {};
+    readPromise.then(function (text) {
+      if (requestId !== clipboardReadRequestSeq) {
+        return;
+      }
+      if (tab !== app.activeTab || tab.closed || selectionState.active) {
+        return;
+      }
+      if (!tab.connected) {
+        showTerminalMobileToast('当前终端未连接');
+        return;
+      }
+      if (!text) {
+        showTerminalMobileToast('剪贴板为空');
+        return;
+      }
+      pasteTextIntoTab(tab, text, options);
+    }, function () {
+      if (requestId !== clipboardReadRequestSeq) {
+        return;
+      }
+      if (tab !== app.activeTab || tab.closed) {
+        return;
+      }
+      rightClickDirectPasteUnavailable = true;
+      showTerminalMobileToast('无法读取剪贴板，下次右键将显示浏览器菜单');
+    });
+  }
+
   // 仅当真实鼠标按键按在活动终端的屏幕区域内时才建立待处理状态，
   // 排除滚动条、工具栏以及触摸产生的兼容鼠标事件；左键用于自动复制，右键用于粘贴。
   function handleTerminalMousePointerDown(event) {
@@ -2206,10 +2253,32 @@
     if (event.button !== 2) {
       return;
     }
+    if (!canUseTerminalDirectRightClickPaste()) {
+      return;
+    }
+    // 在 pointerdown 用户手势内发起读取，避免等到 contextmenu 时浏览器不再认可用户手势。
+    var clipboardPromise;
+    try {
+      clipboardPromise = navigator.clipboard.readText();
+    } catch (error) {
+      rightClickDirectPasteUnavailable = true;
+      return;
+    }
+    if (!clipboardPromise || typeof clipboardPromise.then !== 'function') {
+      rightClickDirectPasteUnavailable = true;
+      return;
+    }
+    // 未触发 contextmenu 时也要消费可能的拒绝，避免产生未处理的 Promise 拒绝。
+    if (typeof clipboardPromise.catch === 'function') {
+      clipboardPromise.catch(function () {});
+    }
+    clipboardReadRequestSeq += 1;
     mouseContextMenuState.pending = true;
     mouseContextMenuState.pointerId = event.pointerId;
     mouseContextMenuState.tab = tab;
     mouseContextMenuState.layoutWidth = window.innerWidth;
+    mouseContextMenuState.clipboardPromise = clipboardPromise;
+    mouseContextMenuState.requestId = clipboardReadRequestSeq;
     mouseContextMenuState.timer = window.setTimeout(resetTerminalMouseContextMenu, 2000);
   }
 
@@ -2220,7 +2289,7 @@
     }
   }
 
-  // 真实鼠标右键在终端屏幕内单击时接管浏览器菜单，复用剪贴板读取与手动粘贴回退。
+  // 安全上下文下接管真实鼠标右键并直接粘贴；不可用或读取失败后交还浏览器原生菜单。
   function handleTerminalContextMenu(event) {
     if (selectionState.active) {
       event.preventDefault();
@@ -2230,9 +2299,14 @@
     if (!mouseContextMenuState.pending) {
       return;
     }
-    // 清理会原地修改状态对象，必须在 reset 前取出所属标签，避免后续判断读到被清空的数据。
+    // 清理会原地修改状态对象，必须在 reset 前取出所属标签和读取结果，避免后续判断读到被清空的数据。
     var tab = mouseContextMenuState.tab;
+    var clipboardPromise = mouseContextMenuState.clipboardPromise;
+    var requestId = mouseContextMenuState.requestId;
     resetTerminalMouseContextMenu();
+    if (!clipboardPromise || requestId !== clipboardReadRequestSeq) {
+      return;
+    }
     if (!tab || tab.closed || !tab.terminal || tab !== app.activeTab || !tab.paneEl) {
       return;
     }
@@ -2243,7 +2317,7 @@
     // 阻止浏览器默认菜单与 xterm 自带右键处理，避免弹出菜单或意外改动选区。
     event.preventDefault();
     event.stopPropagation();
-    pasteFromClipboard({ focusTerminal: true });
+    pasteTerminalClipboardPromise(tab, clipboardPromise, requestId, { focusTerminal: true });
   }
 
   // xterm 在 document 的 mouseup 中更新选区并触发 onSelectionChange，
@@ -2686,7 +2760,7 @@
   if (els.panesEl) {
     // 选择模式下 xterm 元素禁用 pointer-events，由外层容器统一接收指针拖动。
     els.panesEl.addEventListener('pointerdown', handleSelectionPointerDown, { passive: false });
-    // 捕获阶段先于 xterm 自身的 contextmenu 处理，只接管真实鼠标在终端屏幕内的右键。
+    // 捕获阶段先于 xterm 自身的 contextmenu 处理，仅在可直接读取剪贴板时接管右键。
     els.panesEl.addEventListener('contextmenu', handleTerminalContextMenu, true);
     els.panesEl.addEventListener('selectstart', function (event) {
       if (selectionState.active) {

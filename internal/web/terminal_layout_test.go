@@ -245,12 +245,19 @@ func TestTerminalMouseRightClickPaste(t *testing.T) {
 	for _, snippet := range []string{
 		"var mouseContextMenuState = {",
 		"function resetTerminalMouseContextMenu()",
+		"function canUseTerminalDirectRightClickPaste()",
+		"if (rightClickDirectPasteUnavailable || !window.isSecureContext)",
+		"typeof clipboard.readText !== 'function'",
 		"window.setTimeout(resetTerminalMouseContextMenu, 2000)",
+		"function pasteTerminalClipboardPromise(tab, readPromise, requestId, options)",
+		"clipboardPromise.catch(function () {})",
+		"rightClickDirectPasteUnavailable = true;",
+		"无法读取剪贴板，下次右键将显示浏览器菜单",
 		"function handleTerminalContextMenu(event)",
 		"if (selectionState.active) {",
 		"event.preventDefault();",
 		"event.stopPropagation();",
-		"pasteFromClipboard({ focusTerminal: true });",
+		"pasteTerminalClipboardPromise(tab, clipboardPromise, requestId, { focusTerminal: true });",
 		"els.panesEl.addEventListener('contextmenu', handleTerminalContextMenu, true);",
 		"window.addEventListener('keydown', resetTerminalMouseContextMenu, true);",
 		"mouseContextMenuState && mouseContextMenuState.pending",
@@ -279,24 +286,29 @@ func TestTerminalMouseRightClickPaste(t *testing.T) {
 		"if (selectionState.active || event.pointerType !== 'mouse')",
 		"if (event.button === 0) {",
 		"if (event.button !== 2) {",
+		"if (!canUseTerminalDirectRightClickPaste()) {",
+		"clipboardPromise = navigator.clipboard.readText();",
 		"mouseContextMenuState.pending = true;",
 		"mouseContextMenuState.tab = tab;",
 		"screenEl.contains(event.target)",
 	} {
 		if !strings.Contains(pointerBody, snippet) {
-			t.Fatalf("鼠标按下处理缺少右键手势隔离或目标校验：%s", snippet)
+			t.Fatalf("鼠标按下处理缺少右键手势隔离、目标校验或能力判断：%s", snippet)
 		}
 	}
 	guardIndex := strings.Index(pointerBody, "if (selectionState.active || event.pointerType !== 'mouse')")
 	leftButtonIndex := strings.Index(pointerBody, "if (event.button === 0) {")
 	rightButtonIndex := strings.Index(pointerBody, "if (event.button !== 2) {")
+	capabilityIndex := strings.Index(pointerBody, "if (!canUseTerminalDirectRightClickPaste()) {")
+	readIndex := strings.Index(pointerBody, "clipboardPromise = navigator.clipboard.readText();")
 	pendingIndex := strings.Index(pointerBody, "mouseContextMenuState.pending = true;")
-	if guardIndex < 0 || leftButtonIndex < 0 || rightButtonIndex < 0 || pendingIndex < 0 ||
-		guardIndex > leftButtonIndex || guardIndex > rightButtonIndex || rightButtonIndex > pendingIndex {
-		t.Fatalf("必须确认真实鼠标与右键按键后才能建立右键粘贴状态")
+	if guardIndex < 0 || leftButtonIndex < 0 || rightButtonIndex < 0 || capabilityIndex < 0 || readIndex < 0 || pendingIndex < 0 ||
+		guardIndex > leftButtonIndex || guardIndex > rightButtonIndex || rightButtonIndex > capabilityIndex ||
+		capabilityIndex > readIndex || readIndex > pendingIndex {
+		t.Fatalf("必须先确认真实鼠标与右键、支持直接读取剪贴板，并在 pointerdown 发起读取后才能建立右键粘贴状态")
 	}
 
-	// contextmenu 必须在 reset 前保存所属标签，清理后再校验并复用粘贴链路。
+	// 公网 HTTP 等不可直接读取剪贴板的场景必须放行 contextmenu，让 xterm 与浏览器原生菜单处理。
 	contextStart := strings.Index(script, "function handleTerminalContextMenu(event)")
 	if contextStart < 0 {
 		t.Fatalf("缺少右键菜单处理函数")
@@ -306,6 +318,10 @@ func TestTerminalMouseRightClickPaste(t *testing.T) {
 		t.Fatalf("右键菜单处理函数结构异常")
 	}
 	contextBody := script[contextStart : contextStart+contextEnd]
+	pendingCheckIndex := strings.Index(contextBody, "if (!mouseContextMenuState.pending) {")
+	if pendingCheckIndex < 0 {
+		t.Fatalf("右键菜单处理必须先判断是否由可接管的手势建立状态")
+	}
 	if strings.Contains(contextBody, "var state = mouseContextMenuState") {
 		t.Fatalf("右键菜单处理不应在 reset 后继续读取共享状态引用")
 	}
@@ -317,15 +333,33 @@ func TestTerminalMouseRightClickPaste(t *testing.T) {
 	resetIndex := strings.Index(mainBody, "resetTerminalMouseContextMenu();")
 	preventIndex := strings.Index(mainBody, "event.preventDefault();")
 	stopIndex := strings.Index(mainBody, "event.stopPropagation();")
-	pasteIndex := strings.Index(mainBody, "pasteFromClipboard({ focusTerminal: true });")
+	pasteIndex := strings.Index(mainBody, "pasteTerminalClipboardPromise(tab, clipboardPromise, requestId, { focusTerminal: true });")
 	if resetIndex < 0 || preventIndex < 0 || stopIndex < 0 || pasteIndex < 0 ||
 		preventIndex > pasteIndex || stopIndex > pasteIndex || resetIndex > pasteIndex {
 		t.Fatalf("右键粘贴必须先保存标签并清理状态，再阻止默认菜单与事件传播后执行粘贴")
 	}
-	for _, forbidden := range []string{"writeText", "execCommand", "readText", "clearSelection"} {
+	for _, forbidden := range []string{"writeText", "execCommand", "readText", "clearSelection", "openTerminalPasteDialog"} {
 		if strings.Contains(contextBody, forbidden) {
-			t.Fatalf("右键菜单处理应复用现有粘贴链路，不应直接操作剪贴板或选区：%s", forbidden)
+			t.Fatalf("右键菜单处理应复用现有粘贴链路且不弹移动端粘贴框，不应直接操作剪贴板或选区：%s", forbidden)
 		}
+	}
+
+	// 右键直接粘贴读取失败时只提示并切换到原生菜单，不再打开移动端粘贴弹窗。
+	promiseStart := strings.Index(script, "function pasteTerminalClipboardPromise(tab, readPromise, requestId, options)")
+	if promiseStart < 0 {
+		t.Fatalf("缺少右键剪贴板结果处理函数")
+	}
+	promiseEnd := strings.Index(script[promiseStart:], "\n  }\n")
+	if promiseEnd < 0 {
+		t.Fatalf("右键剪贴板结果处理函数结构异常")
+	}
+	promiseBody := script[promiseStart : promiseStart+promiseEnd]
+	if strings.Contains(promiseBody, "openTerminalPasteDialog") || strings.Contains(promiseBody, "readText") {
+		t.Fatalf("右键剪贴板结果处理不应打开移动端粘贴框或重复读取剪贴板")
+	}
+	if !strings.Contains(promiseBody, "rightClickDirectPasteUnavailable = true;") ||
+		!strings.Contains(promiseBody, "showTerminalMobileToast('无法读取剪贴板，下次右键将显示浏览器菜单')") {
+		t.Fatalf("右键读取失败后应提示并切换为浏览器原生右键菜单")
 	}
 
 	// 左键与右键状态共享生命周期清理，失焦、切标签、布局变化等入口都会清除残留手势。
