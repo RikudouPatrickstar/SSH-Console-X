@@ -579,17 +579,17 @@ func computeAssetVersion(root fs.FS) (string, error) {
 // parseTemplates 解析各页面的模板集合。
 func parseTemplates(assetVersion string) (map[string]*template.Template, error) {
 	pages := map[string][]string{
-		"login":               {"auth_layout.html", "login.html"},
-		"setup":               {"auth_layout.html", "setup.html"},
-		"error":               {"auth_layout.html", "error.html"},
-		"index":               {"layout.html", "index.html"},
-		"projects":            {"layout.html", "projects.html"},
-		"project_form":        {"layout.html", "project_form.html"},
-		"server_form":         {"layout.html", "server_form.html"},
-		"server_account_form": {"layout.html", "server_account_form.html"},
-		"users":               {"layout.html", "users.html"},
-		"user_detail":         {"layout.html", "user_detail.html"},
-		"account_password":    {"layout.html", "account_password.html"},
+		"login":               {"auth_layout.html", "brand.html", "login.html"},
+		"setup":               {"auth_layout.html", "brand.html", "setup.html"},
+		"error":               {"auth_layout.html", "brand.html", "error.html"},
+		"index":               {"layout.html", "brand.html", "index.html"},
+		"projects":            {"layout.html", "brand.html", "projects.html"},
+		"project_form":        {"layout.html", "brand.html", "project_form.html"},
+		"server_form":         {"layout.html", "brand.html", "server_form.html"},
+		"server_account_form": {"layout.html", "brand.html", "server_account_form.html"},
+		"users":               {"layout.html", "brand.html", "users.html"},
+		"user_detail":         {"layout.html", "brand.html", "user_detail.html"},
+		"account_password":    {"layout.html", "brand.html", "account_password.html"},
 		"terminal":            {"terminal.html"},
 	}
 	funcs := template.FuncMap{

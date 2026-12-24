@@ -104,27 +104,28 @@ h3 {
 }
 
 .brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  /* 品牌图标使用黑白灰扁平样式：深色背景用浅色底、浅色背景用深色底。 */
+  --brand-mark-bg: #f1f5f9;
+  --brand-mark-fg: #0b1220;
+  display: block;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #38bdf8, #2563eb);
-  color: #06111f;
-  font-family: var(--font-mono);
-  font-weight: 800;
-  font-size: 14px;
-  letter-spacing: -0.04em;
-  box-shadow: 0 6px 18px -8px rgba(56, 189, 248, 0.8);
   flex-shrink: 0;
 }
 
-.brand-mark-lg {
+.brand-mark-bg {
+  fill: var(--brand-mark-bg);
+}
+
+.brand-mark-fg {
+  stroke: var(--brand-mark-fg);
+}
+
+.auth-brand .brand-mark {
+  --brand-mark-bg: #111827;
+  --brand-mark-fg: #f8fafc;
   width: 48px;
   height: 48px;
-  border-radius: 13px;
-  font-size: 18px;
 }
 
 .user-menu {
