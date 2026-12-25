@@ -935,26 +935,105 @@ func TestKeepaliveMutualExclusionAndStaleResultIgnored(t *testing.T) {
 	}
 }
 
-func TestCredentialCacheIsBounded(t *testing.T) {
+func TestCredentialCacheEvictsOldestEntry(t *testing.T) {
 	collector := &Collector{
 		credCache: make(map[string]bool),
 		projects:  map[string]*projectState{},
 	}
 	cfg := config.MonitorConfig{Enabled: true}
 	server := makeTestServer("s1")
+	firstKey := ""
 	for i := 0; i < maxCredentialCacheEntries+5; i++ {
 		server.Accounts[0].Password = fmt.Sprintf("pw-%d", i)
 		status, _ := collector.deriveLocked(cfg, server)
 		if status != "" {
 			t.Fatalf("有效凭据不应被判定为不完整：%s", status)
 		}
+		if i == 0 {
+			firstKey = credentialDigest(server.Accounts[0])
+		}
 	}
+	lastKey := credentialDigest(server.Accounts[0])
 	collector.mu.Lock()
 	size := len(collector.credCache)
+	_, firstExists := collector.credCache[firstKey]
+	lastIncomplete, lastExists := collector.credCache[lastKey]
 	collector.mu.Unlock()
-	if size > maxCredentialCacheEntries || size == 0 {
-		t.Fatalf("凭据缓存应有上限，实际 %d", size)
+	if size != maxCredentialCacheEntries {
+		t.Fatalf("凭据缓存应保持在上限 %d，实际 %d", maxCredentialCacheEntries, size)
 	}
+	if firstExists {
+		t.Fatal("达到上限后应淘汰最早插入的凭据，而不是整体清空")
+	}
+	if !lastExists || lastIncomplete {
+		t.Fatalf("最近插入的有效凭据应保留在缓存中：exists=%v incomplete=%v", lastExists, lastIncomplete)
+	}
+
+	// 被淘汰的凭据再次出现时应正常重新缓存，且缓存大小仍不超过上限。
+	server.Accounts[0].Password = "pw-0"
+	collector.deriveLocked(cfg, server)
+	collector.mu.Lock()
+	reinsertedIncomplete, reinserted := collector.credCache[firstKey]
+	reinsertedSize := len(collector.credCache)
+	collector.mu.Unlock()
+	if !reinserted || reinsertedIncomplete || reinsertedSize != maxCredentialCacheEntries {
+		t.Fatalf("被淘汰凭据重新出现后缓存状态不正确：exists=%v incomplete=%v size=%d", reinserted, reinsertedIncomplete, reinsertedSize)
+	}
+}
+
+func TestRechecksForDeletedUnviewedProjectAreCleaned(t *testing.T) {
+	source := newFakeSource(makeTestProject(makeTestServer("s1")))
+	collector := New(source, WithTickInterval(time.Hour), WithLogger(func(string, ...any) {}))
+	defer collector.Close()
+
+	// 项目从未被打开列表（没有 lease / projects 状态），但存在终端连接留下的重检标记。
+	source.removeProject("p1")
+	collector.MarkRecheck("p1", "s1")
+	waitFor(t, 2*time.Second, "清理已删除项目的遗留重检标记", func() bool {
+		collector.mu.Lock()
+		defer collector.mu.Unlock()
+		return len(collector.rechecks) == 0 && len(collector.projects) == 0 && len(collector.leases) == 0
+	})
+}
+
+func TestForceRefreshRetriesFailingDisk(t *testing.T) {
+	project := makeTestProject(makeTestServer("s1"))
+	project.Servers[0].DiskMounts = []string{"/"}
+	source := newFakeSource(project)
+	conn := newScriptedConn()
+	scriptHealthy(conn)
+	const thirdCPU = "cpu  140 0 0 260 0 0 0 0\n"
+	conn.push(systemProbeCommand,
+		fakeRunResponse{result: ExecResult{Stdout: systemOKOutput(testCPUFirst, testMemInfo)}},
+		fakeRunResponse{result: ExecResult{Stdout: systemOKOutput(thirdCPU, testMemInfo)}},
+	)
+	conn.set("LC_ALL=C df -Pk '/'", fakeRunResponse{err: context.DeadlineExceeded})
+	dialer := &fakeDialer{makeConn: healthyConnFactory(conn)}
+	clock := newTestClock()
+	collector := New(source, WithClock(clock.Now), WithDialer(dialer.Dial), WithTickInterval(5*time.Millisecond), WithLogger(func(string, ...any) {}))
+	defer collector.Close()
+
+	item := waitStatus(t, collector, "p1", "s1", StatusOK)
+	if len(item.Disks) != 1 || item.Disks[0].Error == "" {
+		t.Fatalf("首次探测应记录挂载点错误：%+v", item.Disks)
+	}
+	before := countCommands(conn, "LC_ALL=C df -Pk '/'")
+	if before != 1 {
+		t.Fatalf("首次探测应执行一次 df，实际 %d", before)
+	}
+
+	// 不推进时钟直接强制刷新：应清理挂载点退避并立即重新探测，同时前端按 2 秒轮询。
+	metrics := collector.EnsureProject("p1", true)
+	if metrics.PollAfterSeconds != 2 {
+		t.Fatalf("强制重试失败磁盘后 pollAfterSeconds 应为 2，实际 %d", metrics.PollAfterSeconds)
+	}
+	waitFor(t, 2*time.Second, "强制刷新重新执行失败挂载点", func() bool {
+		return countCommands(conn, "LC_ALL=C df -Pk '/'") > before
+	})
+	waitFor(t, 2*time.Second, "重试完成后恢复常规轮询", func() bool {
+		item := collector.EnsureProject("p1", false)
+		return item.PollAfterSeconds == 15
+	})
 }
 
 func TestMarkRecheckSkipsAlreadyHealthyServer(t *testing.T) {

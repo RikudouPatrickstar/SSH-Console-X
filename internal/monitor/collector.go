@@ -143,8 +143,9 @@ type serverState struct {
 	status       Status
 	errMsg       string
 
-	nextProbeAt time.Time
-	backoffStep int
+	nextProbeAt      time.Time
+	backoffStep      int
+	diskRetryPending bool
 
 	inFlight      bool
 	probeCancel   context.CancelFunc
@@ -177,6 +178,8 @@ type Collector struct {
 	projects  map[string]*projectState
 	rechecks  map[string]map[string]bool
 	credCache map[string]bool
+	credOrder []string
+	credNext  int
 	running   int
 	closed    bool
 
@@ -205,6 +208,7 @@ func New(source Source, options ...Option) *Collector {
 		projects:          make(map[string]*projectState),
 		rechecks:          make(map[string]map[string]bool),
 		credCache:         make(map[string]bool),
+		credOrder:         make([]string, 0, maxCredentialCacheEntries),
 		keepaliveInterval: defaultKeepaliveInterval,
 		keepaliveTimeout:  defaultKeepaliveTimeout,
 	}
@@ -296,12 +300,15 @@ func (c *Collector) maintain() {
 	needReconcile := targetGen > c.appliedReconcileGen
 	var projectIDs []string
 	if needReconcile {
-		// 对账范围覆盖活跃租约和已有的缓存项目，后者用于清理已删除项目的遗留状态。
-		seen := make(map[string]struct{}, len(c.leases)+len(c.projects))
+		// 对账范围覆盖活跃租约、缓存项目和待重检项目，用于清理已删除项目的遗留状态。
+		seen := make(map[string]struct{}, len(c.leases)+len(c.projects)+len(c.rechecks))
 		for projectID := range c.leases {
 			seen[projectID] = struct{}{}
 		}
 		for projectID := range c.projects {
+			seen[projectID] = struct{}{}
+		}
+		for projectID := range c.rechecks {
 			seen[projectID] = struct{}{}
 		}
 		projectIDs = make([]string, 0, len(seen))
@@ -409,7 +416,7 @@ func formatTime(t time.Time) string {
 	return t.In(time.Local).Format(time.RFC3339)
 }
 
-// forceRefreshLocked 强制立即重试项目内所有非 ok 且可监控的服务器，并重置退避。
+// forceRefreshLocked 强制立即重试项目内所有非 ok 的服务器以及存在失败磁盘的 ok 服务器，并重置退避。
 func (c *Collector) forceRefreshLocked(now time.Time, project *config.Project) {
 	ps := c.projects[project.ID]
 	if ps == nil {
@@ -420,11 +427,30 @@ func (c *Collector) forceRefreshLocked(now time.Time, project *config.Project) {
 			continue
 		}
 		st := ps.servers[server.ID]
-		if st == nil || st.status == StatusOK {
+		if st == nil {
+			continue
+		}
+		hadDiskFailure := len(st.diskFailures) > 0
+		if hadDiskFailure {
+			st.diskFailures = make(map[string]*diskFailure)
+		}
+		if st.status == StatusOK && !hadDiskFailure {
 			continue
 		}
 		st.nextProbeAt = now
 		st.backoffStep = 0
+		if st.status == StatusOK {
+			st.diskRetryPending = true
+			// 如果旧探测仍在途，取消它以尽快按清空后的挂载点状态重新探测。
+			if st.inFlight {
+				st.gen++
+				if st.probeCancel != nil {
+					st.probeCancel()
+				}
+			}
+		} else {
+			st.diskRetryPending = false
+		}
 	}
 }
 
@@ -494,6 +520,7 @@ func (c *Collector) reconcileProjectLocked(now time.Time, cfg config.MonitorConf
 				st.errMsg = ""
 				st.nextProbeAt = now
 				st.backoffStep = 0
+				st.diskRetryPending = false
 				st.gen++
 				if st.inFlight && st.probeCancel != nil {
 					st.probeCancel()
@@ -563,10 +590,6 @@ func (c *Collector) deriveLocked(cfg config.MonitorConfig, server *config.Server
 	cacheKey := credentialDigest(account)
 	incomplete, cached := c.credCache[cacheKey]
 	if !cached {
-		if len(c.credCache) >= maxCredentialCacheEntries {
-			// 凭据频繁变更时整体清空，避免缓存无限增长。
-			clear(c.credCache)
-		}
 		_, err := sshx.AuthMethods(sshx.Auth{
 			Username:   account.Username,
 			AuthType:   account.AuthType,
@@ -575,12 +598,29 @@ func (c *Collector) deriveLocked(cfg config.MonitorConfig, server *config.Server
 			Passphrase: account.Passphrase,
 		})
 		incomplete = err != nil
-		c.credCache[cacheKey] = incomplete
+		c.storeCredentialCache(cacheKey, incomplete)
 	}
 	if incomplete {
 		return StatusIncomplete, nil
 	}
 	return "", account
+}
+
+// storeCredentialCache 将凭据完整性结果写入有界 FIFO 缓存，达到上限时仅淘汰最早的一条。
+func (c *Collector) storeCredentialCache(key string, incomplete bool) {
+	if _, exists := c.credCache[key]; exists {
+		c.credCache[key] = incomplete
+		return
+	}
+	if len(c.credOrder) < maxCredentialCacheEntries {
+		c.credOrder = append(c.credOrder, key)
+	} else {
+		evicted := c.credOrder[c.credNext]
+		delete(c.credCache, evicted)
+		c.credOrder[c.credNext] = key
+		c.credNext = (c.credNext + 1) % maxCredentialCacheEntries
+	}
+	c.credCache[key] = incomplete
 }
 
 // buildDialTarget 根据服务器与默认账号构造监控拨号目标。
@@ -676,6 +716,7 @@ func (c *Collector) dropServerStateLocked(st *serverState) {
 	}
 	st.lastCPU = nil
 	st.diskFailures = nil
+	st.diskRetryPending = false
 	st.inFlight = false
 }
 
@@ -776,6 +817,7 @@ func (c *Collector) runKeepalive(ctx context.Context, cancel context.CancelFunc,
 	st.conn = nil
 	st.lastCPU = nil
 	st.diskFailures = make(map[string]*diskFailure)
+	st.diskRetryPending = false
 	st.status = StatusError
 	st.errMsg = "连接已断开"
 	st.nextProbeAt = c.now().Add(backoffSchedule[minInt(st.backoffStep, len(backoffSchedule)-1)])
@@ -943,6 +985,7 @@ func (c *Collector) finishProbe(st *serverState, gen uint64, outcome Status, mes
 	if current && st.gen == gen && ownsFlight {
 		now := c.now()
 		st.lastKeepalive = now
+		st.diskRetryPending = false
 		switch outcome {
 		case StatusOK:
 			st.result = result
@@ -1059,7 +1102,7 @@ func (c *Collector) buildMetricsLocked(now time.Time, cfg config.MonitorConfig, 
 			item.Disks = append([]DiskMetric(nil), st.result.Disks...)
 			item.CollectedAt = formatTime(st.result.CollectedAt)
 		}
-		if st.status == StatusPending {
+		if st.status == StatusPending || st.diskRetryPending {
 			pollAfter = 2
 		} else if st.status == StatusError || st.status == StatusUnsupported {
 			if !st.nextProbeAt.IsZero() {
