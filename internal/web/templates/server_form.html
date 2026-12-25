@@ -42,15 +42,15 @@
   </section>
 
   <section class="form-section">
-    <div class="section-head monitor-head">
-      <div>
+    <div class="monitor-head">
+      <div class="monitor-head-row">
         <h2>资源监控</h2>
-        <p class="hint form-hint">在服务器列表展示 CPU、内存与磁盘使用率；关闭后不会为这台服务器建立监控连接。</p>
+        <label class="monitor-toggle" title="开启资源监控">
+          <input type="checkbox" id="server-monitor-enabled" name="monitor_enabled" value="1" role="switch" aria-label="开启资源监控" {{if .FormValue "monitor_enabled"}}checked{{end}}>
+          <span class="monitor-switch" aria-hidden="true"></span>
+        </label>
       </div>
-      <label class="monitor-toggle" title="开启资源监控">
-        <input type="checkbox" id="server-monitor-enabled" name="monitor_enabled" value="1" role="switch" aria-label="开启资源监控" {{if .FormValue "monitor_enabled"}}checked{{end}}>
-        <span class="monitor-switch" aria-hidden="true"></span>
-      </label>
+      <p class="hint form-hint">在服务器列表展示 CPU、内存与磁盘使用率；关闭后不会为这台服务器建立监控连接。</p>
     </div>
     <div class="field field-full monitor-mounts-field" {{if not (.FormValue "monitor_enabled")}}hidden{{end}}>
       <label for="server-disk-mounts">监控磁盘挂载点</label>

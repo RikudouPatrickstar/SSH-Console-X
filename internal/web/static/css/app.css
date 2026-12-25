@@ -5003,11 +5003,20 @@ body.terminal-body .modal .modal-close:focus-visible {
 
 /* 服务器表单：资源监控区域 */
 .monitor-head {
-  align-items: center;
+  margin-bottom: 14px;
 }
 
-.monitor-head h2 {
+/* 标题与开关固定同一行，说明文字独占下一行，避免受 .section-head 移动端纵向布局影响。 */
+.monitor-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 4px;
+}
+
+.monitor-head-row h2 {
+  margin-bottom: 0;
 }
 
 /* 胶囊开关：保留原生复选框用于表单提交与键盘操作，视觉由 .monitor-switch 呈现。 */
@@ -5016,6 +5025,8 @@ body.terminal-body .modal .modal-close:focus-visible {
   display: inline-flex;
   align-items: center;
   flex: none;
+  /* 扩大垂直点击热区，视觉尺寸仍由 .monitor-switch 决定。 */
+  padding: 8px 0;
   cursor: pointer;
 }
 
