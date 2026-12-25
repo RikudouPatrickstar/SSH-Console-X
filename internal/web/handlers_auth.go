@@ -55,7 +55,8 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ip := s.clientIP(r)
-	if ok, wait := s.loginLimiter.Allow(ip, username); !ok {
+	limiter := s.currentLoginLimiter()
+	if ok, wait := limiter.Allow(ip, username); !ok {
 		w.Header().Set("Retry-After", retryAfterSeconds(wait))
 		log.Printf("来源 %s 登录用户 %s 被限流，剩余锁定 %s", ip, sanitizeLogField(truncate(username, 32)), formatRetryDuration(wait))
 		s.renderLoginError(w, r, username, fmt.Sprintf("登录失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
@@ -67,7 +68,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, config.ErrInvalidCredentials) && !errors.Is(err, config.ErrNotInitialized) {
 			log.Printf("登录校验异常：%v", err)
 		}
-		if locked, wait := s.loginLimiter.RecordFailure(ip, username); locked {
+		if locked, wait := limiter.RecordFailure(ip, username); locked {
 			w.Header().Set("Retry-After", retryAfterSeconds(wait))
 			log.Printf("来源 %s 登录用户 %s 失败次数过多，已触发锁定 %s", ip, sanitizeLogField(truncate(username, 32)), formatRetryDuration(wait))
 			s.renderLoginError(w, r, username, fmt.Sprintf("登录失败次数过多，请于 %s 后重试。", formatRetryDuration(wait)), http.StatusTooManyRequests)
@@ -78,7 +79,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.loginLimiter.RecordSuccess(ip, username)
+	limiter.RecordSuccess(ip, username)
 
 	// 清理浏览器中可能残留的旧会话。
 	if oldCookie, err := r.Cookie(sessionCookieName); err == nil && oldCookie.Value != "" {

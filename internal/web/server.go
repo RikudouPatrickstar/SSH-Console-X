@@ -48,16 +48,23 @@ const (
 
 // Server 提供 Web 管理界面与 WebSocket SSH 终端。
 type Server struct {
-	store          *config.Store
-	sessions       *auth.Manager
+	store        *config.Store
+	sessions     *auth.Manager
+	setupLimiter *auth.LoginLimiter
+	// runtimeMu 保护可通过配置热加载替换的运行参数，避免请求读取与热加载切换发生数据竞争。
+	runtimeMu      sync.RWMutex
 	loginLimiter   *auth.LoginLimiter
-	setupLimiter   *auth.LoginLimiter
 	trustedProxies []netip.Prefix
-	stopCleanup    func()
-	templates      map[string]*template.Template
-	static         http.Handler
-	assetVersion   string
-	terminals      *terminalRegistry
+	// cleanupCtx 是后台清理协程的父上下文；loginLimiterStop 随限流器重建而切换，旧实例停止后不再清理。
+	cleanupCtx    context.Context
+	cleanupCancel context.CancelFunc
+	loginStop     func()
+	setupStop     func()
+	sessionsStop  func()
+	templates     map[string]*template.Template
+	static        http.Handler
+	assetVersion  string
+	terminals     *terminalRegistry
 	// hostKeyMu 与 hostKeyLocks 用于按服务器串行化首次信任（TOFU）决策，避免并发首连竞态。
 	hostKeyMu    sync.Mutex
 	hostKeyLocks map[string]*sync.Mutex
@@ -155,16 +162,15 @@ func New(store *config.Store) (*Server, error) {
 		loginLimiter:   loginLimiter,
 		setupLimiter:   setupLimiter,
 		trustedProxies: trustedProxies,
-		stopCleanup: func() {
-			cancelCleanup()
-			stopSessions()
-			stopLimiter()
-			stopSetupLimiter()
-		},
-		templates:    templates,
-		static:       http.FileServer(http.FS(staticRoot)),
-		assetVersion: assetVersion,
-		terminals:    newTerminalRegistry(),
+		cleanupCtx:     cleanupCtx,
+		cleanupCancel:  cancelCleanup,
+		loginStop:      stopLimiter,
+		setupStop:      stopSetupLimiter,
+		sessionsStop:   stopSessions,
+		templates:      templates,
+		static:         http.FileServer(http.FS(staticRoot)),
+		assetVersion:   assetVersion,
+		terminals:      newTerminalRegistry(),
 	}
 	if !store.Initialized() {
 		// 系统尚未初始化时生成一次性初始化令牌，仅在启动日志中输出，
@@ -176,7 +182,56 @@ func New(store *config.Store) (*Server, error) {
 		}
 		server.setupToken = token
 	}
+	// 配置热加载切换内存快照后，由 Store 在写锁内回调刷新可信代理与登录限流器。
+	store.SetReloadHook(server.applyReloadedConfig)
 	return server, nil
+}
+
+// currentLoginLimiter 返回当前生效的登录限流器，供请求在热加载重建期间安全读取。
+func (s *Server) currentLoginLimiter() *auth.LoginLimiter {
+	s.runtimeMu.RLock()
+	defer s.runtimeMu.RUnlock()
+	return s.loginLimiter
+}
+
+// currentTrustedProxies 返回当前生效的可信代理前缀列表快照。
+func (s *Server) currentTrustedProxies() []netip.Prefix {
+	s.runtimeMu.RLock()
+	defer s.runtimeMu.RUnlock()
+	return s.trustedProxies
+}
+
+// applyReloadedConfig 在配置热加载成功后刷新运行时组件：
+// 可信代理重新解析后原子替换，登录限流器按新参数重建并停止旧清理协程，已有锁定记录不再保留。
+func (s *Server) applyReloadedConfig(cfg *config.Config) {
+	trustedProxies, err := parseTrustedProxies(cfg.Server.TrustedProxies)
+	if err != nil {
+		// 配置校验阶段已检查可信代理格式，此处仅作兜底，避免替换成半成品配置。
+		log.Printf("配置热加载刷新可信代理失败，保留原配置：%v", err)
+		return
+	}
+	authCfg := cfg.Server.Auth
+	nextLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{
+		Window:        time.Duration(authCfg.LoginWindowMinutes) * time.Minute,
+		LockDuration:  time.Duration(authCfg.LoginLockMinutes) * time.Minute,
+		MaxAttempts:   authCfg.LoginMaxAttempts,
+		MaxIPAttempts: authCfg.LoginMaxIPAttempts,
+	})
+	s.runtimeMu.Lock()
+	cleanupCtx := s.cleanupCtx
+	oldLoginStop := s.loginStop
+	s.trustedProxies = trustedProxies
+	s.loginLimiter = nextLimiter
+	if cleanupCtx != nil {
+		s.loginStop = nextLimiter.StartCleanup(cleanupCtx, 5*time.Minute)
+	} else {
+		s.loginStop = nil
+	}
+	s.runtimeMu.Unlock()
+	if oldLoginStop != nil {
+		// 主动停止旧限流器的清理协程，旧锁记录随旧实例一起丢弃。
+		oldLoginStop()
+	}
 }
 
 // SetupToken 返回尚未初始化系统的一次性初始化令牌；系统已初始化时返回空字符串。
@@ -194,9 +249,28 @@ func (s *Server) Close() {
 		s.terminals.shutdownAll()
 		s.terminals.waitEmpty(2 * time.Second)
 	}
-	if s.stopCleanup != nil {
-		s.stopCleanup()
-		s.stopCleanup = nil
+	s.runtimeMu.Lock()
+	cancel := s.cleanupCancel
+	loginStop := s.loginStop
+	setupStop := s.setupStop
+	sessionsStop := s.sessionsStop
+	s.cleanupCancel = nil
+	s.cleanupCtx = nil
+	s.loginStop = nil
+	s.setupStop = nil
+	s.sessionsStop = nil
+	s.runtimeMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if loginStop != nil {
+		loginStop()
+	}
+	if setupStop != nil {
+		setupStop()
+	}
+	if sessionsStop != nil {
+		sessionsStop()
 	}
 }
 
@@ -722,7 +796,7 @@ func parseTrustedProxies(entries []string) ([]netip.Prefix, error) {
 // isTrustedProxy 判断给定 IP 是否位于已配置的可信反向代理范围内。
 func (s *Server) isTrustedProxy(addr netip.Addr) bool {
 	addr = addr.Unmap()
-	for _, prefix := range s.trustedProxies {
+	for _, prefix := range s.currentTrustedProxies() {
 		if prefix.Contains(addr) {
 			return true
 		}
