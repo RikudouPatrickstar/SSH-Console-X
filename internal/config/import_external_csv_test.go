@@ -150,3 +150,24 @@ func TestParseExternalServerCSVMonitorColumns(t *testing.T) {
 		t.Fatal("同名服务器资源监控配置不一致应报错")
 	}
 }
+
+func TestParseExternalServerCSVLegacyWithoutMonitorColumns(t *testing.T) {
+	// 旧版 CSV 不含资源监控与挂载点列时，应按默认开启并统计 "/" 处理。
+	data := "名称,主机,用户名\nweb,host,root\n"
+	got, err := ParseExternalServerCSV([]byte(data))
+	if err != nil {
+		t.Fatalf("解析不含监控列的旧 CSV 失败：%v", err)
+	}
+	input := got.Servers[0].Input
+	if input.MonitorEnabled != nil || len(input.DiskMounts) != 0 {
+		t.Fatalf("缺少监控列时应保持默认值：%+v", input)
+	}
+	server := &Server{MonitorEnabled: input.MonitorEnabled, DiskMounts: input.DiskMounts}
+	if !server.MonitoringEnabled() {
+		t.Fatal("缺少监控列时应默认开启资源监控")
+	}
+	mounts := server.EffectiveDiskMounts()
+	if len(mounts) != 1 || mounts[0] != "/" {
+		t.Fatalf("缺少挂载点列时应默认统计 /：%v", mounts)
+	}
+}
