@@ -21,6 +21,7 @@ SSH控制台-X 是一个使用 Go 编写、通过浏览器使用的 SSH 管理�
 - 首个账号自动成为默认账号，可在服务器编辑页切换；默认账号不能直接删除，服务器至少保留一个账号。
 - 首次连接按 TOFU 策略记录主机密钥指纹，后续连接自动校验，不一致时拒绝连接；主机地址或端口变化时自动清除指纹。
 - 服务器列表支持分组展示、全选、即时搜索、分组重命名、吸顶工具栏、分组导航、批量连接与回到顶部；管理页面在移动端自动切换为卡片布局。
+- 服务器列表展示 CPU、内存与多个磁盘挂载点的资源使用率（默认每 5 秒刷新）：仅探测已信任主机指纹的服务器，支持全局与单台开关、按服务器配置最多 8 个挂载点；采集失败保留上次值并标记过期，非 Linux 或缺少 `/proc/stat` 显示“不支持”，列表刷新按钮可强制立即重测。
 - 项目管理页与用户管理页支持即时搜索、吸顶命令栏、计数胶囊、桌面端吸顶表头和回到顶部悬浮按钮。
 
 ### 终端
@@ -175,8 +176,8 @@ go build -o ssh-console-x .
 
 | 路径 | 说明 |
 | --- | --- |
-| `data/config.yaml` | 静态配置，包含 `server`、`log`、`terminal`、`project_exchange`，可手动修改，启动时校验并补齐默认值。 |
-| `data/data.yaml` | 业务数据，包含 `users` 与 `projects`；服务器保存 `group`、`accounts` 与 `default_account_id`，账号凭据加密保存。 |
+| `data/config.yaml` | 静态配置，包含 `server`、`monitor`、`log`、`terminal`、`project_exchange`，可手动修改，启动时校验并补齐默认值。 |
+| `data/data.yaml` | 业务数据，包含 `users` 与 `projects`；服务器保存 `group`、`monitor_enabled`、`disk_mounts`、`accounts` 与 `default_account_id`，账号凭据加密保存。 |
 | `data/secret.key` | 32 字节 AES-256-GCM 密钥，首次启动生成，用于加解密 `data.yaml` 中的服务器凭据；不参与热加载替换。 |
 | `data/control.sock` | Unix 平台本地控制 Socket，权限 `0600`，用于 `-reload` 触发配置热加载；退出时仅清理本进程创建的 Socket。 |
 | `data/config.yaml.new`、`data/data.yaml.new` | 可选待应用文件，仅由重载流程检查和读取，必须是普通文件、非空、不超过 16 MiB，拒绝符号链接与目录；建议权限 `0600`，`data.yaml.new` 不得向其他用户开放访问。 |
@@ -194,6 +195,14 @@ server:
     login_lock_minutes: 10   # 触发限流后锁定时长（分钟）
     login_max_attempts: 10   # 同一 IP 对同一用户名的最大失败次数
     login_max_ip_attempts: 15 # 同一 IP 不限用户名的最大失败次数
+monitor:
+  enabled: true              # 全局资源监控开关，默认 true
+  interval_seconds: 5        # 采集刷新间隔，2-300 秒，默认 5
+  timeout_seconds: 10        # 建连与系统指标读取超时，1-60 秒，默认 10
+  disk_timeout_seconds: 3    # 单个挂载点 df 超时，1-30 秒，默认 3
+  concurrency: 10            # 并发探测服务器数量，1-64，默认 10
+  idle_close_seconds: 60     # 无页面查看后回收监控连接等待时间，10-3600 秒，默认 60
+  unsupported_recheck_seconds: 86400 # 不支持服务器兜底复检周期，0 关闭，或 60-604800 秒，默认 86400
 log:
   dir: logs                  # 日志目录，相对路径基于数据目录的上一级目录解析
   retention_days: 90         # 日志最多保留天数（含当天）
@@ -221,7 +230,7 @@ Unix（Linux、macOS、BSD 等）支持在不中断已有 SSH 连接的情况下
 4. `data.yaml.new` 中的 `password`、`private_key`、`passphrase` 必须是可用 `secret.key` 解密的密文；新增或修改凭据可使用仅 `.new` 接受的 `password_plain`、`private_key_plain`、`passphrase_plain`：
    - 同一对密文字段和明文字段不能同时提供；明文空字符串视为未提供，非空值原样使用，清空凭据时省略对应密文字段。
    - 凭据统一加密后写入正式 `data.yaml`，明文不会落盘；`passphrase` 仅用于保护带口令的私钥。
-5. 热加载后 `server.trusted_proxies`、`server.auth.*`、`terminal.*`、`project_exchange.*` 立即生效；`server.port`、`log.dir`、`log.retention_days` 只写入配置和内存快照，仅在这些值发生变化时于结果中列出“需重启生效”，未变化时显示“无需重启”。当前监听端口与日志写入器重启后才切换；终端标签数、上传大小与迁移包大小随请求读取新配置。
+5. 热加载后 `server.trusted_proxies`、`server.auth.*`、`monitor.*`、`terminal.*`、`project_exchange.*` 立即生效；`server.port`、`log.dir`、`log.retention_days` 只写入配置和内存快照，仅在这些值发生变化时于结果中列出“需重启生效”，未变化时显示“无需重启”。当前监听端口与日志写入器重启后才切换；终端标签数、上传大小与迁移包大小随请求读取新配置；资源监控的开关、并发、超时与挂载点变更立即生效并清理失效连接或缓存。
 6. 回滚时可只把需要回滚的 `.old` 复制回对应 `.new` 后再次执行 `-reload`，例如 `cp data/data.yaml.old data/data.yaml.new && ./ssh-console-x -data ./data -reload`；校验通过才会生效。`.old` 为标准密文格式，可直接作为 `.new` 使用。
 
 ## 安全建议

@@ -749,13 +749,13 @@ func (c *Collector) scheduleLocked(now time.Time, cfg config.MonitorConfig) {
 		c.running++
 		c.wg.Add(1)
 		go c.runProbe(st, probeCtx, st.gen, st.target, append([]string(nil), st.mounts...), st.lastCPU,
-			timeout, diskTimeout, interval, recheck)
+			timeout, diskTimeout, interval, recheck, now)
 	}
 }
 
 // runProbe 在独立协程中建立（或复用）连接并执行一次采集。
 func (c *Collector) runProbe(st *serverState, probeCtx context.Context, gen uint64, target dialTarget, mounts []string, lastCPU *CPUSample,
-	timeout, diskTimeout, interval, recheck time.Duration) {
+	timeout, diskTimeout, interval, recheck time.Duration, startedAt time.Time) {
 	defer c.wg.Done()
 
 	c.mu.Lock()
@@ -774,7 +774,7 @@ func (c *Collector) runProbe(st *serverState, probeCtx context.Context, gen uint
 		newConn, err := c.dialer(dialCtx, targetCopy)
 		dialCancel()
 		if err != nil {
-			c.finishProbe(st, gen, StatusError, shortErrorMessage(err), nil, interval, recheck)
+			c.finishProbe(st, gen, StatusError, shortErrorMessage(err), nil, interval, recheck, startedAt)
 			return
 		}
 		c.mu.Lock()
@@ -794,11 +794,11 @@ func (c *Collector) runProbe(st *serverState, probeCtx context.Context, gen uint
 	switch outcome {
 	case OutcomeOK:
 		resultCopy := result
-		c.finishProbe(st, gen, StatusOK, "", &resultCopy, interval, recheck)
+		c.finishProbe(st, gen, StatusOK, "", &resultCopy, interval, recheck, startedAt)
 	case OutcomeUnsupported:
-		c.finishProbe(st, gen, StatusUnsupported, "", nil, interval, recheck)
+		c.finishProbe(st, gen, StatusUnsupported, "", nil, interval, recheck, startedAt)
 	default:
-		c.finishProbe(st, gen, StatusError, message, nil, interval, recheck)
+		c.finishProbe(st, gen, StatusError, message, nil, interval, recheck, startedAt)
 	}
 }
 
@@ -823,7 +823,7 @@ func (c *Collector) releaseProbe(st *serverState, gen uint64) {
 }
 
 // finishProbe 在锁内写入探测结果、更新缓存与下次探测时间，并记录首次失败/恢复日志。
-func (c *Collector) finishProbe(st *serverState, gen uint64, outcome Status, message string, result *ProbeResult, interval, recheck time.Duration) {
+func (c *Collector) finishProbe(st *serverState, gen uint64, outcome Status, message string, result *ProbeResult, interval, recheck time.Duration, startedAt time.Time) {
 	c.mu.Lock()
 	c.running--
 	current := c.isCurrentStateLocked(st)
@@ -846,7 +846,11 @@ func (c *Collector) finishProbe(st *serverState, gen uint64, outcome Status, mes
 				sample := result.CPUSample
 				st.lastCPU = &sample
 			}
-			st.nextProbeAt = now.Add(interval)
+			// 按本轮启动时间计算下次到期，积压时跳过错过的轮次（实际周期约 max(interval, 排队与探测耗时)）。
+			st.nextProbeAt = startedAt.Add(interval)
+			if st.nextProbeAt.Before(now) {
+				st.nextProbeAt = now
+			}
 			if st.failureLogged {
 				st.failureLogged = false
 				c.logf("服务器 %s 资源监控已恢复", st.serverName)
