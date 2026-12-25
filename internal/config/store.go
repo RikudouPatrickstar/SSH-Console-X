@@ -149,6 +149,7 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 
+	monitorChanged := false
 	if configExists && len(bytes.TrimSpace(configRaw)) > 0 {
 		var loaded configFile
 		decoder := yaml.NewDecoder(bytes.NewReader(configRaw))
@@ -157,11 +158,12 @@ func Open(dir string) (*Store, error) {
 			return nil, fmt.Errorf("解析配置文件失败：%w", err)
 		}
 		cfg.Server = loaded.Server
-		monitorCfg, err := resolveMonitorFileConfig(loaded.Monitor)
+		monitorCfg, monitorMissingFields, err := resolveMonitorFileConfig(loaded.Monitor)
 		if err != nil {
 			return nil, fmt.Errorf("解析配置文件失败：%w", err)
 		}
 		cfg.Monitor = monitorCfg
+		monitorChanged = monitorMissingFields
 		cfg.Log = loaded.Log
 		cfg.Terminal = loaded.Terminal
 		cfg.ProjectExchange = loaded.ProjectExchange
@@ -180,7 +182,7 @@ func Open(dir string) (*Store, error) {
 		cfg.Projects = loaded.Projects
 	}
 
-	changed := false
+	changed := monitorChanged
 	serverChanged, err := normalizeServerConfig(&cfg.Server)
 	if err != nil {
 		return nil, err

@@ -238,8 +238,16 @@ type monitorFileConfig struct {
 }
 
 // resolveMonitorFileConfig 将配置文件中的监控段补齐默认值并校验取值范围。
-func resolveMonitorFileConfig(file monitorFileConfig) (MonitorConfig, error) {
+// 第二个返回值表示文件中存在未填写的字段，调用方可在启动时据此把完整的 monitor 段写回配置文件。
+func resolveMonitorFileConfig(file monitorFileConfig) (MonitorConfig, bool, error) {
 	cfg := defaultMonitorConfig()
+	changed := file.Enabled == nil ||
+		file.IntervalSeconds == nil ||
+		file.TimeoutSeconds == nil ||
+		file.DiskTimeoutSeconds == nil ||
+		file.Concurrency == nil ||
+		file.IdleCloseSeconds == nil ||
+		file.UnsupportedRecheckSeconds == nil
 	if file.Enabled != nil {
 		cfg.Enabled = *file.Enabled
 	}
@@ -262,9 +270,9 @@ func resolveMonitorFileConfig(file monitorFileConfig) (MonitorConfig, error) {
 		cfg.UnsupportedRecheckSeconds = *file.UnsupportedRecheckSeconds
 	}
 	if err := validateMonitorConfig(cfg); err != nil {
-		return MonitorConfig{}, err
+		return MonitorConfig{}, false, err
 	}
-	return cfg, nil
+	return cfg, changed, nil
 }
 
 // toMonitorFileConfig 将运行期监控配置转换为写入 config.yaml 的结构。

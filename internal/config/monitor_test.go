@@ -133,6 +133,122 @@ monitor:
 	}
 }
 
+func TestMonitorConfigBackfilledOnOpen(t *testing.T) {
+	// 缺少 monitor 段的旧配置应补齐默认值并写回完整 monitor 段。
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte("server:\n  port: 2333\n"), 0o600); err != nil {
+		t.Fatalf("写入配置失败：%v", err)
+	}
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatalf("加载旧配置失败：%v", err)
+	}
+	if !reflect.DeepEqual(store.MonitorConfig(), defaultMonitorConfig()) {
+		t.Fatalf("缺少 monitor 段时应使用默认配置，实际 %+v", store.MonitorConfig())
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("读取补齐后的配置失败：%v", err)
+	}
+	for _, want := range []string{
+		"monitor:",
+		"enabled: true",
+		"interval_seconds: 5",
+		"timeout_seconds: 10",
+		"disk_timeout_seconds: 3",
+		"concurrency: 10",
+		"idle_close_seconds: 60",
+		"unsupported_recheck_seconds: 86400",
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("补齐后的配置文件缺少 %q：%s", want, string(raw))
+		}
+	}
+
+	// 只有部分字段时应补齐缺失字段，并保留显式填写的 false 与 0。
+	dir2 := t.TempDir()
+	configPath2 := filepath.Join(dir2, "config.yaml")
+	partial := `server:
+  port: 2333
+monitor:
+  enabled: false
+  unsupported_recheck_seconds: 0
+`
+	if err := os.WriteFile(configPath2, []byte(partial), 0o600); err != nil {
+		t.Fatalf("写入部分 monitor 配置失败：%v", err)
+	}
+	store2, err := Open(dir2)
+	if err != nil {
+		t.Fatalf("加载部分 monitor 配置失败：%v", err)
+	}
+	cfg := store2.MonitorConfig()
+	if cfg.Enabled || cfg.UnsupportedRecheckSeconds != 0 ||
+		cfg.IntervalSeconds != DefaultMonitorIntervalSeconds ||
+		cfg.TimeoutSeconds != DefaultMonitorTimeoutSeconds ||
+		cfg.DiskTimeoutSeconds != DefaultMonitorDiskTimeoutSeconds ||
+		cfg.Concurrency != DefaultMonitorConcurrency ||
+		cfg.IdleCloseSeconds != DefaultMonitorIdleCloseSeconds {
+		t.Fatalf("部分 monitor 配置补齐结果不正确：%+v", cfg)
+	}
+	raw2, err := os.ReadFile(configPath2)
+	if err != nil {
+		t.Fatalf("读取补齐后的部分 monitor 配置失败：%v", err)
+	}
+	for _, want := range []string{
+		"enabled: false",
+		"unsupported_recheck_seconds: 0",
+		"interval_seconds: 5",
+		"idle_close_seconds: 60",
+	} {
+		if !strings.Contains(string(raw2), want) {
+			t.Fatalf("补齐后的部分 monitor 配置缺少 %q：%s", want, string(raw2))
+		}
+	}
+
+	// 字段完整时不应改写文件内容（包括用户自己的注释）。
+	dir3 := t.TempDir()
+	configPath3 := filepath.Join(dir3, "config.yaml")
+	full := `# 用户注释应保留
+server:
+  port: 2333
+  auth:
+    login_window_minutes: 5
+    login_lock_minutes: 10
+    login_max_attempts: 10
+    login_max_ip_attempts: 15
+monitor:
+  enabled: false
+  interval_seconds: 8
+  timeout_seconds: 12
+  disk_timeout_seconds: 4
+  concurrency: 3
+  idle_close_seconds: 30
+  unsupported_recheck_seconds: 0
+log:
+  dir: logs
+  retention_days: 90
+terminal:
+  max_tabs: 12
+  max_upload_size_mb: 500
+project_exchange:
+  max_package_mb: 16
+`
+	if err := os.WriteFile(configPath3, []byte(full), 0o600); err != nil {
+		t.Fatalf("写入完整配置失败：%v", err)
+	}
+	if _, err := Open(dir3); err != nil {
+		t.Fatalf("加载完整配置失败：%v", err)
+	}
+	raw3, err := os.ReadFile(configPath3)
+	if err != nil {
+		t.Fatalf("读取完整配置失败：%v", err)
+	}
+	if string(raw3) != full {
+		t.Fatalf("完整配置不应被改写\n期望：%s\n实际：%s", full, string(raw3))
+	}
+}
+
 func TestDiskMountParsingAndNormalization(t *testing.T) {
 	mounts, err := ParseDiskMountsInput(" /data/ \n /data ,, /mnt//nfs/// \n / \n /data")
 	if err != nil {

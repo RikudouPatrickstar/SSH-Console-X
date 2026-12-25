@@ -323,7 +323,7 @@ func parseConfigFileStrict(raw []byte) (configFile, error) {
 	if _, err := normalizeServerConfig(&loaded.Server); err != nil {
 		return loaded, err
 	}
-	monitorCfg, err := resolveMonitorFileConfig(loaded.Monitor)
+	monitorCfg, _, err := resolveMonitorFileConfig(loaded.Monitor)
 	if err != nil {
 		return loaded, err
 	}
