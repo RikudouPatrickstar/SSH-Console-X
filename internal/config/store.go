@@ -54,15 +54,17 @@ const (
 
 // configFileHeader 是写入 config.yaml 时的说明注释。
 const configFileHeader = `# SSH控制台-X 配置文件
+# 以下配置支持通过 config.yaml.new 触发配置热加载：server.port 与 log.* 只保存并在重启后生效；
+# server.trusted_proxies、server.auth.*、terminal.* 与 project_exchange.* 热加载后立即生效。
 # server.port 为 HTTP 服务监听端口（1-65535），修改后需要重启服务生效。
 # server.trusted_proxies 为可信反向代理的 IP 或 CIDR 列表（例如 ["127.0.0.1", "::1"]），留空时仅使用直连 IP。
-# server.auth.login_* 为登录与修改密码防爆破限流参数，修改后需要重启服务生效。
-# log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级）。
-# log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改日志配置后需要重启服务生效。
-# terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-30），修改后需要重启服务生效。
-# terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MB，默认 500），修改后需要重启服务生效。
-# project_exchange.max_package_mb 为项目迁移包 .scx-proj 允许的最大大小（MB，默认 16），修改后需要重启服务生效。
-# 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护。
+# server.auth.login_* 为登录与修改密码防爆破限流参数，热加载后立即按新参数重建限流器。
+# log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级），修改后需要重启服务生效。
+# log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改后需要重启服务生效。
+# terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-30），热加载后立即生效。
+# terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MB，默认 500），热加载后立即生效。
+# project_exchange.max_package_mb 为项目迁移包 .scx-proj 允许的最大大小（MB，默认 16），热加载后立即生效。
+# 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护；修改后可通过 data.yaml.new 热加载。
 `
 
 // dataFileHeader 是写入 data.yaml 时的说明注释。
@@ -85,6 +87,8 @@ type Store struct {
 	cfg      *Config
 	// configExisted 记录打开存储时 config.yaml 是否已经存在，用于首次启动自动选择可用端口。
 	configExisted bool
+	// reloadHook 在配置热加载切换内存快照后由 Store.Reload 在写锁内调用，用于刷新运行时组件。
+	reloadHook func(*Config)
 }
 
 // defaultConfig 返回带有默认静态配置与空业务数据的内存配置。
@@ -440,6 +444,14 @@ func (s *Store) ConfigPath() string {
 // ConfigExistedAtOpen 返回打开存储时 config.yaml 是否已经存在。
 func (s *Store) ConfigExistedAtOpen() bool {
 	return s.configExisted
+}
+
+// SetReloadHook 注册配置热加载成功切换内存快照后执行的运行时刷新回调。
+// 回调在 Store 写锁内调用，不应再访问 Store 的读写方法，避免死锁。
+func (s *Store) SetReloadHook(hook func(*Config)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadHook = hook
 }
 
 // SetServerPort 更新并持久化 HTTP 监听端口，供首次启动自动选择可用端口后写回配置。
@@ -1691,20 +1703,26 @@ func (s *Store) saveConfig(c *Config) error {
 
 // saveData 将用户、项目与服务器配置加密后以 YAML 格式原子写入 data.yaml。
 func (s *Store) saveData(c *Config) error {
+	data, err := s.marshalData(c)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomically(s.dir, s.dataPath, ".data-*.tmp", data)
+}
+
+// marshalData 将内存中的业务数据加密并序列化为带说明注释的 data.yaml 内容。
+// 返回的字节只包含密文凭据，不会写入明文。
+func (s *Store) marshalData(c *Config) ([]byte, error) {
 	disk := &Config{
 		Users:    cloneUsers(c.Users),
 		Projects: cloneProjects(c.Projects),
 	}
 	normalizeDataSlices(disk)
 	if err := s.encryptSecrets(disk); err != nil {
-		return err
+		return nil, err
 	}
 	doc := dataFile{Users: disk.Users, Projects: disk.Projects}
-	data, err := marshalYAML(dataFileHeader, doc)
-	if err != nil {
-		return err
-	}
-	return writeFileAtomically(s.dir, s.dataPath, ".data-*.tmp", data)
+	return marshalYAML(dataFileHeader, doc)
 }
 
 // marshalYAML 将持久化结构序列化为带说明注释的 YAML 文本。
