@@ -411,7 +411,10 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 		t.Fatalf("读取服务器表单模板失败：%v", err)
 	}
 	form := string(formRaw)
-	for _, snippet := range []string{`name="monitor_enabled"`, `name="disk_mounts"`, `server-monitor-enabled`, `server-disk-mounts`} {
+	for _, snippet := range []string{
+		`name="monitor_enabled"`, `name="disk_mounts"`, `server-monitor-enabled`, `server-disk-mounts`,
+		`role="switch"`, `class="monitor-switch"`, `monitor-mounts-field`,
+	} {
 		if !strings.Contains(form, snippet) {
 			t.Fatalf("服务器表单模板缺少片段：%s", snippet)
 		}
@@ -436,7 +439,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	css := string(cssRaw)
 	for _, snippet := range []string{
 		".server-cell-metrics", ".metric-green", ".metric-yellow", ".metric-red",
-		".metrics-status", ".monitor-toggle", "grid-area: metrics", ".metrics-refresh-button",
+		".metrics-status", ".monitor-toggle", ".monitor-switch", "grid-area: metrics", ".metrics-refresh-button",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("监控样式缺少片段：%s", snippet)

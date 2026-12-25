@@ -497,17 +497,21 @@
     scheduleMetrics(hasPending ? 2 : 15);
   }
 
-  // 服务器表单：资源监控开关与挂载点输入框只读联动。
+  // 服务器表单：资源监控开关联动挂载点区域，关闭时隐藏整个挂载点配置。
   function initMonitorForm() {
     var checkbox = document.getElementById('server-monitor-enabled');
     var mounts = document.getElementById('server-disk-mounts');
     if (!checkbox || !mounts) {
       return;
     }
+    var mountsField = mounts.closest('.monitor-mounts-field');
     var syncMonitorFields = function () {
       var disabled = !checkbox.checked;
       mounts.readOnly = disabled;
       mounts.classList.toggle('is-disabled', disabled);
+      if (mountsField) {
+        mountsField.hidden = disabled;
+      }
     };
     checkbox.addEventListener('change', syncMonitorFields);
     syncMonitorFields();
