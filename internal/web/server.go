@@ -70,6 +70,8 @@ type Server struct {
 	// hostKeyMu 与 hostKeyLocks 用于按服务器串行化首次信任（TOFU）决策，避免并发首连竞态。
 	hostKeyMu    sync.Mutex
 	hostKeyLocks map[string]*sync.Mutex
+	// storeHookCleanup 用于在关闭服务时取消 Store 上的重载与变更回调。
+	storeHookCleanup func()
 	// setupToken 是系统未初始化时的一次性初始化令牌，仅通过启动日志提供给运维人员。
 	setupToken string
 }
@@ -196,9 +198,13 @@ func New(store *config.Store) (*Server, error) {
 		server.setupToken = token
 	}
 	// 配置热加载切换内存快照后，由 Store 在写锁内回调刷新可信代理与登录限流器。
-	store.SetReloadHook(server.applyReloadedConfig)
-	// 业务数据保存或热加载后唤醒资源监控重新对账。
-	store.SetChangeHook(server.monitor.Wake)
+	cleanupReload := store.SetReloadHook(server.applyReloadedConfig)
+	// 业务数据保存或热加载后唤醒资源监控重新对账（在 Store 释放写锁后调用）。
+	cleanupChange := store.SetChangeHook(server.monitor.Wake)
+	server.storeHookCleanup = func() {
+		cleanupReload()
+		cleanupChange()
+	}
 	return server, nil
 }
 
@@ -216,14 +222,13 @@ func (s *Server) currentTrustedProxies() []netip.Prefix {
 	return s.trustedProxies
 }
 
-// applyReloadedConfig 在配置热加载成功后刷新运行时组件：
+// applyReloadedConfig 在配置热加载写锁内刷新运行时组件：
 // 可信代理重新解析后原子替换，登录限流器按新参数重建并停止旧清理协程，已有锁定记录不再保留。
-func (s *Server) applyReloadedConfig(cfg *config.Config) {
+// 返回错误时尚未改动任何运行时状态，由 Store 回滚正式文件并保留旧内存快照。
+func (s *Server) applyReloadedConfig(cfg *config.Config) error {
 	trustedProxies, err := parseTrustedProxies(cfg.Server.TrustedProxies)
 	if err != nil {
-		// 配置校验阶段已检查可信代理格式，此处仅作兜底，避免替换成半成品配置。
-		log.Printf("配置热加载刷新可信代理失败，保留原配置：%v", err)
-		return
+		return fmt.Errorf("解析可信代理配置失败：%w", err)
 	}
 	authCfg := cfg.Server.Auth
 	nextLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{
@@ -247,10 +252,7 @@ func (s *Server) applyReloadedConfig(cfg *config.Config) {
 		// 主动停止旧限流器的清理协程，旧锁记录随旧实例一起丢弃。
 		oldLoginStop()
 	}
-	// 唤醒监控采集器重新读取配置与新快照（全局关闭、并发数变化等即时生效）。
-	if s.monitor != nil {
-		s.monitor.Wake()
-	}
+	return nil
 }
 
 // SetupToken 返回尚未初始化系统的一次性初始化令牌；系统已初始化时返回空字符串。
@@ -264,6 +266,13 @@ func (s *Server) SetupToken() string {
 // Close 释放 Web 服务持有的后台资源（例如会话与限流记录定时清理协程）。
 // 服务关闭时会主动断开活跃终端会话并等待其完成注销，便于向浏览器发送结束提示。
 func (s *Server) Close() {
+	s.runtimeMu.Lock()
+	hookCleanup := s.storeHookCleanup
+	s.storeHookCleanup = nil
+	s.runtimeMu.Unlock()
+	if hookCleanup != nil {
+		hookCleanup()
+	}
 	if s.monitor != nil {
 		s.monitor.Close()
 	}

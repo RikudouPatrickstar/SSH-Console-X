@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -405,5 +406,147 @@ projects:
 	}
 	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "解析数据文件失败") {
 		t.Fatalf("正式 data.yaml 出现 password_plain 应直接报错，实际：%v", err)
+	}
+}
+
+func TestReloadConfigOnlyDoesNotApplyStricterLegacyDataValidation(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte("server:\n  port: 2333\n"), 0o600); err != nil {
+		t.Fatalf("写入配置失败：%v", err)
+	}
+	// 启动时允许加载的历史数据：包含重复用户 ID 与无效 bcrypt 哈希，但只替换 config.yaml 时不应被重载流程拒绝。
+	legacyData := `users:
+  - id: dup
+    username: admin
+    password_hash: not-bcrypt
+    role: admin
+    created_at: 2026-01-01T00:00:00Z
+  - id: dup
+    username: admin2
+    password_hash: not-bcrypt
+    role: admin
+    created_at: 2026-01-01T00:00:00Z
+projects: []
+`
+	if err := os.WriteFile(filepath.Join(dir, "data.yaml"), []byte(legacyData), 0o600); err != nil {
+		t.Fatalf("写入历史数据失败：%v", err)
+	}
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatalf("打开历史数据失败：%v", err)
+	}
+	configNew := []byte("server:\n  port: 2333\nterminal:\n  max_tabs: 9\n")
+	writeNewFile(t, configPath+".new", configNew, 0o600)
+	result, err := store.Reload()
+	if err != nil {
+		t.Fatalf("只替换 config.yaml 时不应因未替换的数据历史问题失败：%v", err)
+	}
+	if result.Users != 2 || result.Projects != 0 {
+		t.Fatalf("重载摘要业务数量不正确：%+v", result)
+	}
+	if got := store.TerminalConfig().MaxTabs; got != 9 {
+		t.Fatalf("终端配置应已更新，实际 %d", got)
+	}
+}
+
+func TestReloadHookErrorRollsBackFilesAndMemory(t *testing.T) {
+	store, dir, _, _ := readyReloadStore(t)
+	configPath := filepath.Join(dir, "config.yaml")
+	dataPath := filepath.Join(dir, "data.yaml")
+	configBefore, _ := os.ReadFile(configPath)
+	dataBefore, _ := os.ReadFile(dataPath)
+
+	writeNewFile(t, configPath+".new", []byte("server:\n  port: 4567\n"), 0o600)
+	var draft dataDraftFile
+	if err := yaml.Unmarshal(dataBefore, &draft); err != nil {
+		t.Fatalf("解析原始数据失败：%v", err)
+	}
+	draftRaw, err := yaml.Marshal(&draft)
+	if err != nil {
+		t.Fatalf("序列化数据草稿失败：%v", err)
+	}
+	writeNewFile(t, dataPath+".new", draftRaw, 0o600)
+
+	cleanup := store.SetReloadHook(func(*Config) error {
+		return errors.New("模拟运行时刷新失败")
+	})
+	defer cleanup()
+
+	_, err = store.Reload()
+	if err == nil || !strings.Contains(err.Error(), "刷新运行时配置失败") || !strings.Contains(err.Error(), "模拟运行时刷新失败") {
+		t.Fatalf("应返回运行时刷新失败原因，实际：%v", err)
+	}
+	if got, _ := os.ReadFile(configPath); string(got) != string(configBefore) {
+		t.Fatal("运行时刷新失败后应恢复正式 config.yaml")
+	}
+	if got, _ := os.ReadFile(dataPath); string(got) != string(dataBefore) {
+		t.Fatal("运行时刷新失败后应恢复正式 data.yaml")
+	}
+	if got := store.ServerConfig().Port; got == 4567 {
+		t.Fatal("运行时刷新失败后不应切换内存快照")
+	}
+	for _, path := range []string{configPath + ".new", dataPath + ".new"} {
+		if _, statErr := os.Stat(path); statErr != nil {
+			t.Fatalf("失败后应保留 %s：%v", path, statErr)
+		}
+	}
+}
+
+func TestHookCleanupOnlyClearsOwnRegistration(t *testing.T) {
+	store, dir := tempStore(t)
+	configPath := filepath.Join(dir, "config.yaml")
+
+	firstReload := 0
+	secondReload := 0
+	cleanupFirstReload := store.SetReloadHook(func(*Config) error {
+		firstReload++
+		return nil
+	})
+	cleanupSecondReload := store.SetReloadHook(func(*Config) error {
+		secondReload++
+		return nil
+	})
+	cleanupFirstReload()
+
+	firstChange := 0
+	secondChange := 0
+	cleanupFirstChange := store.SetChangeHook(func() { firstChange++ })
+	cleanupSecondChange := store.SetChangeHook(func() { secondChange++ })
+	cleanupFirstChange()
+
+	writeNewFile(t, configPath+".new", []byte("server:\n  port: 2333\nterminal:\n  max_tabs: 7\n"), 0o600)
+	if _, err := store.Reload(); err != nil {
+		t.Fatalf("重载失败：%v", err)
+	}
+	if firstReload != 0 || secondReload != 1 {
+		t.Fatalf("旧的重载回调取消函数不应清除新回调：first=%d second=%d", firstReload, secondReload)
+	}
+	if firstChange != 0 || secondChange != 1 {
+		t.Fatalf("旧的变更回调取消函数不应清除新回调：first=%d second=%d", firstChange, secondChange)
+	}
+	cleanupSecondReload()
+	cleanupSecondChange()
+}
+
+func TestReloadRejectsSymlinkFormalConfig(t *testing.T) {
+	store, dir, _ := initializedStore(t)
+	configPath := filepath.Join(dir, "config.yaml")
+	external := filepath.Join(dir, "external-config.yaml")
+	if err := os.WriteFile(external, []byte("server:\n  port: 2333\n"), 0o600); err != nil {
+		t.Fatalf("写入外部配置失败：%v", err)
+	}
+	if err := os.Remove(configPath); err != nil {
+		t.Fatalf("删除正式配置失败：%v", err)
+	}
+	if err := os.Symlink(external, configPath); err != nil {
+		t.Skipf("当前环境不支持创建符号链接：%v", err)
+	}
+	writeNewFile(t, configPath+".new", []byte("server:\n  port: 4567\n"), 0o600)
+	if _, err := store.Reload(); err == nil || !strings.Contains(err.Error(), "符号链接") {
+		t.Fatalf("正式 config.yaml 为符号链接时应拒绝重载，实际：%v", err)
+	}
+	if got := store.ServerConfig().Port; got == 4567 {
+		t.Fatal("拒绝重载后不应切换内存配置")
 	}
 }

@@ -94,11 +94,15 @@ type Store struct {
 	cfg      *Config
 	// configExisted 记录打开存储时 config.yaml 是否已经存在，用于首次启动自动选择可用端口。
 	configExisted bool
-	// reloadHook 在配置热加载切换内存快照后由 Store.Reload 在写锁内调用，用于刷新运行时组件。
-	reloadHook func(*Config)
-	// changeHook 在业务数据或配置保存成功后调用，用于唤醒依赖最新快照的后台组件。
-	// 回调不得访问 Store 的读写方法，避免死锁。
+	// reloadHook 在配置热加载写锁内、切换内存快照前调用，用于刷新运行时组件。
+	// 返回错误时必须尚未改动运行时状态，Store 会回滚正式文件并保留原内存快照。
+	reloadHook func(*Config) error
+	// reloadHookID 用于区分多次注册，避免旧的取消函数清除新注册的回调。
+	reloadHookID uint64
+	// changeHook 在业务数据或配置保存成功且释放写锁后调用，用于唤醒依赖最新快照的后台组件。
 	changeHook func()
+	// changeHookID 用于区分多次注册，避免旧的取消函数清除新注册的回调。
+	changeHookID uint64
 }
 
 // defaultConfig 返回带有默认静态配置与空业务数据的内存配置。
@@ -474,20 +478,38 @@ func (s *Store) ConfigExistedAtOpen() bool {
 	return s.configExisted
 }
 
-// SetReloadHook 注册配置热加载成功切换内存快照后执行的运行时刷新回调。
-// 回调在 Store 写锁内调用，不应再访问 Store 的读写方法，避免死锁。
-func (s *Store) SetReloadHook(hook func(*Config)) {
+// SetReloadHook 注册配置热加载时在写锁内执行的运行时刷新回调，返回仅取消本次注册的函数。
+// 回调不得访问 Store 的读写方法，避免死锁；返回错误时必须尚未改动运行时状态。
+func (s *Store) SetReloadHook(hook func(*Config) error) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadHookID++
+	id := s.reloadHookID
 	s.reloadHook = hook
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.reloadHookID == id {
+			s.reloadHook = nil
+		}
+	}
 }
 
-// SetChangeHook 注册配置或业务数据保存成功后的唤醒回调。
-// 回调会在 Store 写锁外调用，但不得反向访问 Store，避免死锁。
-func (s *Store) SetChangeHook(hook func()) {
+// SetChangeHook 注册配置或业务数据保存成功后的唤醒回调，返回仅取消本次注册的函数。
+// 回调在释放 Store 写锁后调用，可以安全读取最新快照。
+func (s *Store) SetChangeHook(hook func()) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.changeHookID++
+	id := s.changeHookID
 	s.changeHook = hook
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.changeHookID == id {
+			s.changeHook = nil
+		}
+	}
 }
 
 // SetServerPort 更新并持久化 HTTP 监听端口，供首次启动自动选择可用端口后写回配置。

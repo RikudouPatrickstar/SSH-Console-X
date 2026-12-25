@@ -112,10 +112,23 @@ type fileSnapshot struct {
 
 // Reload 在 Store 写锁内完成一次配置热加载：读取 .new、校验完整快照、生成 .old、原子替换正式文件并切换内存快照。
 // 任何校验失败都不会改动正式文件、.old 与内存状态，且保留 .new 文件。
+// 变更回调在释放写锁后调用，避免回调读取最新快照时与写锁互相等待。
 func (s *Store) Reload() (*ReloadResult, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	result, err := s.reloadLocked()
+	var changeHook func()
+	if err == nil {
+		changeHook = s.changeHook
+	}
+	s.mu.Unlock()
+	if err == nil && changeHook != nil {
+		changeHook()
+	}
+	return result, err
+}
 
+// reloadLocked 在已持有 Store 写锁的前提下执行完整重载流程。
+func (s *Store) reloadLocked() (*ReloadResult, error) {
 	configNewPath := s.path + configNewSuffix
 	dataNewPath := s.dataPath + dataNewSuffix
 	configRaw, configNew, configErr := readReloadInput(configNewPath, "config.yaml.new", false)
@@ -160,9 +173,12 @@ func (s *Store) Reload() (*ReloadResult, error) {
 	}
 	normalizeDataSlices(next)
 
-	// 校验合并后的完整快照；至少一名管理员、至少一个项目与一台服务器的数量要求只在替换 data.yaml 时强制。
-	if err := validateReloadSnapshot(next, dataNew); err != nil {
-		return nil, formatReloadError(fmt.Errorf("数据校验失败：%w", err), dataNew)
+	// data.yaml.new 是全量替换文件，替换时必须校验完整业务数据完整性；
+	// 只替换 config.yaml 时沿用启动时已加载的数据快照，不额外套用启动流程未执行的业务约束。
+	if dataNew {
+		if err := validateReloadSnapshot(next); err != nil {
+			return nil, formatReloadError(fmt.Errorf("数据校验失败：%w", err), dataNew)
+		}
 	}
 
 	// 提前准备要写入的完整内容，避免替换到一半才发现序列化或加密失败。
@@ -219,14 +235,29 @@ func (s *Store) Reload() (*ReloadResult, error) {
 		}
 	}
 
-	// 内存快照一次性切换，并在写锁内刷新依赖配置的运行时组件。
-	s.cfg = next
+	// 先在写锁内刷新运行时组件；刷新失败时回滚正式文件，不切换内存快照。
 	if s.reloadHook != nil {
-		s.reloadHook(next)
+		if err := s.reloadHook(next); err != nil {
+			var rollbackErrs []string
+			if dataNew {
+				if restoreErr := restoreFileSnapshot(s, s.dataPath, dataOriginal, ".data-*.tmp"); restoreErr != nil {
+					rollbackErrs = append(rollbackErrs, fmt.Sprintf("恢复 data.yaml 失败：%v", restoreErr))
+				}
+			}
+			if configNew {
+				if restoreErr := restoreFileSnapshot(s, s.path, configOriginal, ".config-*.tmp"); restoreErr != nil {
+					rollbackErrs = append(rollbackErrs, fmt.Sprintf("恢复 config.yaml 失败：%v", restoreErr))
+				}
+			}
+			if len(rollbackErrs) > 0 {
+				return nil, fmt.Errorf("刷新运行时配置失败：%w；恢复正式文件也失败：%s，请使用 .old 手工恢复", err, strings.Join(rollbackErrs, "；"))
+			}
+			return nil, formatReloadError(fmt.Errorf("刷新运行时配置失败，已恢复正式文件：%w", err), dataNew)
+		}
 	}
-	if s.changeHook != nil {
-		s.changeHook()
-	}
+
+	// 内存快照一次性切换；变更回调由 Reload 在释放写锁后触发。
+	s.cfg = next
 
 	// 删除已应用的 .new；删除失败只警告，不重复应用也不会让本次重载失败。
 	result := &ReloadResult{
@@ -292,6 +323,9 @@ func readReloadInput(path, label string, requireSecretPerm bool) ([]byte, bool, 
 	}
 	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
 		return nil, true, fmt.Errorf("%s 在读取过程中被替换或不是普通文件", label)
+	}
+	if requireSecretPerm && openedInfo.Mode().Perm()&0o077 != 0 {
+		return nil, true, fmt.Errorf("%s 权限过宽（%04o），不能向其他用户开放访问，请执行 chmod 600 收紧权限", label, openedInfo.Mode().Perm())
 	}
 	if openedInfo.Size() <= 0 {
 		return nil, true, fmt.Errorf("%s 不能为空", label)
@@ -451,7 +485,7 @@ func resolveCredentialValue(key []byte, cipherField, plainField, cipherValue, pl
 	return plain, nil
 }
 
-// snapshotFile 读取正式文件原内容，文件不存在时返回 exists=false。
+// snapshotFile 以不跟随符号链接的方式读取正式文件原内容，文件不存在时返回 exists=false。
 func snapshotFile(path, label string) (fileSnapshot, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -460,10 +494,25 @@ func snapshotFile(path, label string) (fileSnapshot, error) {
 		}
 		return fileSnapshot{}, fmt.Errorf("检查%s失败：%w", label, err)
 	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fileSnapshot{}, fmt.Errorf("%s 不能是符号链接", label)
+	}
 	if !info.Mode().IsRegular() {
 		return fileSnapshot{}, fmt.Errorf("%s 必须是普通文件", label)
 	}
-	data, err := os.ReadFile(path)
+	file, err := openNoFollow(path)
+	if err != nil {
+		return fileSnapshot{}, fmt.Errorf("打开%s失败：%w", label, err)
+	}
+	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return fileSnapshot{}, fmt.Errorf("读取%s信息失败：%w", label, err)
+	}
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return fileSnapshot{}, fmt.Errorf("%s 在读取过程中被替换或不是普通文件", label)
+	}
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return fileSnapshot{}, fmt.Errorf("读取%s失败：%w", label, err)
 	}
@@ -496,9 +545,9 @@ func restartRequiredFields(previous, next *Config) []string {
 	return fields
 }
 
-// validateReloadSnapshot 对合并后的完整业务数据快照做完整性校验。
-// requireMinimum 为 true 时强制要求至少一名管理员、至少一个项目和一台服务器。
-func validateReloadSnapshot(c *Config, requireMinimum bool) error {
+// validateReloadSnapshot 对 data.yaml.new 替换后的完整业务数据快照做完整性校验，
+// 强制要求至少一名管理员、至少一个项目和一台服务器。
+func validateReloadSnapshot(c *Config) error {
 	userIDs := make(map[string]struct{}, len(c.Users))
 	usernames := make(map[string]struct{}, len(c.Users))
 	adminCount := 0
@@ -608,7 +657,7 @@ func validateReloadSnapshot(c *Config, requireMinimum bool) error {
 					return fmt.Errorf("账号 ID 重复：%s", account.ID)
 				}
 				accountIDs[account.ID] = struct{}{}
-				if err := validateReloadAccount(server, account); err != nil {
+				if err := validateReloadAccount(account); err != nil {
 					return fmt.Errorf("服务器“%s”账号“%s”不合法：%w", server.Name, account.Username, err)
 				}
 				lowerAccountName := strings.ToLower(account.Username)
@@ -626,16 +675,14 @@ func validateReloadSnapshot(c *Config, requireMinimum bool) error {
 		}
 	}
 
-	if requireMinimum {
-		if adminCount == 0 {
-			return errors.New("数据中至少需要保留一名管理员")
-		}
-		if len(c.Projects) == 0 {
-			return errors.New("数据中至少需要保留一个项目")
-		}
-		if totalServers == 0 {
-			return errors.New("数据中至少需要保留一台服务器")
-		}
+	if adminCount == 0 {
+		return errors.New("数据中至少需要保留一名管理员")
+	}
+	if len(c.Projects) == 0 {
+		return errors.New("数据中至少需要保留一个项目")
+	}
+	if totalServers == 0 {
+		return errors.New("数据中至少需要保留一台服务器")
 	}
 	return nil
 }
@@ -682,7 +729,7 @@ func validateReloadServerFields(server *Server) error {
 }
 
 // validateReloadAccount 校验重载数据中账号字段、凭据与认证方式是否匹配。
-func validateReloadAccount(server *Server, account *ServerAccount) error {
+func validateReloadAccount(account *ServerAccount) error {
 	if strings.TrimSpace(account.Username) == "" {
 		return errors.New("SSH 登录用户名不能为空")
 	}
