@@ -92,8 +92,9 @@ go build -o ssh-console-x .
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `-addr` | 空（使用 `config.yaml` 的 `server.port`） | 临时覆盖 HTTP 监听地址，例如 `-addr 127.0.0.1:2333` |
-| `-data` | 可执行文件同级的 `data` 目录 | 数据目录，保存 `config.yaml`、`data.yaml` 与 `secret.key`；默认日志目录为同级的 `logs`。手动指定相对路径时按当前工作目录解析 |
+| `-addr` | 空（使用 `config.yaml` 的 `server.port`） | 临时覆盖 HTTP 监听地址，例如 `-addr 127.0.0.1:2333`；与 `-reload` 互斥 |
+| `-data` | 可执行文件同级的 `data` 目录 | 数据目录，保存 `config.yaml`、`data.yaml`、`secret.key` 与 `control.sock`；默认日志目录为同级的 `logs`。手动指定相对路径时按当前工作目录解析；`-reload` 未指定时同样使用可执行文件同级 `data` |
+| `-reload` | 关闭 | Unix 平台通过 `data/control.sock` 触发配置热加载并同步输出中文结果与退出码；只连接 Socket，不初始化数据目录。Windows 平台保留该参数用于编译与脚本一致，执行时提示不支持并以非 0 退出 |
 
 首次启动且 `config.yaml` 不存在时，从默认端口 `2333` 开始尝试 `2333–2342` 共 10 个连续端口，仍被占用则由系统分配可用端口并写入配置。已有配置或指定 `-addr` 时不会自动换端口，绑定失败会提示修改 `server.port` 或 `-addr`；已有配置中保存的端口不会因默认值调整而改变。
 
@@ -176,7 +177,10 @@ go build -o ssh-console-x .
 | --- | --- |
 | `data/config.yaml` | 静态配置，包含 `server`、`log`、`terminal`、`project_exchange`，可手动修改，启动时校验并补齐默认值。 |
 | `data/data.yaml` | 业务数据，包含 `users` 与 `projects`；服务器保存 `group`、`accounts` 与 `default_account_id`，账号凭据加密保存。 |
-| `data/secret.key` | 32 字节 AES-256-GCM 密钥，首次启动生成，用于加解密 `data.yaml` 中的服务器凭据。 |
+| `data/secret.key` | 32 字节 AES-256-GCM 密钥，首次启动生成，用于加解密 `data.yaml` 中的服务器凭据；不参与热加载替换。 |
+| `data/control.sock` | Unix 平台本地控制 Socket，权限 `0600`，用于 `-reload` 触发配置热加载；退出时仅清理本进程创建的 Socket。 |
+| `data/config.yaml.new`、`data/data.yaml.new` | 可选待应用文件，仅由重载流程检查和读取，必须是普通文件、非空、不超过 16 MiB，拒绝符号链接与目录；建议权限 `0600`，`data.yaml.new` 不得向其他用户开放访问。 |
+| `data/config.yaml.old`、`data/data.yaml.old` | 本次实际替换且正式文件原本存在时生成的最近一次原文件副本；正常启动、初始化与网页保存不会触碰。 |
 | `logs/` | 按天生成的 `app-YYYY-MM-DD.log` 日志目录。 |
 
 配置示例：
@@ -201,11 +205,21 @@ project_exchange:
 ```
 
 - 初始化后 `config.yaml` 与 `data.yaml` 保持 `0600` 权限；页面修改业务数据只更新 `data.yaml`，不会覆盖 `config.yaml`。
-- `config.yaml` 仅接受已知字段，手动修改后重启生效；超出允许范围或配置为负数时服务拒绝启动并给出中文错误。
+- `config.yaml` 仅接受已知字段；超出允许范围或配置为负数时启动与热加载都会拒绝并给出中文错误。
 - `server.trusted_proxies` 仅在直连地址命中列表时解析 `X-Forwarded-For` / `X-Real-IP` 与 `X-Forwarded-Proto`。
-- 登录限流计数保存在内存中，服务重启后清零；触发限流时返回 `Retry-After` 与 `429`。
+- 登录限流计数保存在内存中，热加载会重建限流器并清空已有锁定记录，服务重启后也会清零；触发限流时返回 `Retry-After` 与 `429`。
 - 备份需同时保存 `config.yaml`、`data.yaml` 与 `secret.key`，缺少 `secret.key` 将无法解密服务器凭据。
 - 源码目录下运行时的 `data/` 与 `logs/` 已在 `.gitignore` 中忽略。
+
+#### 配置热加载（Unix）
+
+Unix（Linux、macOS、BSD 等）支持在不中断已有 SSH 连接的情况下热加载配置与业务数据；Windows 不支持热加载，修改配置或数据后请重启服务。
+
+1. 手工批量修改后，将待应用内容保存为同目录的 `config.yaml.new` 和/或 `data.yaml.new`（`data.yaml.new` 需 `0600`，否则拒绝读取，避免明文凭据泄露）。
+2. 执行 `./ssh-console-x -data ./data -reload`（未指定 `-data` 时使用可执行文件同级 `data`），或向服务进程发送 `SIGHUP`；`-reload` 同步返回中文校验结果、摘要和退出码，`SIGHUP` 将结果写入日志且不退出服务。
+3. 校验失败的 `.new` 会保留，正式文件、`.old` 与内存状态保持不变；成功后删除已应用的 `.new`。`data.yaml.new` 中的 `password`、`private_key`、`passphrase` 必须是可用 `secret.key` 解密的密文；新增或修改凭据可使用仅 `.new` 接受的 `password_plain`、`private_key_plain`、`passphrase_plain` 明文字段（同一对字段不能同时提供，会统一加密后写入正式 `data.yaml`，明文不会落盘）。`passphrase` 仅用于保护带口令的私钥。
+4. 热加载后 `server.trusted_proxies`、`server.auth.*`、`terminal.*`、`project_exchange.*` 立即生效；`server.port`、`log.dir`、`log.retention_days` 只写入配置和内存快照，结果中会列出“需重启生效”，当前监听端口与日志写入器重启后才切换。终端标签数、上传大小与迁移包大小随请求读取新配置。
+5. 回滚时可只把需要回滚的 `.old` 复制回对应 `.new` 后再次执行 `-reload`，例如 `cp data/data.yaml.old data/data.yaml.new && ./ssh-console-x -data ./data -reload`；校验通过才会生效。`.old` 为标准密文格式，可直接作为 `.new` 使用。
 
 ## 安全建议
 
@@ -227,9 +241,11 @@ project_exchange:
 │   ├── config/
 │   │   ├── model.go                # 配置与业务数据模型
 │   │   ├── store.go                # YAML 读写、加密、账号/服务器/项目管理
+│   │   ├── reload.go               # 配置热加载、.new/.old 处理、明文草稿与完整性校验
 │   │   ├── import.go               # 项目迁移导入的原子写入与 ID 重建
 │   │   ├── import_external*.go     # 外部 CSV 服务器清单解析与导入创建
 │   │   └── secret.go               # AES-256-GCM 与密钥管理
+│   ├── control/                    # Unix 本地控制 Socket 与重载协议
 │   ├── projectexchange/            # .scx-proj 加密迁移包格式与加解密
 │   ├── logging/                    # 按天日志与过期清理
 │   └── web/

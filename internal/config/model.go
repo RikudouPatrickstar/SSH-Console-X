@@ -85,7 +85,7 @@ const (
 	DefaultLoginMaxIPAttempts = 15
 )
 
-// AuthConfig 是登录与认证防爆破限流配置，可在配置文件中手动修改，重启服务后生效。
+// AuthConfig 是登录与认证防爆破限流配置，可在配置文件中手动修改，热加载后按新参数重建限流器。
 type AuthConfig struct {
 	// LoginWindowMinutes 是失败次数的统计时间窗口（分钟）。
 	LoginWindowMinutes int `yaml:"login_window_minutes"`
@@ -107,9 +107,9 @@ func defaultAuthConfig() AuthConfig {
 	}
 }
 
-// ServerConfig 是 HTTP 服务配置，可在配置文件中手动修改，重启服务后生效。
+// ServerConfig 是 HTTP 服务配置，可在配置文件中手动修改；port 需重启生效，其余热加载后生效。
 type ServerConfig struct {
-	// Port 是 HTTP 服务监听端口，取值范围 1 到 65535。
+	// Port 是 HTTP 服务监听端口，取值范围 1 到 65535，热加载只保存配置，需重启服务生效。
 	Port int `yaml:"port"`
 	// TrustedProxies 保存可信反向代理的 IP 或 CIDR 列表；留空时仅使用直连地址。
 	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
@@ -125,7 +125,7 @@ func defaultServerConfig() ServerConfig {
 	}
 }
 
-// LogConfig 是日志持久化配置，可在配置文件中手动修改，重启服务后生效。
+// LogConfig 是日志持久化配置，可在配置文件中手动修改；热加载只保存配置，需重启服务生效。
 type LogConfig struct {
 	// Dir 是日志目录；相对路径基于数据目录的上一级目录解析，即与数据目录同级。
 	Dir string `yaml:"dir"`
@@ -138,7 +138,7 @@ func defaultLogConfig() LogConfig {
 	return LogConfig{Dir: DefaultLogDir, RetentionDays: DefaultLogRetentionDays}
 }
 
-// TerminalConfig 是终端页面配置，可在配置文件中手动修改，重启服务后生效。
+// TerminalConfig 是终端页面配置，可在配置文件中手动修改，热加载后立即生效。
 type TerminalConfig struct {
 	// MaxTabs 是终端页面一次最多同时打开的服务器标签数。
 	MaxTabs int `yaml:"max_tabs"`
@@ -154,7 +154,7 @@ func defaultTerminalConfig() TerminalConfig {
 	}
 }
 
-// ProjectExchangeConfig 是项目迁移包导入导出配置，可在配置文件中手动修改，重启服务后生效。
+// ProjectExchangeConfig 是项目迁移包导入导出配置，可在配置文件中手动修改，热加载后立即生效。
 type ProjectExchangeConfig struct {
 	// MaxPackageMB 是允许导入的项目迁移包最大大小（单位：MB）。
 	MaxPackageMB int `yaml:"max_package_mb"`

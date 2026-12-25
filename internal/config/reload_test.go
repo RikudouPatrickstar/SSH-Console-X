@@ -380,3 +380,30 @@ func TestNormalFlowsIgnoreNewAndOldFiles(t *testing.T) {
 		t.Fatal("常规保存不应覆盖 .old")
 	}
 }
+
+func TestFormalDataFileRejectsPlainCredentialFields(t *testing.T) {
+	dir := t.TempDir()
+	content := `users: []
+projects:
+  - id: p1
+    name: 项目
+    created_at: 2026-01-01T00:00:00Z
+    servers:
+      - id: s1
+        name: 服务器
+        host: 192.0.2.1
+        port: 22
+        accounts:
+          - id: a1
+            username: root
+            auth_type: password
+            password_plain: plaintext-secret
+        default_account_id: a1
+`
+	if err := os.WriteFile(filepath.Join(dir, "data.yaml"), []byte(content), 0o600); err != nil {
+		t.Fatalf("写入正式 data.yaml 失败：%v", err)
+	}
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "解析数据文件失败") {
+		t.Fatalf("正式 data.yaml 出现 password_plain 应直接报错，实际：%v", err)
+	}
+}
