@@ -107,7 +107,7 @@ type pageData struct {
 	MaxUploadSizeMB      int
 	// ProjectCount 是当前用户可访问的项目数量，用于决定服务器页是否显示项目列表入口。
 	ProjectCount int
-	// ProjectPackageMaxMB 是当前配置允许导入的项目迁移包最大大小（MB）。
+	// ProjectPackageMaxMB 是当前配置允许导入的项目迁移包最大大小（MiB）。
 	ProjectPackageMaxMB int
 	// Metrics 是按服务器 ID 索引的资源监控展示视图。
 	Metrics map[string]metricsView

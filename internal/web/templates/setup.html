@@ -10,8 +10,8 @@
     <div class="form-grid">
       <div class="field field-full">
         <label for="setup-token">初始化令牌 <em>*</em></label>
-        <input id="setup-token" name="setup_token" required autofocus autocomplete="off" placeholder="请输入服务启动日志中打印的初始化令牌">
-        <p class="hint">填写服务启动日志中的初始化令牌。</p>
+        <input id="setup-token" name="setup_token" required autofocus autocomplete="off" placeholder="请输入初始化令牌">
+        <p class="hint">令牌打印在服务启动日志中，初始化完成后自动失效。</p>
       </div>
       <div class="field field-full">
         <span class="field-label">首个项目来源 <em>*</em></span>
@@ -47,8 +47,7 @@
           <span class="file-dropzone-sub">导入后自动创建首个项目</span>
           <span class="file-dropzone-filename" aria-live="polite">尚未选择文件</span>
         </label>
-        <p class="hint">必填：名称、主机、用户名；其余列可选。</p>
-        <p class="hint">端口默认 22，密码默认 123456，重复行自动忽略。</p>
+        <p class="hint">必填列为名称、主机、用户名，其余列可选。端口默认 22，密码默认 123456，重复行自动忽略。</p>
       </div>
     </div>
     <div class="form-divider"><span>管理员账号</span></div>

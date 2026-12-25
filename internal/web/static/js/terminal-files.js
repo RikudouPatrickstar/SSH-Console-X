@@ -30,7 +30,7 @@
         return '终端正在运行嵌套 SSH，文件面板已暂停';
       }
       if (tab.currentUser && tab.accountUsername && tab.currentUser !== tab.accountUsername) {
-        return '当前用户 ' + tab.currentUser + '，登录账号 ' + tab.accountUsername + '，已暂停文件服务';
+        return '当前用户 ' + tab.currentUser + '，登录账号 ' + tab.accountUsername + '，文件面板已暂停';
       }
       return '';
     }

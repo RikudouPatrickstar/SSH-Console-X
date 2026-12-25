@@ -491,7 +491,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	maxMB, maxBytes := s.maxUploadBytes()
 	if r.ContentLength > maxBytes {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MB）。", maxMB), "file_too_large")
+		writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MiB）。", maxMB), "file_too_large")
 		return
 	}
 
@@ -552,8 +552,8 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	if copyErr != nil || (r.ContentLength >= 0 && written != r.ContentLength) {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(copyErr, &maxBytesErr) {
-			log.Printf("用户 %s 向服务器 %s（登录账号 %s）上传文件 %s 失败：超过大小限制（%d MB）", user.Username, ctx.serverID, ctx.accountUsername, safeFinalPath, maxMB)
-			writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MB）。", maxMB), "file_too_large")
+			log.Printf("用户 %s 向服务器 %s（登录账号 %s）上传文件 %s 失败：超过大小限制（%d MiB）", user.Username, ctx.serverID, ctx.accountUsername, safeFinalPath, maxMB)
+			writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("文件大小超过限制（最大支持 %d MiB）。", maxMB), "file_too_large")
 			return
 		}
 		if errors.Is(copyErr, errUploadAccessRevoked) {

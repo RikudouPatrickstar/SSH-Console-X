@@ -284,7 +284,7 @@
         return;
       }
       if (app.files.isFilePanelPaused(tab)) {
-        var pauseText = tab.nestedSSH ? '嵌套 SSH 中，已暂停上传' : '文件服务已暂停';
+        var pauseText = tab.nestedSSH ? '嵌套 SSH 中，已暂停上传' : '文件面板已暂停';
         addTransferFailure(tab, files[0].name, pauseText);
         return;
       }
@@ -292,7 +292,7 @@
       var maxBytes = maxMB > 0 ? maxMB * 1024 * 1024 : 0;
       Array.prototype.forEach.call(files, function (file) {
         if (maxBytes > 0 && file.size > maxBytes) {
-          addTransferFailure(tab, file.name, '文件大小超过限制（最大支持 ' + maxMB + ' MB）');
+          addTransferFailure(tab, file.name, '文件大小超过限制（最大支持 ' + maxMB + ' MiB）');
           return;
         }
         var item = createTransferItem(tab, file.name);

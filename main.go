@@ -23,9 +23,9 @@ import (
 
 // main 启动基于 Web 的 SSH 工具服务。
 func main() {
-	addr := flag.String("addr", "", "HTTP 监听地址，可选；留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:2333")
-	dataDir := flag.String("data", defaultDataDir(), "数据目录，默认位于可执行文件同级 data 目录；日志默认保存在其同级 logs 目录")
-	reload := flag.Bool("reload", false, "通过数据目录中的 control.sock 触发配置热加载（仅 Unix 平台支持；与 -addr 互斥）")
+	addr := flag.String("addr", "", "HTTP 监听地址，留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:2333")
+	dataDir := flag.String("data", defaultDataDir(), "数据目录，默认位于可执行文件同级 data 目录，日志默认保存在其同级 logs 目录")
+	reload := flag.Bool("reload", false, "通过数据目录中的 control.sock 触发配置热加载（仅 Unix 平台支持，与 -addr 互斥）")
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)

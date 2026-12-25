@@ -118,13 +118,13 @@ func formatBytesMetric(bytes uint64) string {
 	)
 	switch {
 	case bytes >= tb:
-		return fmt.Sprintf("%.1f TB", float64(bytes)/float64(tb))
+		return fmt.Sprintf("%.1f TiB", float64(bytes)/float64(tb))
 	case bytes >= gb:
-		return fmt.Sprintf("%.1f GB", float64(bytes)/float64(gb))
+		return fmt.Sprintf("%.1f GiB", float64(bytes)/float64(gb))
 	case bytes >= mb:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/float64(mb))
+		return fmt.Sprintf("%.1f MiB", float64(bytes)/float64(mb))
 	case bytes >= kb:
-		return fmt.Sprintf("%.1f KB", float64(bytes)/float64(kb))
+		return fmt.Sprintf("%.1f KiB", float64(bytes)/float64(kb))
 	default:
 		return fmt.Sprintf("%d B", bytes)
 	}

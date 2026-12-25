@@ -268,7 +268,7 @@
     if (typeof bytes !== 'number' || !isFinite(bytes) || bytes < 0) {
       return '0 B';
     }
-    var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
     var value = bytes;
     var index = 0;
     while (value >= 1024 && index < units.length - 1) {
@@ -941,7 +941,7 @@
           return;
         }
         if (checkedBoxes.length > maxBatchTabs) {
-          showAlert('最多同时打开 ' + maxBatchTabs + ' 台终端。');
+          showAlert('最多同时打开 ' + maxBatchTabs + ' 台终端，请减少选择。');
           return;
         }
         batchAccountList.textContent = '';
@@ -1424,9 +1424,9 @@
         return bytes + ' B';
       }
       if (bytes < 1024 * 1024) {
-        return (bytes / 1024).toFixed(1).replace(/\.0$/, '') + ' KB';
+        return (bytes / 1024).toFixed(1).replace(/\.0$/, '') + ' KiB';
       }
-      return (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MB';
+      return (bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MiB';
     };
     var syncFileDropzone = function (dropzone) {
       var input = dropzone.querySelector('input[type="file"]');

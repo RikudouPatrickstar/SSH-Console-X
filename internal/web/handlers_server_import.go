@@ -84,10 +84,10 @@ func lenImportedAccounts(project *config.Project) int {
 func externalImportSummary(project *config.Project, parsed *config.ExternalCSVImport) string {
 	summary := fmt.Sprintf("%d 台服务器、%d 个账号", len(project.Servers), lenImportedAccounts(project))
 	if parsed.DuplicateRows > 0 {
-		summary += fmt.Sprintf("；忽略 %d 行重复内容", parsed.DuplicateRows)
+		summary += fmt.Sprintf("，忽略 %d 行重复内容", parsed.DuplicateRows)
 	}
 	if parsed.DefaultPasswordAccounts > 0 {
-		summary += fmt.Sprintf("；%d 个账号使用默认密码 %s", parsed.DefaultPasswordAccounts, config.ExternalServerImportPassword)
+		summary += fmt.Sprintf("，%d 个账号使用默认密码 %s", parsed.DefaultPasswordAccounts, config.ExternalServerImportPassword)
 	}
 	return summary
 }

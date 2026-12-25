@@ -66,7 +66,7 @@
     if (bytes < 1024) {
       return bytes + ' B';
     }
-    var units = ['KB', 'MB', 'GB', 'TB'];
+    var units = ['KiB', 'MiB', 'GiB', 'TiB'];
     var value = bytes;
     var index = -1;
     do {

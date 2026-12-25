@@ -71,9 +71,9 @@ const (
 	DefaultTerminalMaxTabs = 12
 	// MaxTerminalMaxTabs 是终端页面同时打开的最大标签数上限。
 	MaxTerminalMaxTabs = 30
-	// DefaultTerminalMaxUploadSizeMB 是终端文件传输默认的单文件上传大小上限（单位：MB）。
+	// DefaultTerminalMaxUploadSizeMB 是终端文件传输默认的单文件上传大小上限（单位：MiB）。
 	DefaultTerminalMaxUploadSizeMB = 500
-	// DefaultProjectExchangeMaxPackageMB 是项目迁移包默认允许的最大大小（单位：MB）。
+	// DefaultProjectExchangeMaxPackageMB 是项目迁移包默认允许的最大大小（单位：MiB）。
 	DefaultProjectExchangeMaxPackageMB = 16
 	// DefaultLoginWindowMinutes 是登录失败统计的默认时间窗口（分钟）。
 	DefaultLoginWindowMinutes = 5
@@ -142,7 +142,7 @@ func defaultLogConfig() LogConfig {
 type TerminalConfig struct {
 	// MaxTabs 是终端页面一次最多同时打开的服务器标签数。
 	MaxTabs int `yaml:"max_tabs"`
-	// MaxUploadSizeMB 是终端文件传输允许上传的单个文件最大大小（单位：MB）。
+	// MaxUploadSizeMB 是终端文件传输允许上传的单个文件最大大小（单位：MiB，字段名保持兼容）。
 	MaxUploadSizeMB int `yaml:"max_upload_size_mb"`
 }
 
@@ -156,7 +156,7 @@ func defaultTerminalConfig() TerminalConfig {
 
 // ProjectExchangeConfig 是项目迁移包导入导出配置，可在配置文件中手动修改，热加载后立即生效。
 type ProjectExchangeConfig struct {
-	// MaxPackageMB 是允许导入的项目迁移包最大大小（单位：MB）。
+	// MaxPackageMB 是允许导入的项目迁移包最大大小（单位：MiB，字段名保持兼容）。
 	MaxPackageMB int `yaml:"max_package_mb"`
 }
 

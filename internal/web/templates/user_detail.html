@@ -18,7 +18,7 @@
 <div class="settings-grid">
   <section class="card settings-card">
     <h2>重置密码</h2>
-    <p class="hint">重置后该用户其他会话将立即失效；新密码与确认密码均留空时使用默认密码“用户名 + 6636”。</p>
+    <p class="hint">重置他人密码会使其全部会话立即失效，重置自己的密码则保留当前会话。新密码与确认密码均留空时使用默认密码“用户名 + 6636”。</p>
     <form method="post" action="/users/{{.Target.ID}}/password" class="form-stack" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">
@@ -42,7 +42,7 @@
     <p class="hint">不能修改自己的角色。</p>
     <div class="readonly-box">当前角色：<strong>{{.Target.Role.Label}}</strong></div>
     {{else}}
-    <p class="hint">管理员可访问全部项目；普通成员仅可访问被授权项目，授权在项目编辑页配置。</p>
+    <p class="hint">管理员可访问全部项目，普通成员仅可访问被授权项目，授权在项目编辑页配置。</p>
     <form method="post" action="/users/{{.Target.ID}}/role" class="form-stack">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">
@@ -64,7 +64,7 @@
     {{if .IsSelf}}
     <p class="hint">不能删除当前登录的账号。</p>
     {{else}}
-    <p class="hint">删除后该用户会话立即失效；系统至少保留一名管理员。</p>
+    <p class="hint">删除后该用户的全部会话立即失效。系统至少保留一名管理员。</p>
     {{end}}
   </div>
   {{if not .IsSelf}}

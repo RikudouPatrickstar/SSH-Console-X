@@ -41,15 +41,15 @@ func (r *ReloadResult) Summary() string {
 	if r == nil {
 		return "重载成功"
 	}
-	msg := fmt.Sprintf("重载成功：已应用 %s；用户 %d，项目 %d，服务器 %d",
+	msg := fmt.Sprintf("重载成功：已应用 %s（用户 %d，项目 %d，服务器 %d）。",
 		strings.Join(r.AppliedFiles, "、"), r.Users, r.Projects, r.Servers)
 	if len(r.RestartRequired) > 0 {
-		msg += "；需重启生效：" + strings.Join(r.RestartRequired, "、")
+		msg += "需重启生效：" + strings.Join(r.RestartRequired, "、") + "。"
 	} else {
-		msg += "；无需重启"
+		msg += "无需重启。"
 	}
 	if len(r.Warnings) > 0 {
-		msg += "；警告：" + strings.Join(r.Warnings, "；")
+		msg += "警告：" + strings.Join(r.Warnings, "，") + "。"
 	}
 	return msg
 }
@@ -229,9 +229,9 @@ func (s *Store) reloadLocked() (*ReloadResult, error) {
 				rollbackErr = restoreFileSnapshot(s, s.path, configOriginal, ".config-*.tmp")
 			}
 			if rollbackErr != nil {
-				return nil, fmt.Errorf("替换 data.yaml 失败：%w；恢复 config.yaml 也失败：%v，请使用 %s 手工恢复", err, rollbackErr, s.path+oldSuffix)
+				return nil, fmt.Errorf("替换 data.yaml 失败：%w。恢复 config.yaml 也失败：%v，请使用 %s 手工恢复", err, rollbackErr, s.path+oldSuffix)
 			}
-			return nil, formatReloadError(fmt.Errorf("替换 data.yaml 失败：%w；已恢复 config.yaml", err), true)
+			return nil, formatReloadError(fmt.Errorf("替换 data.yaml 失败：%w，已恢复 config.yaml", err), true)
 		}
 	}
 
@@ -250,7 +250,7 @@ func (s *Store) reloadLocked() (*ReloadResult, error) {
 				}
 			}
 			if len(rollbackErrs) > 0 {
-				return nil, fmt.Errorf("刷新运行时配置失败：%w；恢复正式文件也失败：%s，请使用 .old 手工恢复", err, strings.Join(rollbackErrs, "；"))
+				return nil, fmt.Errorf("刷新运行时配置失败：%w。恢复正式文件也失败：%s，请使用 .old 手工恢复", err, strings.Join(rollbackErrs, "；"))
 			}
 			return nil, formatReloadError(fmt.Errorf("刷新运行时配置失败，已恢复正式文件：%w", err), dataNew)
 		}
@@ -288,9 +288,9 @@ func (s *Store) reloadLocked() (*ReloadResult, error) {
 // formatReloadError 在失败信息中提示待应用文件被保留；涉及 data.yaml.new 时提示可能含明文凭据。
 func formatReloadError(err error, dataNew bool) error {
 	if dataNew {
-		return fmt.Errorf("%w；data.yaml.new 已保留且可能含明文凭据，请妥善保管", err)
+		return fmt.Errorf("%w。data.yaml.new 已保留且可能含明文凭据，请妥善保管", err)
 	}
-	return fmt.Errorf("%w；待应用文件已保留", err)
+	return fmt.Errorf("%w。待应用文件已保留", err)
 }
 
 // readReloadInput 以不跟随符号链接的方式读取重载 .new 文件。

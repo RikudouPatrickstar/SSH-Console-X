@@ -204,7 +204,7 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request, sess
 			log.Printf("用户 %s 修改了项目“%s”中的服务器配置：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(updated.Name))
 			message := "服务器配置已更新"
 			if fingerprintCleared {
-				message = "服务器配置已更新；主机地址已变更，已清除旧的主机密钥指纹"
+				message = "服务器配置已更新，主机地址或端口已变更，已清除旧的主机密钥指纹"
 			}
 			http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"?msg="+url.QueryEscape(message), http.StatusSeeOther)
 			return

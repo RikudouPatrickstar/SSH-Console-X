@@ -54,7 +54,7 @@ const (
 
 // configFileHeader 是写入 config.yaml 时的说明注释。
 const configFileHeader = `# SSH控制台-X 配置文件
-# 以下配置支持通过 config.yaml.new 触发配置热加载：server.port 与 log.* 只保存并在重启后生效；
+# 以下配置支持通过 config.yaml.new 触发配置热加载。server.port 与 log.* 只保存并在重启后生效，
 # server.trusted_proxies、server.auth.*、monitor.*、terminal.* 与 project_exchange.* 热加载后立即生效。
 # server.port 为 HTTP 服务监听端口（1-65535），修改后需要重启服务生效。
 # server.trusted_proxies 为可信反向代理的 IP 或 CIDR 列表（例如 ["127.0.0.1", "::1"]），留空时仅使用直连 IP。
@@ -69,9 +69,9 @@ const configFileHeader = `# SSH控制台-X 配置文件
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级），修改后需要重启服务生效。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改后需要重启服务生效。
 # terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-30），热加载后立即生效。
-# terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MB，默认 500），热加载后立即生效。
-# project_exchange.max_package_mb 为项目迁移包 .scx-proj 允许的最大大小（MB，默认 16），热加载后立即生效。
-# 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护；修改后可通过 data.yaml.new 热加载。
+# terminal.max_upload_size_mb 为终端文件传输允许上传的单个文件最大大小（MiB，默认 500），热加载后立即生效。
+# project_exchange.max_package_mb 为项目迁移包 .scx-proj 允许的最大大小（MiB，默认 16），热加载后立即生效。
+# 用户、项目与服务器配置保存在同目录的 data.yaml 中，由系统自动维护，修改后可通过 data.yaml.new 热加载。
 `
 
 // dataFileHeader 是写入 data.yaml 时的说明注释。
@@ -1477,7 +1477,7 @@ func uniqueClonedServerName(servers []*Server, base string) string {
 
 // ExportServersToProject 将源项目中的一批服务器配置复制到另一个项目。
 // 复制会为目标服务器生成新的服务器与账号 ID，并按“原分组名-原项目名-导出时间”重命名分组；
-// 原分组为空时使用“未分组”，未选择目标账号变更时保留原默认账号。
+// 原分组为空时使用“未分组”，默认账号保持不变。
 func (s *Store) ExportServersToProject(sourceProjectID string, serverIDs []string, targetProjectID string, exportedAt time.Time) ([]*Server, error) {
 	sourceProjectID = strings.TrimSpace(sourceProjectID)
 	targetProjectID = strings.TrimSpace(targetProjectID)

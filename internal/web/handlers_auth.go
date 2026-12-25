@@ -119,7 +119,7 @@ func (s *Server) handleSetupPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := pageData{
-		Title: "初始化项目",
+		Title: "初始化系统",
 		CSRF:  s.guestCSRF(w, r),
 		Form:  map[string]string{"project_name": "", "description": "", "username": "admin"},
 	}
@@ -268,7 +268,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 // renderSetupError 重新渲染初始化页面并显示错误。
 func (s *Server) renderSetupError(w http.ResponseWriter, r *http.Request, form map[string]string, status int, message string) {
 	data := pageData{
-		Title:        "初始化项目",
+		Title:        "初始化系统",
 		CSRF:         s.guestCSRF(w, r),
 		Error:        message,
 		ErrorAsToast: true,

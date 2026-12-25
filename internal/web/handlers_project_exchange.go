@@ -24,7 +24,7 @@ const projectImportMultipartOverhead = 1 << 20
 // projectImportMaxMemoryBytes 限制 multipart 解析时驻留内存的最大字节数，超出部分自动暂存到临时文件。
 const projectImportMaxMemoryBytes = 16 << 20
 
-// projectExchangeLimitMB 返回当前配置允许的项目迁移包最大大小（MB）。
+// projectExchangeLimitMB 返回当前配置允许的项目迁移包最大大小（MiB）。
 func (s *Server) projectExchangeLimitMB() int {
 	mb := s.store.ProjectExchangeConfig().MaxPackageMB
 	if mb <= 0 {
@@ -33,7 +33,7 @@ func (s *Server) projectExchangeLimitMB() int {
 	return mb
 }
 
-// projectExchangeLimit 返回项目迁移包大小限制的 MB 数值与字节数。
+// projectExchangeLimit 返回项目迁移包大小限制的 MiB 数值与字节数。
 func (s *Server) projectExchangeLimit() (int, int64) {
 	mb := s.projectExchangeLimitMB()
 	return mb, int64(mb) * 1024 * 1024

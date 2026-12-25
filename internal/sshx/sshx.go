@@ -59,7 +59,7 @@ func AuthMethods(auth Auth) ([]ssh.AuthMethod, error) {
 // VerifyHostKeyFingerprint 以常量时间比较已保存与当前主机密钥指纹，不一致时返回中文错误。
 func VerifyHostKeyFingerprint(saved, current string) error {
 	if subtle.ConstantTimeCompare([]byte(saved), []byte(current)) != 1 {
-		return fmt.Errorf("主机密钥指纹不匹配（已保存：%s，当前：%s），可能存在中间人攻击；如确认服务器更换了密钥，请在编辑页面重置主机密钥指纹", saved, current)
+		return fmt.Errorf("主机密钥指纹不匹配（已保存：%s，当前：%s），可能存在中间人攻击。如确认服务器更换了密钥，请在编辑页面重置主机密钥指纹", saved, current)
 	}
 	return nil
 }
