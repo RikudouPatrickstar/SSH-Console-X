@@ -26,7 +26,6 @@
         {{if .User}}
         <div class="user-dropdown" id="user-dropdown">
           <button type="button" class="user-trigger" id="user-menu-button" aria-haspopup="true" aria-expanded="false" aria-controls="user-menu-panel" aria-label="账号菜单">
-            <span class="avatar" aria-hidden="true">{{initial .User.Username}}</span>
             <span class="user-name">{{.User.Username}}</span>
             <span class="role-tag">{{.User.Role.Label}}</span>
             <span class="user-chevron" aria-hidden="true">▾</span>

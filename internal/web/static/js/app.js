@@ -235,7 +235,7 @@
       }
     }
 
-    // 账号下拉菜单：点击头像展开，点击页面其他位置或按 Esc 收起
+    // 账号下拉菜单：点击账号按钮展开，点击页面其他位置或按 Esc 收起
     var userDropdown = document.getElementById('user-dropdown');
     if (userDropdown) {
       var userTrigger = userDropdown.querySelector('#user-menu-button');

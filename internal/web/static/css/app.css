@@ -179,7 +179,8 @@ h3 {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 9px 5px 5px;
+  min-height: 34px;
+  padding: 5px 12px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
@@ -3906,7 +3907,11 @@ body.terminal-body .modal .modal-close:focus-visible {
     margin-left: auto;
   }
 
-  .user-name,
+  .user-trigger {
+    min-height: 38px;
+    padding: 6px 11px;
+  }
+
   .role-tag {
     display: none;
   }

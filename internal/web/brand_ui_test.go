@@ -67,6 +67,53 @@ func TestBrandMarkIsUnifiedMonochromeSVG(t *testing.T) {
 	}
 }
 
+// TestUserMenuHasNoAvatar 校验顶部导航账号按钮不再显示头像，同时保留用户名与下拉菜单。
+func TestUserMenuHasNoAvatar(t *testing.T) {
+	raw, err := fs.ReadFile(templateFiles, "templates/layout.html")
+	if err != nil {
+		t.Fatalf("读取布局模板失败：%v", err)
+	}
+	layout := string(raw)
+
+	// 顶部导航中不应再出现头像元素
+	headerStart := strings.Index(layout, `<header class="app-header">`)
+	headerEnd := strings.Index(layout, `</header>`)
+	if headerStart < 0 || headerEnd < 0 || headerEnd <= headerStart {
+		t.Fatal("布局模板缺少顶部导航区域")
+	}
+	header := layout[headerStart:headerEnd]
+	if strings.Contains(header, `class="avatar`) {
+		t.Fatal("顶部导航账号按钮不应再显示用户头像")
+	}
+	for _, snippet := range []string{
+		`id="user-menu-button"`,
+		`class="user-name"`,
+		`class="user-chevron"`,
+		`id="user-menu-panel"`,
+		`href="/account/password" role="menuitem">修改密码</a>`,
+	} {
+		if !strings.Contains(header, snippet) {
+			t.Fatalf("顶部导航账号按钮缺少预期内容：%s", snippet)
+		}
+	}
+
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	if strings.Contains(css, ".user-name,\n  .role-tag {") {
+		t.Fatal("窄屏下不应同时隐藏用户名与角色标签")
+	}
+	// 窄屏只隐藏角色标签，保留用户名以便账号按钮仍可识别
+	if !strings.Contains(css, ".user-trigger {\n    min-height: 38px;\n    padding: 6px 11px;\n  }") {
+		t.Fatal("窄屏下应为账号按钮设置合适的点击高度与内边距")
+	}
+	if !strings.Contains(css, ".role-tag {\n    display: none;\n  }") {
+		t.Fatal("窄屏下应保留隐藏角色标签的样式")
+	}
+}
+
 // TestFaviconLinksAndAssets 校验三类页面布局均声明浏览器标签图标，且图标静态资源可正常访问。
 func TestFaviconLinksAndAssets(t *testing.T) {
 	for _, name := range []string{
