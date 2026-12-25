@@ -118,3 +118,35 @@ func TestParseExternalServerCSVRejectsInvalidInput(t *testing.T) {
 		})
 	}
 }
+
+func TestParseExternalServerCSVMonitorColumns(t *testing.T) {
+	data := "名称,主机,用户名,资源监控,监控磁盘挂载点\nweb,host,root,否,\"/,/data/\"\n"
+	got, err := ParseExternalServerCSV([]byte(data))
+	if err != nil {
+		t.Fatalf("解析带资源监控列的 CSV 失败：%v", err)
+	}
+	input := got.Servers[0].Input
+	if input.MonitorEnabled == nil || *input.MonitorEnabled {
+		t.Fatalf("资源监控列“否”应关闭监控：%+v", input.MonitorEnabled)
+	}
+	if len(input.DiskMounts) != 2 || input.DiskMounts[0] != "/" || input.DiskMounts[1] != "/data" {
+		t.Fatalf("挂载点应解析、规范化并去重：%v", input.DiskMounts)
+	}
+	// 留空时默认开启且挂载点为默认值。
+	got, err = ParseExternalServerCSV([]byte("名称,主机,用户名,资源监控,监控磁盘挂载点\nweb2,host,root,,\"\"\n"))
+	if err != nil {
+		t.Fatalf("解析留空监控列失败：%v", err)
+	}
+	if got.Servers[0].Input.MonitorEnabled != nil || len(got.Servers[0].Input.DiskMounts) != 0 {
+		t.Fatalf("留空监控列应保持默认：%+v", got.Servers[0].Input)
+	}
+	// 非法监控取值应报错。
+	if _, err := ParseExternalServerCSV([]byte("名称,主机,用户名,资源监控\nweb3,host,root,maybe\n")); err == nil {
+		t.Fatal("非法资源监控取值应报错")
+	}
+	// 同名服务器监控配置不一致应报错。
+	bad := "名称,主机,用户名,监控磁盘挂载点\nweb4,host,root,\"/,/data\"\nweb4,host,deploy,\n"
+	if _, err := ParseExternalServerCSV([]byte(bad)); err == nil {
+		t.Fatal("同名服务器资源监控配置不一致应报错")
+	}
+}

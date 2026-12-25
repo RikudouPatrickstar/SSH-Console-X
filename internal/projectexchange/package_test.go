@@ -24,6 +24,8 @@ func testProject() Project {
 				Port:               2222,
 				HostKeyFingerprint: "SHA256:password-node",
 				Description:        "YAML 布尔样式密码",
+				MonitorEnabled:     boolPointer(false),
+				DiskMounts:         []string{"/", "/data/"},
 				Accounts: []Account{
 					{
 						Username:    "root",
@@ -292,4 +294,9 @@ func TestGeneratePasswordFormat(t *testing.T) {
 			t.Fatalf("自动生成的导出密码应通过校验：%v", err)
 		}
 	}
+}
+
+// boolPointer 返回布尔指针，用于构造测试项目。
+func boolPointer(value bool) *bool {
+	return &value
 }
