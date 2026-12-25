@@ -38,6 +38,22 @@ type fakeSSHServer struct {
 	wg       sync.WaitGroup
 	mu       sync.RWMutex
 	shellPID int
+	// execHandler 可接管 exec 请求（例如资源监控探测命令）；返回 handled=false 时回退到交互式 Shell。
+	execHandler func(command string) (stdout string, exitCode int, handled bool)
+}
+
+// setExecHandler 设置接管 exec 请求的回调。
+func (f *fakeSSHServer) setExecHandler(handler func(command string) (stdout string, exitCode int, handled bool)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.execHandler = handler
+}
+
+// getExecHandler 获取当前 exec 请求回调。
+func (f *fakeSSHServer) getExecHandler() func(command string) (stdout string, exitCode int, handled bool) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.execHandler
 }
 
 // setShellPID 设置测试 Shell 上报的进程号，用于模拟终端当前目录追踪。
@@ -131,9 +147,30 @@ func handleFakeSSHConn(netConn net.Conn, serverConfig *ssh.ServerConfig, fake *f
 					if req.WantReply {
 						_ = req.Reply(true, nil)
 					}
-				case "shell", "exec":
+				case "shell":
 					if req.WantReply {
 						_ = req.Reply(true, nil)
+					}
+					go fakeShellLoop(channel, fake)
+				case "exec":
+					var payload struct {
+						Command string
+					}
+					_ = ssh.Unmarshal(req.Payload, &payload)
+					if req.WantReply {
+						_ = req.Reply(true, nil)
+					}
+					if handler := fake.getExecHandler(); handler != nil {
+						if stdout, exitCode, handled := handler(payload.Command); handled {
+							go func(output string, code int, ch ssh.Channel) {
+								defer ch.Close()
+								if output != "" {
+									_, _ = ch.Write([]byte(output))
+								}
+								_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{Status: uint32(code)}))
+							}(stdout, exitCode, channel)
+							continue
+						}
 					}
 					go fakeShellLoop(channel, fake)
 				case "subsystem":

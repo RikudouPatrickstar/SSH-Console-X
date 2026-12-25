@@ -4813,3 +4813,239 @@ body.terminal-body .modal .modal-close:focus-visible {
     min-height: 40px;
   }
 }
+
+/* ===== 服务器列表资源使用率监控 ===== */
+.th-metrics {
+  white-space: nowrap;
+}
+
+.metrics-refresh-button {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.metrics-refresh-button:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.metrics-refresh-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.server-cell-metrics {
+  min-width: 190px;
+  vertical-align: top;
+}
+
+.metrics-list {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.metric-row {
+  display: grid;
+  grid-template-columns: 16px minmax(48px, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.metric-row.metric-disk {
+  grid-template-columns: 16px minmax(0, 5.5em) minmax(40px, 1fr) auto;
+}
+
+.metric-icon {
+  flex: none;
+  color: var(--muted-light);
+  display: block;
+}
+
+.metric-icon-spacer {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.metric-mount {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.metric-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: #edf1f7;
+  overflow: hidden;
+}
+
+.metric-bar-empty {
+  background: repeating-linear-gradient(90deg, #e2e8f0 0 4px, transparent 4px 7px);
+}
+
+.metric-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.metric-green {
+  background: var(--success);
+}
+
+.metric-yellow {
+  background: #d97706;
+}
+
+.metric-red {
+  background: var(--danger);
+}
+
+.metric-value {
+  min-width: 2.6em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.metric-disk-error .metric-value {
+  color: var(--muted);
+}
+
+.metrics-stale {
+  opacity: 0.72;
+}
+
+.metrics-stale-note {
+  margin-top: 1px;
+  color: #b45309;
+  font-size: 11px;
+  line-height: 1.3;
+  cursor: help;
+}
+
+.metrics-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.metrics-status-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted-light);
+}
+
+.metrics-status-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.metrics-status-text {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.metrics-status-detail {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.metrics-status-error .metrics-status-text,
+.metrics-status-unsupported .metrics-status-text,
+.metrics-status-incomplete .metrics-status-text {
+  color: #b45309;
+}
+
+.metrics-status-error .metrics-status-icon,
+.metrics-status-unsupported .metrics-status-icon,
+.metrics-status-incomplete .metrics-status-icon {
+  color: #d97706;
+}
+
+.metrics-status-pending .metrics-status-text {
+  color: var(--muted);
+}
+
+/* 服务器表单：资源监控区域 */
+.monitor-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.monitor-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+.monitor-mounts-field textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-mono);
+}
+
+.monitor-mounts-field textarea.is-disabled {
+  background: var(--surface-muted);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+  #server-table tr.server-row {
+    grid-template-areas:
+      "select main trust"
+      "select address auth"
+      "metrics metrics metrics"
+      "actions actions actions";
+  }
+
+  #server-table .server-cell-metrics {
+    grid-area: metrics;
+    min-width: 0;
+    width: 100%;
+    margin-top: 2px;
+    padding: 8px 0 2px !important;
+    border-top: 1px dashed var(--border) !important;
+  }
+
+  #server-table .metric-row.metric-disk {
+    grid-template-columns: 16px auto minmax(40px, 1fr) auto;
+  }
+
+  #server-table .metric-mount {
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

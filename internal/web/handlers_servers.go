@@ -104,6 +104,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, sess *a
 	data.ServerGroups = groupServers(servers)
 	data.HasNamedServerGroups = hasNamedServerGroups(data.ServerGroups)
 	data.ProjectCount = len(s.store.ListProjectsForUser(user))
+	data.Metrics = buildMetricsViewMap(s.monitor.EnsureProject(project.ID, false))
 	data.MaxTerminalTabs = s.store.TerminalConfig().MaxTabs
 	if data.MaxTerminalTabs <= 0 {
 		data.MaxTerminalTabs = config.DefaultTerminalMaxTabs
@@ -137,6 +138,8 @@ func (s *Server) handleServerNew(w http.ResponseWriter, r *http.Request, sess *a
 		"username":            "",
 		"auth_type":           string(config.AuthPassword),
 		"account_description": "",
+		"monitor_enabled":     "1",
+		"disk_mounts":         "",
 	}
 	s.renderServerForm(w, r, sess, user, project, nil, false, form, "", http.StatusOK)
 }
@@ -495,6 +498,10 @@ func (s *Server) renderServerAccountForm(w http.ResponseWriter, r *http.Request,
 
 // serverFormValues 将服务器配置转换为表单回填值。
 func serverFormValues(server *config.Server) map[string]string {
+	monitorEnabled := ""
+	if server.MonitoringEnabled() {
+		monitorEnabled = "1"
+	}
 	return map[string]string{
 		"name":               server.Name,
 		"group":              server.Group,
@@ -502,6 +509,8 @@ func serverFormValues(server *config.Server) map[string]string {
 		"port":               strconv.Itoa(server.Port),
 		"description":        server.Description,
 		"default_account_id": server.DefaultAccountID,
+		"monitor_enabled":    monitorEnabled,
+		"disk_mounts":        strings.Join(server.DiskMounts, "\n"),
 	}
 }
 
@@ -521,6 +530,10 @@ func serverFormFromRequest(r *http.Request) map[string]string {
 	if authType == "" {
 		authType = string(config.AuthPassword)
 	}
+	monitorEnabled := ""
+	if r.PostFormValue("monitor_enabled") != "" {
+		monitorEnabled = "1"
+	}
 	return map[string]string{
 		"name":                strings.TrimSpace(r.PostFormValue("name")),
 		"group":               strings.TrimSpace(r.PostFormValue("group")),
@@ -531,6 +544,8 @@ func serverFormFromRequest(r *http.Request) map[string]string {
 		"username":            strings.TrimSpace(r.PostFormValue("username")),
 		"auth_type":           authType,
 		"account_description": strings.TrimSpace(r.PostFormValue("account_description")),
+		"monitor_enabled":     monitorEnabled,
+		"disk_mounts":         r.PostFormValue("disk_mounts"),
 	}
 }
 
@@ -553,12 +568,19 @@ func serverInputFromRequest(r *http.Request) (config.ServerInput, error) {
 	if err != nil {
 		return config.ServerInput{}, err
 	}
+	mounts, err := config.ParseDiskMountsInput(r.PostFormValue("disk_mounts"))
+	if err != nil {
+		return config.ServerInput{}, err
+	}
+	monitorEnabled := r.PostFormValue("monitor_enabled") != ""
 	return config.ServerInput{
-		Name:        strings.TrimSpace(r.PostFormValue("name")),
-		Group:       strings.TrimSpace(r.PostFormValue("group")),
-		Host:        strings.TrimSpace(r.PostFormValue("host")),
-		Port:        port,
-		Description: strings.TrimSpace(r.PostFormValue("description")),
+		Name:           strings.TrimSpace(r.PostFormValue("name")),
+		Group:          strings.TrimSpace(r.PostFormValue("group")),
+		Host:           strings.TrimSpace(r.PostFormValue("host")),
+		Port:           port,
+		Description:    strings.TrimSpace(r.PostFormValue("description")),
+		MonitorEnabled: &monitorEnabled,
+		DiskMounts:     mounts,
 	}, nil
 }
 

@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 
 	"ssh-console-x/internal/auth"
 	"ssh-console-x/internal/config"
+	"ssh-console-x/internal/sshx"
 )
 
 const (
@@ -347,7 +347,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 	outputFlow := newTerminalOutputFlow(terminalOutputFlowLimit)
 	defer outputFlow.close()
 
-	client, err := s.dialSSH(projectID, server, account)
+	client, err := s.dialSSH(ctx, projectID, server, account)
 	if err != nil {
 		writer.sendError(err.Error())
 		return err
@@ -402,6 +402,11 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			return errors.New(message)
 		}
 		cwdFallback = true
+	}
+
+	// 终端成功连接后标记该服务器需要重新检测，下次查看服务器列表时探测一次。
+	if s.monitor != nil {
+		s.monitor.MarkRecheck(projectID, server.ID)
 	}
 
 	var tctx *terminalContext
@@ -628,44 +633,25 @@ func (s *Server) pushTerminalCwd(tctx *terminalContext, writer *wsWriter) {
 }
 
 // dialSSH 根据服务器与登录账号配置建立 SSH 客户端连接。
-func (s *Server) dialSSH(projectID string, server *config.Server, account *config.ServerAccount) (*ssh.Client, error) {
+// 首次连接采用 TOFU（首次使用即信任）策略：握手与认证全部成功后再持久化指纹，
+// 避免认证失败时提前信任了不可靠的主机密钥。
+func (s *Server) dialSSH(ctx context.Context, projectID string, server *config.Server, account *config.ServerAccount) (*ssh.Client, error) {
 	if account == nil {
 		return nil, config.ErrAccountNotFound
 	}
-	var authMethods []ssh.AuthMethod
-	switch account.AuthType {
-	case config.AuthPassword:
-		if account.Password == "" {
-			return nil, errors.New("该登录账号尚未配置登录密码，请先在账号编辑页面填写")
-		}
-		password := account.Password
-		authMethods = append(authMethods,
-			ssh.Password(password),
-			ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
-				answers := make([]string, len(questions))
-				for i := range answers {
-					answers[i] = password
-				}
-				return answers, nil
-			}),
-		)
-	case config.AuthPrivateKey:
-		signer, err := parsePrivateKey([]byte(account.PrivateKey), account.Passphrase)
-		if err != nil {
-			return nil, fmt.Errorf("解析私钥失败：%w", err)
-		}
-		authMethods = append(authMethods, ssh.PublicKeys(signer))
-	default:
-		return nil, errors.New("不支持的 SSH 认证方式")
+	auth := sshx.Auth{
+		Username:   account.Username,
+		AuthType:   account.AuthType,
+		Password:   account.Password,
+		PrivateKey: account.PrivateKey,
+		Passphrase: account.Passphrase,
 	}
 
-	// 首次连接采用 TOFU（首次使用即信任）策略：握手与认证全部成功后再持久化指纹，
-	// 避免认证失败时提前信任了不可靠的主机密钥。
 	var firstSeenFingerprint string
 	hostKeyCallback := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		fingerprint := ssh.FingerprintSHA256(key)
 		if server.HostKeyFingerprint != "" {
-			return verifyHostKeyFingerprint(server.HostKeyFingerprint, fingerprint)
+			return sshx.VerifyHostKeyFingerprint(server.HostKeyFingerprint, fingerprint)
 		}
 		// 快照指纹为空时，按服务器串行化首次信任决策，并重新读取库中当前指纹，
 		// 避免并发首次连接时分别信任不同指纹。
@@ -677,77 +663,34 @@ func (s *Server) dialSSH(projectID string, server *config.Server, account *confi
 			return fmt.Errorf("读取服务器配置失败：%w", err)
 		}
 		if current.HostKeyFingerprint != "" {
-			return verifyHostKeyFingerprint(current.HostKeyFingerprint, fingerprint)
+			return sshx.VerifyHostKeyFingerprint(current.HostKeyFingerprint, fingerprint)
 		}
 		firstSeenFingerprint = fingerprint
 		return nil
 	}
 
 	address := net.JoinHostPort(server.Host, strconv.Itoa(server.Port))
-	dialer := net.Dialer{Timeout: sshDialTimeout}
-	rawConn, err := dialer.Dial("tcp", address)
+	client, err := sshx.DialContext(ctx, address, auth, hostKeyCallback, sshDialTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("无法连接到 %s：%w", address, err)
-	}
-	clientConfig := &ssh.ClientConfig{
-		User:            account.Username,
-		Auth:            authMethods,
-		HostKeyCallback: hostKeyCallback,
-		Timeout:         sshDialTimeout,
-	}
-	conn, channels, requests, err := ssh.NewClientConn(rawConn, address, clientConfig)
-	if err != nil {
-		_ = rawConn.Close()
-		return nil, fmt.Errorf("SSH 握手失败：%w", err)
+		return nil, err
 	}
 	if firstSeenFingerprint != "" {
 		current, recorded, err := s.store.RecordHostKeyFingerprint(projectID, server.ID, firstSeenFingerprint)
 		if err != nil {
-			_ = conn.Close()
+			_ = client.Close()
 			return nil, fmt.Errorf("保存主机密钥指纹失败：%w", err)
 		}
 		if !recorded {
 			// 并发首次连接中另一连接已写入指纹：必须与本次接受的指纹一致，否则拒绝连接。
-			if verifyErr := verifyHostKeyFingerprint(current, firstSeenFingerprint); verifyErr != nil {
-				_ = conn.Close()
+			if verifyErr := sshx.VerifyHostKeyFingerprint(current, firstSeenFingerprint); verifyErr != nil {
+				_ = client.Close()
 				return nil, verifyErr
 			}
 		} else {
 			log.Printf("首次连接主机 %s，已信任主机密钥指纹：%s", address, firstSeenFingerprint)
 		}
 	}
-	return ssh.NewClient(conn, channels, requests), nil
-}
-
-// verifyHostKeyFingerprint 以常量时间比较已保存与当前主机密钥指纹，不一致时返回中文错误。
-func verifyHostKeyFingerprint(saved, current string) error {
-	if subtle.ConstantTimeCompare([]byte(saved), []byte(current)) != 1 {
-		return fmt.Errorf("主机密钥指纹不匹配（已保存：%s，当前：%s），可能存在中间人攻击；如确认服务器更换了密钥，请在编辑页面重置主机密钥指纹", saved, current)
-	}
-	return nil
-}
-
-// parsePrivateKey 解析私钥，支持带口令的加密私钥。
-func parsePrivateKey(keyData []byte, passphrase string) (ssh.Signer, error) {
-	if strings.TrimSpace(string(keyData)) == "" {
-		return nil, errors.New("私钥内容为空")
-	}
-	signer, err := ssh.ParsePrivateKey(keyData)
-	if err == nil {
-		return signer, nil
-	}
-	var missing *ssh.PassphraseMissingError
-	if errors.As(err, &missing) {
-		if passphrase == "" {
-			return nil, errors.New("私钥已加密，请填写私钥口令")
-		}
-		signer, err = ssh.ParsePrivateKeyWithPassphrase(keyData, []byte(passphrase))
-		if err != nil {
-			return nil, errors.New("私钥口令错误或私钥格式无效")
-		}
-		return signer, nil
-	}
-	return nil, errors.New("私钥格式无效，请确认粘贴了完整的私钥内容")
+	return client, nil
 }
 
 // waitWithTimeout 最多等待指定时间让 WaitGroup 完成。

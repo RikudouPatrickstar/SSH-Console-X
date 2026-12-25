@@ -220,8 +220,293 @@
     }
   });
 
+  // ===== 服务器列表资源使用率监控：按需轮询、刷新与单元格更新 =====
+  var METRICS_ICON_CPU = '<svg class="metric-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"></rect><path d="M6.5 1.8v2.2M9.5 1.8v2.2M6.5 12v2.2M9.5 12v2.2M1.8 6.5h2.2M1.8 9.5h2.2M12 6.5h2.2M12 9.5h2.2"></path></svg>';
+  var METRICS_ICON_MEM = '<svg class="metric-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="7" rx="1.2"></rect><path d="M4.5 7v2M7.5 7v2M10.5 7v2M4 11.5v1.8M8 11.5v1.8M12 11.5v1.8"></path></svg>';
+  var METRICS_ICON_DISK = '<svg class="metric-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="4" rx="5" ry="2.2"></ellipse><path d="M3 4v4c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V4M3 8v4c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V8"></path></svg>';
+  var METRICS_ICON_STATUS = '<svg class="metrics-status-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 14 13H2L8 2.2Z"></path><path d="M8 6.2v3.2M8 11.4h.01"></path></svg>';
+
+  function escapeMetricsHTML(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function metricsPercentText(value) {
+    if (typeof value !== 'number' || !isFinite(value)) {
+      return '—';
+    }
+    var rounded = Math.round(value * 10) / 10;
+    var text = rounded.toFixed(1);
+    if (text.slice(-2) === '.0') {
+      text = text.slice(0, -2);
+    }
+    return text + '%';
+  }
+
+  function metricsPercentWidth(value) {
+    if (typeof value !== 'number' || !isFinite(value)) {
+      return 0;
+    }
+    return Math.max(0, Math.min(100, Math.round(value)));
+  }
+
+  function metricsLevel(value) {
+    if (value >= 80) {
+      return 'red';
+    }
+    if (value >= 60) {
+      return 'yellow';
+    }
+    return 'green';
+  }
+
+  function metricsBytesText(bytes) {
+    if (typeof bytes !== 'number' || !isFinite(bytes) || bytes < 0) {
+      return '0 B';
+    }
+    var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var value = bytes;
+    var index = 0;
+    while (value >= 1024 && index < units.length - 1) {
+      value = value / 1024;
+      index++;
+    }
+    if (index === 0) {
+      return Math.round(value) + ' B';
+    }
+    return value.toFixed(1) + ' ' + units[index];
+  }
+
+  function metricsStatusText(status, errorMessage) {
+    switch (status) {
+      case 'disabled':
+        return { label: '监控已关闭', detail: '已在服务器或全局设置中关闭资源监控' };
+      case 'untrusted':
+        return { label: '待首次连接', detail: '主机尚未信任，终端首次连接后将开始监控' };
+      case 'no_account':
+        return { label: '未配置账号', detail: '请先为该服务器配置默认登录账号' };
+      case 'incomplete':
+        return { label: '账号凭据不完整', detail: '请检查登录密码、私钥内容或私钥口令' };
+      case 'unsupported':
+        return { label: '不支持', detail: '远端系统不支持或缺少可读的 /proc/stat' };
+      case 'pending':
+        return { label: '检测中', detail: '正在采集资源使用率…' };
+      case 'error':
+        return { label: '采集失败', detail: errorMessage || '无法采集资源使用率' };
+      default:
+        return { label: '检测中', detail: '正在采集资源使用率…' };
+    }
+  }
+
+  function renderMetricsStatusBlock(statusCode, label, detail) {
+    return '<div class="metrics-status metrics-status-' + escapeMetricsHTML(statusCode) + '">' +
+      METRICS_ICON_STATUS +
+      '<div class="metrics-status-body"><span class="metrics-status-text">' + escapeMetricsHTML(label) + '</span>' +
+      (detail ? '<span class="metrics-status-detail">' + escapeMetricsHTML(detail) + '</span>' : '') +
+      '</div></div>';
+  }
+
+  function renderMetricsCell(metrics) {
+    if (!metrics || (metrics.status !== 'ok' && metrics.status !== 'error')) {
+      var status = (metrics && metrics.status) || 'pending';
+      var info = metricsStatusText(status, metrics && metrics.error);
+      return renderMetricsStatusBlock(status, info.label, info.detail);
+    }
+    if (typeof metrics.cpuPercent !== 'number' || typeof metrics.memPercent !== 'number') {
+      var errorInfo = metricsStatusText('error', metrics.error);
+      return renderMetricsStatusBlock('error', errorInfo.label, errorInfo.detail);
+    }
+    var stale = metrics.status === 'error';
+    var cpu = metrics.cpuPercent;
+    var mem = metrics.memPercent;
+    var cpuLabel = 'CPU 使用率 ' + metricsPercentText(cpu);
+    var memLabel = '内存已用 ' + metricsBytesText(metrics.memUsed) + ' / ' + metricsBytesText(metrics.memTotal) + '（' + metricsPercentText(mem) + '）';
+    var html = '<div class="metrics-list' + (stale ? ' metrics-stale' : '') + '"' + (stale ? ' title="' + escapeMetricsHTML(metrics.error || '') + '"' : '') + '>';
+    html += '<div class="metric-row metric-cpu" role="img" aria-label="' + escapeMetricsHTML(cpuLabel) + '" title="' + escapeMetricsHTML(cpuLabel) + '">' +
+      METRICS_ICON_CPU +
+      '<span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-' + metricsLevel(cpu) + '" style="width: ' + metricsPercentWidth(cpu) + '%"></span></span>' +
+      '<span class="metric-value">' + escapeMetricsHTML(metricsPercentText(cpu)) + '</span></div>';
+    html += '<div class="metric-row metric-mem" role="img" aria-label="' + escapeMetricsHTML(memLabel) + '" title="' + escapeMetricsHTML(memLabel) + '">' +
+      METRICS_ICON_MEM +
+      '<span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-' + metricsLevel(mem) + '" style="width: ' + metricsPercentWidth(mem) + '%"></span></span>' +
+      '<span class="metric-value">' + escapeMetricsHTML(metricsPercentText(mem)) + '</span></div>';
+    var disks = Array.isArray(metrics.disks) ? metrics.disks : [];
+    disks.forEach(function (disk, index) {
+      var mount = disk && disk.mount ? String(disk.mount) : '';
+      var hasError = Boolean(disk && disk.error);
+      var percent = disk ? disk.percent : 0;
+      var aria;
+      var tooltip;
+      var valueText;
+      if (hasError) {
+        valueText = '—';
+        aria = '磁盘 ' + mount + ' 采集失败：' + disk.error;
+        tooltip = disk.error;
+      } else {
+        valueText = metricsPercentText(percent);
+        aria = '磁盘 ' + mount + ' 使用率 ' + valueText + '，已用 ' + metricsBytesText(disk.used) + ' / ' + metricsBytesText(disk.total);
+        tooltip = aria;
+      }
+      html += '<div class="metric-row metric-disk' + (hasError ? ' metric-disk-error' : '') + '" role="img" aria-label="' + escapeMetricsHTML(aria) + '" title="' + escapeMetricsHTML(tooltip) + '">' +
+        (index === 0 ? METRICS_ICON_DISK : '<span class="metric-icon metric-icon-spacer" aria-hidden="true"></span>') +
+        '<span class="metric-mount" title="' + escapeMetricsHTML(mount) + '">' + escapeMetricsHTML(mount) + '</span>' +
+        (hasError ? '<span class="metric-bar metric-bar-empty" aria-hidden="true"></span>' : '<span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-' + metricsLevel(percent) + '" style="width: ' + metricsPercentWidth(percent) + '%"></span></span>') +
+        '<span class="metric-value">' + escapeMetricsHTML(valueText) + '</span></div>';
+    });
+    if (stale) {
+      html += '<div class="metrics-stale-note" title="' + escapeMetricsHTML(metrics.error || '') + '">数据已过期</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function initResourceMetrics() {
+    var table = document.getElementById('server-table');
+    if (!table) {
+      return;
+    }
+    var projectID = table.getAttribute('data-metrics-project');
+    if (!projectID) {
+      return;
+    }
+    var refreshButton = document.getElementById('metrics-refresh-button');
+    var endpoint = '/api/projects/' + encodeURIComponent(projectID) + '/metrics';
+    var timer = null;
+    var inFlight = false;
+    var stopped = false;
+
+    var applyMetrics = function (payload) {
+      if (!payload || !payload.servers) {
+        return;
+      }
+      table.querySelectorAll('[data-metrics-server]').forEach(function (cell) {
+        var serverID = cell.getAttribute('data-metrics-server');
+        var item = payload.servers[serverID];
+        if (!item) {
+          return;
+        }
+        cell.setAttribute('data-status', item.status || 'pending');
+        cell.innerHTML = renderMetricsCell(item);
+      });
+    };
+
+    var scheduleMetrics = function (seconds) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (stopped || document.visibilityState === 'hidden') {
+        return;
+      }
+      var delaySeconds = Number(seconds);
+      if (!isFinite(delaySeconds)) {
+        delaySeconds = 15;
+      }
+      delaySeconds = Math.max(2, Math.min(15, delaySeconds));
+      timer = setTimeout(function () {
+        fetchMetrics(false);
+      }, delaySeconds * 1000);
+    };
+
+    var fetchMetrics = function (force) {
+      if (stopped) {
+        return;
+      }
+      if (inFlight) {
+        return;
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      inFlight = true;
+      if (refreshButton) {
+        refreshButton.disabled = true;
+        refreshButton.classList.add('is-loading');
+      }
+      var url = endpoint + (force ? '?refresh=1' : '');
+      fetch(url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      }).then(function (response) {
+        if (response.status === 401) {
+          window.location.assign('/login');
+          return null;
+        }
+        if (!response.ok) {
+          throw new Error('metrics request failed');
+        }
+        return response.json();
+      }).then(function (payload) {
+        if (!payload) {
+          return;
+        }
+        applyMetrics(payload);
+        scheduleMetrics(payload.pollAfterSeconds);
+      }).catch(function () {
+        scheduleMetrics(15);
+      }).then(function () {
+        inFlight = false;
+        if (refreshButton) {
+          refreshButton.disabled = false;
+          refreshButton.classList.remove('is-loading');
+        }
+      });
+    };
+
+    if (refreshButton) {
+      refreshButton.addEventListener('click', function () {
+        fetchMetrics(true);
+      });
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        return;
+      }
+      fetchMetrics(false);
+    });
+    window.addEventListener('pagehide', function () {
+      stopped = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    });
+
+    var hasPending = table.querySelector('[data-status="pending"]') !== null;
+    scheduleMetrics(hasPending ? 2 : 15);
+  }
+
+  // 服务器表单：资源监控开关与挂载点输入框只读联动。
+  function initMonitorForm() {
+    var checkbox = document.getElementById('server-monitor-enabled');
+    var mounts = document.getElementById('server-disk-mounts');
+    if (!checkbox || !mounts) {
+      return;
+    }
+    var syncMonitorFields = function () {
+      var disabled = !checkbox.checked;
+      mounts.readOnly = disabled;
+      mounts.classList.toggle('is-disabled', disabled);
+    };
+    checkbox.addEventListener('change', syncMonitorFields);
+    syncMonitorFields();
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     initPageToasts();
+    initResourceMetrics();
+    initMonitorForm();
     syncAppHeaderHeight();
     var appHeader = document.querySelector('.app-header');
     if (appHeader) {

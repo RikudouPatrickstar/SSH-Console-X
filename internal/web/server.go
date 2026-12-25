@@ -25,6 +25,7 @@ import (
 
 	"ssh-console-x/internal/auth"
 	"ssh-console-x/internal/config"
+	"ssh-console-x/internal/monitor"
 )
 
 //go:embed templates/*.html
@@ -65,6 +66,7 @@ type Server struct {
 	static        http.Handler
 	assetVersion  string
 	terminals     *terminalRegistry
+	monitor       *monitor.Collector
 	// hostKeyMu 与 hostKeyLocks 用于按服务器串行化首次信任（TOFU）决策，避免并发首连竞态。
 	hostKeyMu    sync.Mutex
 	hostKeyLocks map[string]*sync.Mutex
@@ -105,6 +107,16 @@ type pageData struct {
 	ProjectCount int
 	// ProjectPackageMaxMB 是当前配置允许导入的项目迁移包最大大小（MB）。
 	ProjectPackageMaxMB int
+	// Metrics 是按服务器 ID 索引的资源监控展示视图。
+	Metrics map[string]metricsView
+}
+
+// Metric 返回指定服务器的资源监控视图，不存在时返回检测中占位。
+func (d pageData) Metric(serverID string) metricsView {
+	if view, ok := d.Metrics[serverID]; ok {
+		return view
+	}
+	return pendingMetricsView()
 }
 
 // FormValue 安全读取表单回填值，键不存在时返回空字符串。
@@ -171,6 +183,7 @@ func New(store *config.Store) (*Server, error) {
 		static:         http.FileServer(http.FS(staticRoot)),
 		assetVersion:   assetVersion,
 		terminals:      newTerminalRegistry(),
+		monitor:        monitor.New(store),
 	}
 	if !store.Initialized() {
 		// 系统尚未初始化时生成一次性初始化令牌，仅在启动日志中输出，
@@ -184,6 +197,8 @@ func New(store *config.Store) (*Server, error) {
 	}
 	// 配置热加载切换内存快照后，由 Store 在写锁内回调刷新可信代理与登录限流器。
 	store.SetReloadHook(server.applyReloadedConfig)
+	// 业务数据保存或热加载后唤醒资源监控重新对账。
+	store.SetChangeHook(server.monitor.Wake)
 	return server, nil
 }
 
@@ -232,6 +247,10 @@ func (s *Server) applyReloadedConfig(cfg *config.Config) {
 		// 主动停止旧限流器的清理协程，旧锁记录随旧实例一起丢弃。
 		oldLoginStop()
 	}
+	// 唤醒监控采集器重新读取配置与新快照（全局关闭、并发数变化等即时生效）。
+	if s.monitor != nil {
+		s.monitor.Wake()
+	}
 }
 
 // SetupToken 返回尚未初始化系统的一次性初始化令牌；系统已初始化时返回空字符串。
@@ -245,6 +264,9 @@ func (s *Server) SetupToken() string {
 // Close 释放 Web 服务持有的后台资源（例如会话与限流记录定时清理协程）。
 // 服务关闭时会主动断开活跃终端会话并等待其完成注销，便于向浏览器发送结束提示。
 func (s *Server) Close() {
+	if s.monitor != nil {
+		s.monitor.Close()
+	}
 	if s.terminals != nil {
 		s.terminals.shutdownAll()
 		s.terminals.waitEmpty(2 * time.Second)
@@ -340,6 +362,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
 
 	// 终端文件传输接口（使用当前终端会话的 SSH/SFTP 连接）
+	mux.HandleFunc("GET /api/projects/{id}/metrics", s.handleProjectMetrics)
 	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/cwd", s.handleFileCwd)
 	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/list", s.handleFileList)
 	mux.HandleFunc("GET /api/projects/{id}/servers/{serverID}/files/stat", s.handleFileStat)
