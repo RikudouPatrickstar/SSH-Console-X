@@ -377,6 +377,7 @@
     var endpoint = '/api/projects/' + encodeURIComponent(projectID) + '/metrics';
     var timer = null;
     var inFlight = false;
+    var pendingForce = false;
     var stopped = false;
 
     var applyMetrics = function (payload) {
@@ -417,6 +418,9 @@
         return;
       }
       if (inFlight) {
+        if (force) {
+          pendingForce = true;
+        }
         return;
       }
       if (timer) {
@@ -456,6 +460,10 @@
         if (refreshButton) {
           refreshButton.disabled = false;
           refreshButton.classList.remove('is-loading');
+        }
+        if (pendingForce && !stopped) {
+          pendingForce = false;
+          fetchMetrics(true);
         }
       });
     };
