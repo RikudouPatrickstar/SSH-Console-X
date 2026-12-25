@@ -165,11 +165,159 @@ func defaultProjectExchangeConfig() ProjectExchangeConfig {
 	return ProjectExchangeConfig{MaxPackageMB: DefaultProjectExchangeMaxPackageMB}
 }
 
+// 资源使用率监控配置的默认值与取值范围。
+const (
+	// DefaultMonitorIntervalSeconds 是默认采集刷新间隔（秒）。
+	DefaultMonitorIntervalSeconds = 5
+	// MinMonitorIntervalSeconds 与 MaxMonitorIntervalSeconds 是刷新间隔的取值上下限。
+	MinMonitorIntervalSeconds = 2
+	MaxMonitorIntervalSeconds = 300
+	// DefaultMonitorTimeoutSeconds 是默认建连与系统指标读取超时（秒）。
+	DefaultMonitorTimeoutSeconds = 10
+	MinMonitorTimeoutSeconds     = 1
+	MaxMonitorTimeoutSeconds     = 60
+	// DefaultMonitorDiskTimeoutSeconds 是默认单个挂载点 df 超时（秒）。
+	DefaultMonitorDiskTimeoutSeconds = 3
+	MinMonitorDiskTimeoutSeconds     = 1
+	MaxMonitorDiskTimeoutSeconds     = 30
+	// DefaultMonitorConcurrency 是默认并发探测服务器数量。
+	DefaultMonitorConcurrency = 10
+	MinMonitorConcurrency     = 1
+	MaxMonitorConcurrency     = 64
+	// DefaultMonitorIdleCloseSeconds 是默认无页面查看后回收连接的等待时间（秒）。
+	DefaultMonitorIdleCloseSeconds = 60
+	MinMonitorIdleCloseSeconds     = 10
+	MaxMonitorIdleCloseSeconds     = 3600
+	// DefaultMonitorUnsupportedRecheckSeconds 是默认不支持服务器的兜底复检周期（秒），0 表示关闭。
+	DefaultMonitorUnsupportedRecheckSeconds = 86400
+	MinMonitorUnsupportedRecheckSeconds     = 60
+	MaxMonitorUnsupportedRecheckSeconds     = 604800
+)
+
+// MonitorConfig 是资源使用率监控配置，热加载后立即生效。
+type MonitorConfig struct {
+	// Enabled 表示是否启用全局资源监控。
+	Enabled bool `yaml:"enabled"`
+	// IntervalSeconds 是正常状态下每台服务器的采集刷新间隔（秒）。
+	IntervalSeconds int `yaml:"interval_seconds"`
+	// TimeoutSeconds 是 SSH 建连与系统指标读取的超时时间（秒）。
+	TimeoutSeconds int `yaml:"timeout_seconds"`
+	// DiskTimeoutSeconds 是单个挂载点 df 命令的超时时间（秒）。
+	DiskTimeoutSeconds int `yaml:"disk_timeout_seconds"`
+	// Concurrency 是同时探测的服务器数量上限。
+	Concurrency int `yaml:"concurrency"`
+	// IdleCloseSeconds 是连续无页面查看后断开监控连接的等待时间（秒）。
+	IdleCloseSeconds int `yaml:"idle_close_seconds"`
+	// UnsupportedRecheckSeconds 是不支持服务器的兜底复检周期（秒），0 表示关闭。
+	UnsupportedRecheckSeconds int `yaml:"unsupported_recheck_seconds"`
+}
+
+// defaultMonitorConfig 返回默认资源监控配置。
+func defaultMonitorConfig() MonitorConfig {
+	return MonitorConfig{
+		Enabled:                   true,
+		IntervalSeconds:           DefaultMonitorIntervalSeconds,
+		TimeoutSeconds:            DefaultMonitorTimeoutSeconds,
+		DiskTimeoutSeconds:        DefaultMonitorDiskTimeoutSeconds,
+		Concurrency:               DefaultMonitorConcurrency,
+		IdleCloseSeconds:          DefaultMonitorIdleCloseSeconds,
+		UnsupportedRecheckSeconds: DefaultMonitorUnsupportedRecheckSeconds,
+	}
+}
+
+// monitorFileConfig 是 config.yaml 中 monitor 段的解析结构。
+// 所有字段使用指针以区分“未填写”与“显式填写默认值（或 0）”。
+type monitorFileConfig struct {
+	Enabled                   *bool `yaml:"enabled"`
+	IntervalSeconds           *int  `yaml:"interval_seconds"`
+	TimeoutSeconds            *int  `yaml:"timeout_seconds"`
+	DiskTimeoutSeconds        *int  `yaml:"disk_timeout_seconds"`
+	Concurrency               *int  `yaml:"concurrency"`
+	IdleCloseSeconds          *int  `yaml:"idle_close_seconds"`
+	UnsupportedRecheckSeconds *int  `yaml:"unsupported_recheck_seconds"`
+}
+
+// resolveMonitorFileConfig 将配置文件中的监控段补齐默认值并校验取值范围。
+func resolveMonitorFileConfig(file monitorFileConfig) (MonitorConfig, error) {
+	cfg := defaultMonitorConfig()
+	if file.Enabled != nil {
+		cfg.Enabled = *file.Enabled
+	}
+	if file.IntervalSeconds != nil {
+		cfg.IntervalSeconds = *file.IntervalSeconds
+	}
+	if file.TimeoutSeconds != nil {
+		cfg.TimeoutSeconds = *file.TimeoutSeconds
+	}
+	if file.DiskTimeoutSeconds != nil {
+		cfg.DiskTimeoutSeconds = *file.DiskTimeoutSeconds
+	}
+	if file.Concurrency != nil {
+		cfg.Concurrency = *file.Concurrency
+	}
+	if file.IdleCloseSeconds != nil {
+		cfg.IdleCloseSeconds = *file.IdleCloseSeconds
+	}
+	if file.UnsupportedRecheckSeconds != nil {
+		cfg.UnsupportedRecheckSeconds = *file.UnsupportedRecheckSeconds
+	}
+	if err := validateMonitorConfig(cfg); err != nil {
+		return MonitorConfig{}, err
+	}
+	return cfg, nil
+}
+
+// toMonitorFileConfig 将运行期监控配置转换为写入 config.yaml 的结构。
+func toMonitorFileConfig(cfg MonitorConfig) monitorFileConfig {
+	enabled := cfg.Enabled
+	interval := cfg.IntervalSeconds
+	timeout := cfg.TimeoutSeconds
+	diskTimeout := cfg.DiskTimeoutSeconds
+	concurrency := cfg.Concurrency
+	idleClose := cfg.IdleCloseSeconds
+	recheck := cfg.UnsupportedRecheckSeconds
+	return monitorFileConfig{
+		Enabled:                   &enabled,
+		IntervalSeconds:           &interval,
+		TimeoutSeconds:            &timeout,
+		DiskTimeoutSeconds:        &diskTimeout,
+		Concurrency:               &concurrency,
+		IdleCloseSeconds:          &idleClose,
+		UnsupportedRecheckSeconds: &recheck,
+	}
+}
+
+// validateMonitorConfig 校验资源监控配置的取值范围。
+func validateMonitorConfig(cfg MonitorConfig) error {
+	if cfg.IntervalSeconds < MinMonitorIntervalSeconds || cfg.IntervalSeconds > MaxMonitorIntervalSeconds {
+		return fmt.Errorf("监控刷新间隔必须在 %d 到 %d 秒之间", MinMonitorIntervalSeconds, MaxMonitorIntervalSeconds)
+	}
+	if cfg.TimeoutSeconds < MinMonitorTimeoutSeconds || cfg.TimeoutSeconds > MaxMonitorTimeoutSeconds {
+		return fmt.Errorf("监控超时时间必须在 %d 到 %d 秒之间", MinMonitorTimeoutSeconds, MaxMonitorTimeoutSeconds)
+	}
+	if cfg.DiskTimeoutSeconds < MinMonitorDiskTimeoutSeconds || cfg.DiskTimeoutSeconds > MaxMonitorDiskTimeoutSeconds {
+		return fmt.Errorf("监控磁盘超时时间必须在 %d 到 %d 秒之间", MinMonitorDiskTimeoutSeconds, MaxMonitorDiskTimeoutSeconds)
+	}
+	if cfg.Concurrency < MinMonitorConcurrency || cfg.Concurrency > MaxMonitorConcurrency {
+		return fmt.Errorf("监控并发数必须在 %d 到 %d 之间", MinMonitorConcurrency, MaxMonitorConcurrency)
+	}
+	if cfg.IdleCloseSeconds < MinMonitorIdleCloseSeconds || cfg.IdleCloseSeconds > MaxMonitorIdleCloseSeconds {
+		return fmt.Errorf("监控空闲回收时间必须在 %d 到 %d 秒之间", MinMonitorIdleCloseSeconds, MaxMonitorIdleCloseSeconds)
+	}
+	if cfg.UnsupportedRecheckSeconds != 0 &&
+		(cfg.UnsupportedRecheckSeconds < MinMonitorUnsupportedRecheckSeconds || cfg.UnsupportedRecheckSeconds > MaxMonitorUnsupportedRecheckSeconds) {
+		return fmt.Errorf("不支持服务器复检周期必须为 0（关闭）或在 %d 到 %d 秒之间", MinMonitorUnsupportedRecheckSeconds, MaxMonitorUnsupportedRecheckSeconds)
+	}
+	return nil
+}
+
 // Config 是运行时的内存配置，聚合服务静态配置与业务数据。
-// 持久化时拆分为 config.yaml（Server、Log、Terminal、ProjectExchange）与 data.yaml（Users、Projects）。
+// 持久化时拆分为 config.yaml（Server、Monitor、Log、Terminal、ProjectExchange）与 data.yaml（Users、Projects）。
 type Config struct {
 	// Server 保存 HTTP 服务配置。
 	Server ServerConfig `yaml:"server"`
+	// Monitor 保存资源使用率监控配置。
+	Monitor MonitorConfig `yaml:"monitor"`
 	// Log 保存日志持久化配置。
 	Log LogConfig `yaml:"log"`
 	// Terminal 保存终端页面配置。
@@ -185,9 +333,12 @@ type Config struct {
 // configFile 是 config.yaml 的持久化结构，只保存可由用户手动维护的静态配置。
 type configFile struct {
 	Server          ServerConfig          `yaml:"server"`
+	Monitor         monitorFileConfig     `yaml:"monitor"`
 	Log             LogConfig             `yaml:"log"`
 	Terminal        TerminalConfig        `yaml:"terminal"`
 	ProjectExchange ProjectExchangeConfig `yaml:"project_exchange"`
+	// MonitorConfig 保存 monitor 段补齐默认值并校验后的运行期配置，不参与序列化。
+	MonitorConfig MonitorConfig `yaml:"-"`
 }
 
 // dataFile 是 data.yaml 的持久化结构，保存由系统自动维护的用户、项目与服务器配置。
@@ -227,17 +378,21 @@ const MaxServerAccounts = 20
 // Server 表示一台 SSH 服务器及其可用的登录账号列表。
 // 主机密钥指纹属于服务器（host:port），所有登录账号共享；登录凭据保存在各自的 ServerAccount 中。
 type Server struct {
-	ID                 string           `yaml:"id"`
-	Name               string           `yaml:"name"`
-	Group              string           `yaml:"group,omitempty"`
-	Host               string           `yaml:"host"`
-	Port               int              `yaml:"port"`
-	HostKeyFingerprint string           `yaml:"host_key_fingerprint,omitempty"`
-	Description        string           `yaml:"description,omitempty"`
-	Accounts           []*ServerAccount `yaml:"accounts"`
-	DefaultAccountID   string           `yaml:"default_account_id"`
-	CreatedAt          time.Time        `yaml:"created_at"`
-	UpdatedAt          time.Time        `yaml:"updated_at"`
+	ID                 string `yaml:"id"`
+	Name               string `yaml:"name"`
+	Group              string `yaml:"group,omitempty"`
+	Host               string `yaml:"host"`
+	Port               int    `yaml:"port"`
+	HostKeyFingerprint string `yaml:"host_key_fingerprint,omitempty"`
+	Description        string `yaml:"description,omitempty"`
+	// MonitorEnabled 表示是否为该服务器开启资源监控；nil 表示默认开启。
+	MonitorEnabled *bool `yaml:"monitor_enabled,omitempty"`
+	// DiskMounts 保存需要统计使用率的磁盘挂载点；为空表示默认统计 "/"。
+	DiskMounts       []string         `yaml:"disk_mounts,omitempty"`
+	Accounts         []*ServerAccount `yaml:"accounts"`
+	DefaultAccountID string           `yaml:"default_account_id"`
+	CreatedAt        time.Time        `yaml:"created_at"`
+	UpdatedAt        time.Time        `yaml:"updated_at"`
 }
 
 // ServerAccount 表示服务器上的一个 SSH 登录账号及其认证凭据。
@@ -290,13 +445,36 @@ func (s *Server) AccountByID(accountID string) *ServerAccount {
 	return nil
 }
 
+// MaxDiskMounts 是单台服务器允许配置的最大监控挂载点数量。
+const MaxDiskMounts = 8
+
+// maxDiskMountBytes 是单个挂载点允许的最大字节长度。
+const maxDiskMountBytes = 512
+
 // ServerInput 是创建或修改服务器主机信息时提交的数据，不包含任何登录凭据。
 type ServerInput struct {
-	Name        string
-	Group       string
-	Host        string
-	Port        int
-	Description string
+	Name           string
+	Group          string
+	Host           string
+	Port           int
+	Description    string
+	MonitorEnabled *bool
+	DiskMounts     []string
+}
+
+// MonitoringEnabled 判断该服务器是否开启资源监控；未设置时默认开启。
+func (s *Server) MonitoringEnabled() bool {
+	return s == nil || s.MonitorEnabled == nil || *s.MonitorEnabled
+}
+
+// EffectiveDiskMounts 返回服务器生效的监控挂载点列表，未配置时默认为 ["/"]。
+func (s *Server) EffectiveDiskMounts() []string {
+	if s == nil || len(s.DiskMounts) == 0 {
+		return []string{"/"}
+	}
+	result := make([]string, len(s.DiskMounts))
+	copy(result, s.DiskMounts)
+	return result
 }
 
 // ServerAccountInput 是新增或修改服务器登录账号时提交的数据。
@@ -317,6 +495,7 @@ func clone(c *Config) *Config {
 	}
 	return &Config{
 		Server:          cloneServerConfig(c.Server),
+		Monitor:         c.Monitor,
 		Log:             c.Log,
 		Terminal:        c.Terminal,
 		ProjectExchange: c.ProjectExchange,
@@ -361,6 +540,13 @@ func cloneServer(s *Server) *Server {
 		return nil
 	}
 	copied := *s
+	if s.MonitorEnabled != nil {
+		enabled := *s.MonitorEnabled
+		copied.MonitorEnabled = &enabled
+	}
+	if s.DiskMounts != nil {
+		copied.DiskMounts = append([]string(nil), s.DiskMounts...)
+	}
 	if s.Accounts != nil {
 		copied.Accounts = make([]*ServerAccount, len(s.Accounts))
 		for i, account := range s.Accounts {

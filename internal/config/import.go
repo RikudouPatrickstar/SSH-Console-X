@@ -144,6 +144,8 @@ func buildImportedProject(name, description string, servers []preparedImportedSe
 			Port:               normalized.Port,
 			HostKeyFingerprint: item.HostKeyFingerprint,
 			Description:        normalized.Description,
+			MonitorEnabled:     cloneBoolPointer(normalized.MonitorEnabled),
+			DiskMounts:         normalized.DiskMounts,
 			Accounts:           accounts,
 			DefaultAccountID:   accounts[item.DefaultAccountIndex].ID,
 			CreatedAt:          now,

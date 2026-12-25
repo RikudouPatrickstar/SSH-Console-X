@@ -22,6 +22,8 @@ const (
 	ExternalCSVHeaderDefault       = "默认"
 	ExternalCSVHeaderServerNote    = "服务器备注"
 	ExternalCSVHeaderAccountNote   = "账号备注"
+	ExternalCSVHeaderMonitor       = "资源监控"
+	ExternalCSVHeaderDiskMounts    = "监控磁盘挂载点"
 	externalCSVMaxRows             = 5000
 	externalCSVMaxServers          = 500
 	externalCSVMaxAccounts         = 2000
@@ -86,6 +88,8 @@ const (
 	externalColDefault
 	externalColServerNote
 	externalColAccountNote
+	externalColMonitor
+	externalColDiskMounts
 )
 
 var externalCSVHeaders = map[string]externalCSVColumn{
@@ -98,6 +102,8 @@ var externalCSVHeaders = map[string]externalCSVColumn{
 	ExternalCSVHeaderDefault:     externalColDefault,
 	ExternalCSVHeaderServerNote:  externalColServerNote,
 	ExternalCSVHeaderAccountNote: externalColAccountNote,
+	ExternalCSVHeaderMonitor:     externalColMonitor,
+	ExternalCSVHeaderDiskMounts:  externalColDiskMounts,
 }
 
 type externalCSVRow struct {
@@ -109,15 +115,17 @@ type externalCSVRow struct {
 }
 
 type externalCSVRowKey struct {
-	Name          string
-	Group         string
-	Host          string
-	Port          int
-	ServerNote    string
-	Username      string
-	Password      string
-	AccountNote   string
-	DefaultMarked bool
+	Name           string
+	Group          string
+	Host           string
+	Port           int
+	ServerNote     string
+	Username       string
+	Password       string
+	AccountNote    string
+	DefaultMarked  bool
+	MonitorEnabled bool
+	DiskMounts     string
 }
 
 // ParseExternalServerCSV 解析、规范化并校验外部服务器清单 CSV。
@@ -170,11 +178,13 @@ func ParseExternalServerCSV(data []byte) (*ExternalCSVImport, error) {
 		if !ok {
 			continue
 		}
+		monitorEnabled := row.server.MonitorEnabled == nil || *row.server.MonitorEnabled
 		key := externalCSVRowKey{
 			Name: row.server.Name, Group: row.server.Group, Host: row.server.Host,
 			Port: row.server.Port, ServerNote: row.server.Description,
 			Username: row.account.Username, Password: row.account.Password,
 			AccountNote: row.account.Description, DefaultMarked: row.defaultAccount,
+			MonitorEnabled: monitorEnabled, DiskMounts: strings.Join(row.server.DiskMounts, "\x00"),
 		}
 		if _, exists := seenRows[key]; exists {
 			duplicates++
@@ -290,9 +300,33 @@ func normalizeExternalCSVRow(record []string, columns []externalCSVColumn, line 
 		defaultedPassword = false
 	}
 
+	var monitorEnabled *bool
+	if rawMonitor := strings.TrimSpace(values[externalColMonitor]); rawMonitor != "" {
+		switch strings.ToLower(rawMonitor) {
+		case "是", "true", "1", "开启":
+			value := true
+			monitorEnabled = &value
+		case "否", "false", "0", "关闭":
+			value := false
+			monitorEnabled = &value
+		default:
+			problems.add("第 %d 行“%s”只能填写“是”“否”或留空", line, ExternalCSVHeaderMonitor)
+			return externalCSVRow{}, false
+		}
+	}
+	var mounts []string
+	if rawMounts, exists := values[externalColDiskMounts]; exists && strings.TrimSpace(rawMounts) != "" {
+		parsed, err := ParseDiskMountsInput(rawMounts)
+		if err != nil {
+			problems.add("第 %d 行“%s”无效：%s", line, ExternalCSVHeaderDiskMounts, err.Error())
+			return externalCSVRow{}, false
+		}
+		mounts = parsed
+	}
 	server, err := normalizeServerInput(ServerInput{
 		Name: values[externalColName], Group: values[externalColGroup],
 		Host: values[externalColHost], Port: port, Description: values[externalColServerNote],
+		MonitorEnabled: monitorEnabled, DiskMounts: mounts,
 	})
 	if err != nil {
 		problems.add("第 %d 行服务器信息无效：%s", line, err.Error())
@@ -346,6 +380,10 @@ func groupExternalCSVRows(rows []externalCSVRow, problems *externalCSVProblems) 
 				problems.add("第 %d 行与第 %d 行属于同名服务器“%s”，但主机、端口或服务器备注不一致", row.line, builder.line, row.server.Name)
 				continue
 			}
+			if !monitorEnabledEqual(existing.MonitorEnabled, row.server.MonitorEnabled) || !stringSlicesEqual(existing.DiskMounts, row.server.DiskMounts) {
+				problems.add("第 %d 行与第 %d 行属于同名服务器“%s”，但资源监控设置不一致", row.line, builder.line, row.server.Name)
+				continue
+			}
 			lowerName := strings.ToLower(row.account.Username)
 			if firstLine, exists := builder.usernames[lowerName]; exists {
 				problems.add("第 %d 行与第 %d 行的用户名“%s”重复，但配置不同", row.line, firstLine, row.account.Username)
@@ -397,4 +435,24 @@ func groupExternalCSVRows(rows []externalCSVRow, problems *externalCSVProblems) 
 		defaultedAccounts += builder.defaultedPass
 	}
 	return servers, defaultedAccounts
+}
+
+// monitorEnabledEqual 判断两个监控开关指针是否等价（nil 视为默认开启）。
+func monitorEnabledEqual(left, right *bool) bool {
+	leftValue := left == nil || *left
+	rightValue := right == nil || *right
+	return leftValue == rightValue
+}
+
+// stringSlicesEqual 判断两个字符串切片是否长度与内容完全相同。
+func stringSlicesEqual(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }

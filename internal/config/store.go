@@ -55,10 +55,17 @@ const (
 // configFileHeader 是写入 config.yaml 时的说明注释。
 const configFileHeader = `# SSH控制台-X 配置文件
 # 以下配置支持通过 config.yaml.new 触发配置热加载：server.port 与 log.* 只保存并在重启后生效；
-# server.trusted_proxies、server.auth.*、terminal.* 与 project_exchange.* 热加载后立即生效。
+# server.trusted_proxies、server.auth.*、monitor.*、terminal.* 与 project_exchange.* 热加载后立即生效。
 # server.port 为 HTTP 服务监听端口（1-65535），修改后需要重启服务生效。
 # server.trusted_proxies 为可信反向代理的 IP 或 CIDR 列表（例如 ["127.0.0.1", "::1"]），留空时仅使用直连 IP。
 # server.auth.login_* 为登录与修改密码防爆破限流参数，热加载后立即按新参数重建限流器。
+# monitor.enabled 为资源使用率监控全局开关，默认 true。
+# monitor.interval_seconds 为采集刷新间隔（2-300 秒，默认 5）。
+# monitor.timeout_seconds 为建连与系统指标读取超时（1-60 秒，默认 10）。
+# monitor.disk_timeout_seconds 为单个挂载点 df 超时（1-30 秒，默认 3）。
+# monitor.concurrency 为并发探测服务器数量（1-64，默认 10）。
+# monitor.idle_close_seconds 为无页面查看后回收监控连接的等待时间（10-3600 秒，默认 60）。
+# monitor.unsupported_recheck_seconds 为不支持服务器的兜底复检周期（0 关闭，或 60-604800 秒，默认 86400）。
 # log.dir 为日志目录（相对路径基于数据目录的上一级目录解析，与数据目录同级），修改后需要重启服务生效。
 # log.retention_days 为按天生成的日志文件最多保留天数（含当天），修改后需要重启服务生效。
 # terminal.max_tabs 为终端页面一次最多同时打开的服务器标签数（1-30），热加载后立即生效。
@@ -89,12 +96,16 @@ type Store struct {
 	configExisted bool
 	// reloadHook 在配置热加载切换内存快照后由 Store.Reload 在写锁内调用，用于刷新运行时组件。
 	reloadHook func(*Config)
+	// changeHook 在业务数据或配置保存成功后调用，用于唤醒依赖最新快照的后台组件。
+	// 回调不得访问 Store 的读写方法，避免死锁。
+	changeHook func()
 }
 
 // defaultConfig 返回带有默认静态配置与空业务数据的内存配置。
 func defaultConfig() *Config {
 	return &Config{
 		Server:          defaultServerConfig(),
+		Monitor:         defaultMonitorConfig(),
 		Log:             defaultLogConfig(),
 		Terminal:        defaultTerminalConfig(),
 		ProjectExchange: defaultProjectExchangeConfig(),
@@ -146,6 +157,11 @@ func Open(dir string) (*Store, error) {
 			return nil, fmt.Errorf("解析配置文件失败：%w", err)
 		}
 		cfg.Server = loaded.Server
+		monitorCfg, err := resolveMonitorFileConfig(loaded.Monitor)
+		if err != nil {
+			return nil, fmt.Errorf("解析配置文件失败：%w", err)
+		}
+		cfg.Monitor = monitorCfg
 		cfg.Log = loaded.Log
 		cfg.Terminal = loaded.Terminal
 		cfg.ProjectExchange = loaded.ProjectExchange
@@ -194,6 +210,9 @@ func Open(dir string) (*Store, error) {
 		changed = true
 	}
 	normalizeDataSlices(cfg)
+	if err := normalizeServerMonitorFields(cfg); err != nil {
+		return nil, err
+	}
 
 	if err := store.decryptSecrets(cfg); err != nil {
 		return nil, err
@@ -422,6 +441,13 @@ func (s *Store) LogConfig() LogConfig {
 	return s.cfg.Log
 }
 
+// MonitorConfig 返回当前资源监控配置副本。
+func (s *Store) MonitorConfig() MonitorConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.Monitor
+}
+
 // TerminalConfig 返回当前终端配置副本。
 func (s *Store) TerminalConfig() TerminalConfig {
 	s.mu.RLock()
@@ -452,6 +478,14 @@ func (s *Store) SetReloadHook(hook func(*Config)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reloadHook = hook
+}
+
+// SetChangeHook 注册配置或业务数据保存成功后的唤醒回调。
+// 回调会在 Store 写锁外调用，但不得反向访问 Store，避免死锁。
+func (s *Store) SetChangeHook(hook func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.changeHook = hook
 }
 
 // SetServerPort 更新并持久化 HTTP 监听端口，供首次启动自动选择可用端口后写回配置。
@@ -1022,8 +1056,7 @@ func (s *Store) GetServer(projectID, id string) (*Server, error) {
 	}
 	for _, server := range project.Servers {
 		if server.ID == id {
-			copied := *server
-			return &copied, nil
+			return cloneServer(server), nil
 		}
 	}
 	return nil, ErrServerNotFound
@@ -1064,6 +1097,8 @@ func (s *Store) CreateServer(projectID string, input ServerInput, accountInput S
 			Host:             normalized.Host,
 			Port:             normalized.Port,
 			Description:      normalized.Description,
+			MonitorEnabled:   normalized.MonitorEnabled,
+			DiskMounts:       normalized.DiskMounts,
 			Accounts:         []*ServerAccount{account},
 			DefaultAccountID: account.ID,
 			CreatedAt:        now,
@@ -1109,6 +1144,8 @@ func (s *Store) UpdateServer(projectID, id string, input ServerInput, defaultAcc
 			server.Host = normalized.Host
 			server.Port = normalized.Port
 			server.Description = normalized.Description
+			server.MonitorEnabled = normalized.MonitorEnabled
+			server.DiskMounts = normalized.DiskMounts
 			server.DefaultAccountID = defaultAccountID
 			if hostChanged {
 				server.HostKeyFingerprint = ""
@@ -1366,6 +1403,8 @@ func (s *Store) CloneServer(projectID, serverID string) (*Server, error) {
 			Port:               source.Port,
 			HostKeyFingerprint: source.HostKeyFingerprint,
 			Description:        source.Description,
+			MonitorEnabled:     cloneBoolPointer(source.MonitorEnabled),
+			DiskMounts:         append([]string(nil), source.DiskMounts...),
 			Accounts:           accounts,
 			DefaultAccountID:   defaultAccountID,
 			CreatedAt:          now,
@@ -1485,6 +1524,8 @@ func (s *Store) ExportServersToProject(sourceProjectID string, serverIDs []strin
 				Port:               server.Port,
 				HostKeyFingerprint: server.HostKeyFingerprint,
 				Description:        server.Description,
+				MonitorEnabled:     cloneBoolPointer(server.MonitorEnabled),
+				DiskMounts:         append([]string(nil), server.DiskMounts...),
 				Accounts:           accounts,
 				DefaultAccountID:   defaultAccountID,
 				CreatedAt:          now,
@@ -1659,30 +1700,37 @@ func (s *Store) updateEnsureConfig(fn func(*Config) error) error {
 
 func (s *Store) updateInternal(fn func(*Config) error, ensureConfig bool) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	next := clone(s.cfg)
 	if next == nil {
 		next = defaultConfig()
 	}
 	if err := fn(next); err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	// 首次初始化时若 config.yaml 尚不存在，则先写出当前默认静态配置，使三个运行文件齐备。
 	if ensureConfig {
 		if _, err := os.Stat(s.path); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
+				s.mu.Unlock()
 				return fmt.Errorf("检查配置文件失败：%w", err)
 			}
 			if err := s.saveConfig(next); err != nil {
+				s.mu.Unlock()
 				return fmt.Errorf("保存配置文件失败：%w", err)
 			}
 		}
 	}
 	if err := s.saveData(next); err != nil {
+		s.mu.Unlock()
 		return fmt.Errorf("保存数据文件失败：%w", err)
 	}
 	s.cfg = next
+	hook := s.changeHook
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	return nil
 }
 
@@ -1690,6 +1738,7 @@ func (s *Store) updateInternal(fn func(*Config) error, ensureConfig bool) error 
 func (s *Store) saveConfig(c *Config) error {
 	doc := configFile{
 		Server:          cloneServerConfig(c.Server),
+		Monitor:         toMonitorFileConfig(c.Monitor),
 		Log:             c.Log,
 		Terminal:        c.Terminal,
 		ProjectExchange: c.ProjectExchange,
@@ -1871,7 +1920,21 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	if containsControlRune(input.Description) {
 		return input, errors.New("备注不能包含控制字符")
 	}
+	mounts, err := NormalizeDiskMounts(input.DiskMounts)
+	if err != nil {
+		return input, err
+	}
+	input.DiskMounts = mounts
 	return input, nil
+}
+
+// cloneBoolPointer 深拷贝布尔指针，nil 保持为 nil。
+func cloneBoolPointer(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
 }
 
 // normalizeServerAccountInput 校验并整理服务器登录账号输入。

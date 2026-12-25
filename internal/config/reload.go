@@ -80,6 +80,8 @@ type serverDraft struct {
 	Port               int             `yaml:"port"`
 	HostKeyFingerprint string          `yaml:"host_key_fingerprint,omitempty"`
 	Description        string          `yaml:"description,omitempty"`
+	MonitorEnabled     *bool           `yaml:"monitor_enabled,omitempty"`
+	DiskMounts         []string        `yaml:"disk_mounts,omitempty"`
 	Accounts           []*accountDraft `yaml:"accounts"`
 	DefaultAccountID   string          `yaml:"default_account_id"`
 	CreatedAt          time.Time       `yaml:"created_at"`
@@ -141,6 +143,7 @@ func (s *Store) Reload() (*ReloadResult, error) {
 			return nil, formatReloadError(fmt.Errorf("配置校验失败（config.yaml.new）：%w", err), dataNew)
 		}
 		next.Server = loaded.Server
+		next.Monitor = loaded.MonitorConfig
 		next.Log = loaded.Log
 		next.Terminal = loaded.Terminal
 		next.ProjectExchange = loaded.ProjectExchange
@@ -220,6 +223,9 @@ func (s *Store) Reload() (*ReloadResult, error) {
 	s.cfg = next
 	if s.reloadHook != nil {
 		s.reloadHook(next)
+	}
+	if s.changeHook != nil {
+		s.changeHook()
 	}
 
 	// 删除已应用的 .new；删除失败只警告，不重复应用也不会让本次重载失败。
@@ -317,6 +323,11 @@ func parseConfigFileStrict(raw []byte) (configFile, error) {
 	if _, err := normalizeServerConfig(&loaded.Server); err != nil {
 		return loaded, err
 	}
+	monitorCfg, err := resolveMonitorFileConfig(loaded.Monitor)
+	if err != nil {
+		return loaded, err
+	}
+	loaded.MonitorConfig = monitorCfg
 	if _, err := normalizeLogConfig(&loaded.Log); err != nil {
 		return loaded, err
 	}
@@ -365,11 +376,17 @@ func parseDataDraftStrict(raw []byte, key []byte) ([]*User, []*Project, error) {
 				Port:               serverDraft.Port,
 				HostKeyFingerprint: serverDraft.HostKeyFingerprint,
 				Description:        serverDraft.Description,
+				MonitorEnabled:     cloneBoolPointer(serverDraft.MonitorEnabled),
 				DefaultAccountID:   serverDraft.DefaultAccountID,
 				CreatedAt:          serverDraft.CreatedAt,
 				UpdatedAt:          serverDraft.UpdatedAt,
 				Accounts:           []*ServerAccount{},
 			}
+			mounts, err := NormalizeDiskMounts(serverDraft.DiskMounts)
+			if err != nil {
+				return nil, nil, fmt.Errorf("服务器“%s”配置无效：%w", server.Name, err)
+			}
+			server.DiskMounts = mounts
 			for _, accountDraft := range serverDraft.Accounts {
 				if accountDraft == nil {
 					continue
@@ -657,6 +674,9 @@ func validateReloadServerFields(server *Server) error {
 	}
 	if containsControlRune(server.Description) {
 		return errors.New("备注不能包含控制字符")
+	}
+	if _, err := NormalizeDiskMounts(server.DiskMounts); err != nil {
+		return err
 	}
 	return nil
 }

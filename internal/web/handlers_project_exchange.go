@@ -77,6 +77,11 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 				Description: account.Description,
 			})
 		}
+		var monitorEnabled *bool
+		if server.MonitorEnabled != nil {
+			value := *server.MonitorEnabled
+			monitorEnabled = &value
+		}
 		payload.Servers = append(payload.Servers, projectexchange.Server{
 			Name:                server.Name,
 			Group:               server.Group,
@@ -84,6 +89,8 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 			Port:                server.Port,
 			HostKeyFingerprint:  server.HostKeyFingerprint,
 			Description:         server.Description,
+			MonitorEnabled:      monitorEnabled,
+			DiskMounts:          append([]string(nil), server.DiskMounts...),
 			Accounts:            accounts,
 			DefaultAccountIndex: defaultIndex,
 		})
@@ -182,11 +189,13 @@ func importedProjectFromDocument(document *projectexchange.Document) config.Impo
 		}
 		servers = append(servers, config.ImportedServer{
 			Input: config.ServerInput{
-				Name:        server.Name,
-				Group:       server.Group,
-				Host:        server.Host,
-				Port:        server.Port,
-				Description: server.Description,
+				Name:           server.Name,
+				Group:          server.Group,
+				Host:           server.Host,
+				Port:           server.Port,
+				Description:    server.Description,
+				MonitorEnabled: server.MonitorEnabled,
+				DiskMounts:     append([]string(nil), server.DiskMounts...),
 			},
 			Accounts:            accounts,
 			DefaultAccountIndex: server.DefaultAccountIndex,

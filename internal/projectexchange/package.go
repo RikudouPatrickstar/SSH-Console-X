@@ -88,6 +88,8 @@ type Server struct {
 	Port                int       `yaml:"port"`
 	HostKeyFingerprint  string    `yaml:"host_key_fingerprint,omitempty"`
 	Description         string    `yaml:"description,omitempty"`
+	MonitorEnabled      *bool     `yaml:"monitor_enabled,omitempty"`
+	DiskMounts          []string  `yaml:"disk_mounts,omitempty"`
 	Accounts            []Account `yaml:"accounts"`
 	DefaultAccountIndex int       `yaml:"default_account_index"`
 }
