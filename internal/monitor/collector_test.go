@@ -34,9 +34,10 @@ func (c *testClock) Advance(d time.Duration) {
 }
 
 type fakeSource struct {
-	mu       sync.Mutex
-	cfg      config.MonitorConfig
-	projects map[string]*config.Project
+	mu              sync.Mutex
+	cfg             config.MonitorConfig
+	projects        map[string]*config.Project
+	getProjectCalls int
 }
 
 func newFakeSource(project *config.Project) *fakeSource {
@@ -65,11 +66,18 @@ func (s *fakeSource) MonitorConfig() config.MonitorConfig {
 func (s *fakeSource) GetProject(id string) (*config.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.getProjectCalls++
 	project, ok := s.projects[id]
 	if !ok || project == nil {
 		return nil, config.ErrProjectNotFound
 	}
 	return cloneProjectForTest(project), nil
+}
+
+func (s *fakeSource) getProjectCallCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.getProjectCalls
 }
 
 func (s *fakeSource) setConfig(cfg config.MonitorConfig) {
@@ -734,6 +742,237 @@ func TestConfigChangesRebuildCloseAndClearCache(t *testing.T) {
 	metrics = collector.EnsureProject("p1", false)
 	if len(metrics.Servers) != 0 {
 		t.Fatalf("删除后接口不应返回该服务器：%+v", metrics.Servers)
+	}
+}
+
+func TestDueCandidatesOrderedByDueTime(t *testing.T) {
+	now := newTestClock().Now()
+	cfg := config.MonitorConfig{
+		Enabled:                   true,
+		IntervalSeconds:           5,
+		TimeoutSeconds:            2,
+		DiskTimeoutSeconds:        1,
+		Concurrency:               2,
+		IdleCloseSeconds:          60,
+		UnsupportedRecheckSeconds: 3600,
+	}
+	newState := func(projectID, serverID string, offset time.Duration, configure func(*serverState)) *serverState {
+		st := &serverState{projectID: projectID, serverID: serverID, nextProbeAt: now.Add(offset)}
+		if configure != nil {
+			configure(st)
+		}
+		return st
+	}
+	servers := map[string]*serverState{
+		"s1": newState("p1", "s1", 0, nil),
+		"s2": newState("p1", "s2", -5*time.Second, nil),
+		"s3": newState("p1", "s3", -2*time.Second, nil),
+		"s4": newState("p1", "s4", time.Minute, nil),
+		"s5": newState("p1", "s5", -10*time.Second, func(st *serverState) { st.inFlight = true }),
+		"s6": newState("p1", "s6", -10*time.Second, func(st *serverState) { st.keepaliveInFlight = true }),
+	}
+	collector := &Collector{
+		leases: map[string]time.Time{"p1": now, "p2": now, "p3": now.Add(-2 * time.Minute)},
+		projects: map[string]*projectState{
+			"p1": {servers: servers},
+			"p2": {servers: map[string]*serverState{
+				"a1": newState("p2", "a1", -3*time.Second, nil),
+			}},
+			"p3": {servers: map[string]*serverState{
+				"x1": newState("p3", "x1", -20*time.Second, nil),
+			}},
+		},
+	}
+	got := collector.dueCandidatesLocked(now, cfg)
+	want := []string{"s2", "a1", "s3", "s1"}
+	if len(got) != len(want) {
+		t.Fatalf("到期候选数量不正确：期望 %d，实际 %d", len(want), len(got))
+	}
+	for index, serverID := range want {
+		if got[index].serverID != serverID {
+			t.Fatalf("第 %d 个候选应为 %s，实际 %s（应优先调度最早到期的任务并跳过在途/保活/非活跃项目）",
+				index, serverID, got[index].serverID)
+		}
+	}
+}
+
+func TestMaintainOnlyReconcilesOnWakeAndCleansDeletedProject(t *testing.T) {
+	source := newFakeSource(makeTestProject(makeTestServer("s1")))
+	conn := newScriptedConn()
+	scriptHealthy(conn)
+	dialer := &fakeDialer{makeConn: healthyConnFactory(conn)}
+	clock := newTestClock()
+	collector := New(source, WithClock(clock.Now), WithDialer(dialer.Dial), WithTickInterval(5*time.Millisecond), WithLogger(func(string, ...any) {}))
+	defer collector.Close()
+
+	waitStatus(t, collector, "p1", "s1", StatusOK)
+	baseline := source.getProjectCallCount()
+	time.Sleep(60 * time.Millisecond)
+	if got := source.getProjectCallCount(); got != baseline {
+		t.Fatalf("无配置变更时后台不应反复读取项目快照：基线 %d，实际 %d", baseline, got)
+	}
+
+	// Wake 后应立即在后台对账并应用挂载点变更，无需等待页面再次请求。
+	source.updateProject("p1", func(project *config.Project) {
+		project.Servers[0].DiskMounts = []string{"/data/"}
+	})
+	collector.Wake()
+	waitFor(t, 2*time.Second, "后台对账并应用挂载点变更", func() bool {
+		return countCommands(conn, "LC_ALL=C df -Pk '/data/'") > 0
+	})
+
+	// 项目删除后，即使没有新的页面请求，后台对账也应清理状态与租约。
+	source.removeProject("p1")
+	collector.Wake()
+	waitFor(t, 2*time.Second, "清理已删除项目状态", func() bool {
+		collector.mu.Lock()
+		defer collector.mu.Unlock()
+		return len(collector.projects) == 0 && len(collector.leases) == 0
+	})
+}
+
+func TestRunProbeCancelsProbeContextOnCompletion(t *testing.T) {
+	conn := newScriptedConn()
+	scriptHealthy(conn)
+	clock := newTestClock()
+	collector := &Collector{
+		now:      clock.Now,
+		logf:     func(string, ...any) {},
+		wake:     make(chan struct{}, 1),
+		projects: map[string]*projectState{},
+	}
+	st := &serverState{
+		projectID:    "p1",
+		serverID:     "s1",
+		serverName:   "server-s1",
+		conn:         conn,
+		mounts:       []string{"/"},
+		diskFailures: make(map[string]*diskFailure),
+		status:       StatusPending,
+		inFlight:     true,
+		inFlightGen:  0,
+	}
+	collector.projects["p1"] = &projectState{servers: map[string]*serverState{"s1": st}}
+	collector.running = 1
+
+	probeCtx, probeCancel := context.WithCancel(context.Background())
+	collector.wg.Add(1)
+	collector.runProbe(st, probeCtx, probeCancel, 0, dialTarget{}, []string{"/"}, nil, st.diskFailures,
+		time.Second, time.Second, 5*time.Second, time.Hour, clock.Now())
+	collector.wg.Wait()
+
+	if probeCtx.Err() == nil {
+		t.Fatal("runProbe 返回后应调用 probeCancel 释放探测上下文")
+	}
+	if st.inFlight || st.status != StatusOK {
+		t.Fatalf("探测正常完成后状态不正确：inFlight=%v status=%s", st.inFlight, st.status)
+	}
+}
+
+func TestKeepaliveMutualExclusionAndStaleResultIgnored(t *testing.T) {
+	source := newFakeSource(makeTestProject(makeTestServer("s1")))
+	conn := newScriptedConn()
+	scriptHealthy(conn)
+	dialer := &fakeDialer{makeConn: healthyConnFactory(conn)}
+	clock := newTestClock()
+	collector := New(source, WithClock(clock.Now), WithDialer(dialer.Dial), WithTickInterval(5*time.Millisecond), WithLogger(func(string, ...any) {}))
+	defer collector.Close()
+	waitStatus(t, collector, "p1", "s1", StatusOK)
+
+	// 正在执行探测的服务器不应发起保活。
+	collector.mu.Lock()
+	st := collector.projects["p1"].servers["s1"]
+	st.inFlight = true
+	st.lastKeepalive = time.Time{}
+	collector.keepaliveLocked(clock.Now())
+	if st.keepaliveInFlight {
+		collector.mu.Unlock()
+		t.Fatal("探测在途时不应同时发起保活")
+	}
+
+	// 即使探测配置导致代数递增，当前保活仍应正常清理进行中标记。
+	st.inFlight = false
+	st.keepaliveSeq = 1
+	st.gen++
+	collector.mu.Unlock()
+	collector.wg.Add(1)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	collector.runKeepalive(ctx, cancel, st, conn, 1)
+	collector.mu.Lock()
+	if st.keepaliveInFlight || st.keepaliveCancel != nil {
+		collector.mu.Unlock()
+		t.Fatal("保活完成后应清理在途标记")
+	}
+	if st.conn != conn {
+		collector.mu.Unlock()
+		t.Fatal("保活成功后不应更换连接")
+	}
+
+	// 连接被重建后，旧保活失败结果必须被丢弃，不能影响新连接与状态。
+	collector.resetKeepaliveLocked(st)
+	newConn := newScriptedConn()
+	scriptHealthy(newConn)
+	st.conn = newConn
+	st.status = StatusOK
+	oldConn := conn
+	oldConn.mu.Lock()
+	oldConn.keepaliveErr = errors.New("connection lost")
+	oldConn.mu.Unlock()
+	seq := st.keepaliveSeq + 1
+	st.keepaliveSeq = seq
+	collector.mu.Unlock()
+
+	collector.wg.Add(1)
+	oldCtx, oldCancel := context.WithTimeout(context.Background(), time.Second)
+	collector.runKeepalive(oldCtx, oldCancel, st, oldConn, seq-1)
+	collector.mu.Lock()
+	defer collector.mu.Unlock()
+	if st.conn != newConn || st.status != StatusOK {
+		t.Fatalf("过期保活结果不应影响新连接：connChanged=%v status=%s", st.conn != newConn, st.status)
+	}
+	if newConn.isClosed() {
+		t.Fatal("过期保活失败不应关闭新连接")
+	}
+}
+
+func TestCredentialCacheIsBounded(t *testing.T) {
+	collector := &Collector{
+		credCache: make(map[string]bool),
+		projects:  map[string]*projectState{},
+	}
+	cfg := config.MonitorConfig{Enabled: true}
+	server := makeTestServer("s1")
+	for i := 0; i < maxCredentialCacheEntries+5; i++ {
+		server.Accounts[0].Password = fmt.Sprintf("pw-%d", i)
+		status, _ := collector.deriveLocked(cfg, server)
+		if status != "" {
+			t.Fatalf("有效凭据不应被判定为不完整：%s", status)
+		}
+	}
+	collector.mu.Lock()
+	size := len(collector.credCache)
+	collector.mu.Unlock()
+	if size > maxCredentialCacheEntries || size == 0 {
+		t.Fatalf("凭据缓存应有上限，实际 %d", size)
+	}
+}
+
+func TestMarkRecheckSkipsAlreadyHealthyServer(t *testing.T) {
+	source := newFakeSource(makeTestProject(makeTestServer("s1")))
+	conn := newScriptedConn()
+	scriptHealthy(conn)
+	dialer := &fakeDialer{makeConn: healthyConnFactory(conn)}
+	clock := newTestClock()
+	collector := New(source, WithClock(clock.Now), WithDialer(dialer.Dial), WithTickInterval(5*time.Millisecond), WithLogger(func(string, ...any) {}))
+	defer collector.Close()
+
+	waitStatus(t, collector, "p1", "s1", StatusOK)
+	before := countCommands(conn, systemProbeCommand)
+	clock.Advance(time.Second)
+	collector.MarkRecheck("p1", "s1")
+	time.Sleep(40 * time.Millisecond)
+	if got := countCommands(conn, systemProbeCommand); got != before {
+		t.Fatalf("健康服务器收到重检标记不应额外立即探测：之前 %d，实际 %d", before, got)
 	}
 }
 

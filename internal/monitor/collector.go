@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ssh-console-x/internal/config"
@@ -118,6 +119,8 @@ const (
 	defaultKeepaliveInterval = 30 * time.Second
 	// defaultKeepaliveTimeout 是单次保活请求的等待超时。
 	defaultKeepaliveTimeout = 10 * time.Second
+	// maxCredentialCacheEntries 是凭据完整性缓存的最大条目数，超出后整体清空以限制内存占用。
+	maxCredentialCacheEntries = 2048
 )
 
 type projectState struct {
@@ -131,13 +134,14 @@ type serverState struct {
 	connSig    string
 	probeSig   string
 
-	conn    Conn
-	lastCPU *CPUSample
-	target  dialTarget
-	mounts  []string
-	result  *ProbeResult
-	status  Status
-	errMsg  string
+	conn         Conn
+	lastCPU      *CPUSample
+	target       dialTarget
+	mounts       []string
+	diskFailures map[string]*diskFailure
+	result       *ProbeResult
+	status       Status
+	errMsg       string
 
 	nextProbeAt time.Time
 	backoffStep int
@@ -149,6 +153,8 @@ type serverState struct {
 	failureLogged bool
 
 	keepaliveInFlight bool
+	keepaliveSeq      uint64
+	keepaliveCancel   context.CancelFunc
 	lastKeepalive     time.Time
 }
 
@@ -173,6 +179,10 @@ type Collector struct {
 	credCache map[string]bool
 	running   int
 	closed    bool
+
+	// reconcileGen 由 Wake 递增，maintain 只在发现新变更时重新读取项目快照并对账。
+	reconcileGen        atomic.Uint64
+	appliedReconcileGen uint64
 
 	keepaliveInterval time.Duration
 	keepaliveTimeout  time.Duration
@@ -222,8 +232,17 @@ func (c *Collector) loop() {
 	}
 }
 
-// Wake 立即唤醒调度循环（非阻塞），用于配置保存或热加载后尽快对账。
+// Wake 标记配置或业务数据已变化，并唤醒调度循环重新对账。
 func (c *Collector) Wake() {
+	if c == nil {
+		return
+	}
+	c.reconcileGen.Add(1)
+	c.signalWake()
+}
+
+// signalWake 仅唤醒调度循环检查到期任务，不触发项目快照对账。
+func (c *Collector) signalWake() {
 	if c == nil {
 		return
 	}
@@ -251,10 +270,11 @@ func (c *Collector) Close() {
 	c.wg.Wait()
 }
 
-// maintain 执行一次对账、空闲回收、保活与到期任务调度。
+// maintain 执行一次空闲回收、按变更对账、到期任务调度与保活。
 func (c *Collector) maintain() {
 	now := c.now()
 	cfg := c.source.MonitorConfig()
+	targetGen := c.reconcileGen.Load()
 
 	c.mu.Lock()
 	if c.closed {
@@ -267,33 +287,58 @@ func (c *Collector) maintain() {
 		return
 	}
 	idleLimit := time.Duration(cfg.IdleCloseSeconds) * time.Second
-	var active []string
 	for projectID, lastSeen := range c.leases {
 		if now.Sub(lastSeen) > idleLimit {
 			delete(c.leases, projectID)
 			c.expireProjectLocked(projectID)
-			continue
 		}
-		active = append(active, projectID)
+	}
+	needReconcile := targetGen > c.appliedReconcileGen
+	var projectIDs []string
+	if needReconcile {
+		// 对账范围覆盖活跃租约和已有的缓存项目，后者用于清理已删除项目的遗留状态。
+		seen := make(map[string]struct{}, len(c.leases)+len(c.projects))
+		for projectID := range c.leases {
+			seen[projectID] = struct{}{}
+		}
+		for projectID := range c.projects {
+			seen[projectID] = struct{}{}
+		}
+		projectIDs = make([]string, 0, len(seen))
+		for projectID := range seen {
+			projectIDs = append(projectIDs, projectID)
+		}
+		sort.Strings(projectIDs)
 	}
 	c.mu.Unlock()
-	sort.Strings(active)
 
-	for _, projectID := range active {
-		project, err := c.source.GetProject(projectID)
+	if needReconcile {
+		for _, projectID := range projectIDs {
+			project, err := c.source.GetProject(projectID)
+			c.mu.Lock()
+			if c.closed {
+				c.mu.Unlock()
+				return
+			}
+			if err != nil || project == nil {
+				c.dropProjectLocked(projectID)
+			} else {
+				c.reconcileProjectLocked(now, cfg, project)
+			}
+			c.mu.Unlock()
+		}
 		c.mu.Lock()
-		if err != nil || project == nil {
-			c.dropProjectLocked(projectID)
-		} else {
-			c.reconcileProjectLocked(now, cfg, project)
+		if targetGen > c.appliedReconcileGen {
+			c.appliedReconcileGen = targetGen
 		}
 		c.mu.Unlock()
 	}
 
 	c.mu.Lock()
 	if !c.closed {
-		c.keepaliveLocked(now)
+		// 先启动到期探测再考虑保活，避免刚到期可执行的探测被保活请求占住。
 		c.scheduleLocked(now, cfg)
+		c.keepaliveLocked(now)
 	}
 	c.mu.Unlock()
 }
@@ -328,21 +373,22 @@ func (c *Collector) EnsureProject(projectID string, force bool) ProjectMetrics {
 		c.mu.Unlock()
 		return emptyMetrics(now)
 	}
-	c.leases[projectID] = now
-	if !cfg.Enabled || err != nil || project == nil {
-		c.dropProjectLocked(projectID)
-	} else {
+	valid := cfg.Enabled && err == nil && project != nil
+	if valid {
+		c.leases[projectID] = now
 		c.reconcileProjectLocked(now, cfg, project)
 		if force {
 			c.forceRefreshLocked(now, project)
 		}
+	} else {
+		c.dropProjectLocked(projectID)
 	}
 	metrics := c.buildMetricsLocked(now, cfg, projectID, servers)
-	if cfg.Enabled && !c.closed {
+	if valid && !c.closed {
 		c.scheduleLocked(now, cfg)
 	}
 	c.mu.Unlock()
-	c.Wake()
+	c.signalWake()
 	return metrics
 }
 
@@ -396,6 +442,7 @@ func (c *Collector) reconcileProjectLocked(now time.Time, cfg config.MonitorConf
 
 	seen := make(map[string]struct{}, len(project.Servers))
 	newServers := make([]*serverState, 0)
+	rechecked := make([]*serverState, 0)
 	for _, server := range project.Servers {
 		if server == nil {
 			continue
@@ -421,15 +468,16 @@ func (c *Collector) reconcileProjectLocked(now time.Time, cfg config.MonitorConf
 		}
 		if st == nil {
 			st = &serverState{
-				projectID:   project.ID,
-				serverID:    server.ID,
-				serverName:  server.Name,
-				connSig:     connSig,
-				probeSig:    probeSig,
-				status:      StatusPending,
-				nextProbeAt: now,
-				target:      buildDialTarget(server, account),
-				mounts:      mounts,
+				projectID:    project.ID,
+				serverID:     server.ID,
+				serverName:   server.Name,
+				connSig:      connSig,
+				probeSig:     probeSig,
+				status:       StatusPending,
+				nextProbeAt:  now,
+				target:       buildDialTarget(server, account),
+				mounts:       mounts,
+				diskFailures: make(map[string]*diskFailure),
 			}
 			ps.servers[server.ID] = st
 			newServers = append(newServers, st)
@@ -441,6 +489,7 @@ func (c *Collector) reconcileProjectLocked(now time.Time, cfg config.MonitorConf
 				st.probeSig = probeSig
 				st.result = nil
 				st.lastCPU = nil
+				st.diskFailures = make(map[string]*diskFailure)
 				st.status = StatusPending
 				st.errMsg = ""
 				st.nextProbeAt = now
@@ -453,9 +502,7 @@ func (c *Collector) reconcileProjectLocked(now time.Time, cfg config.MonitorConf
 		}
 
 		if projectRechecks := c.rechecks[project.ID]; projectRechecks != nil && projectRechecks[server.ID] {
-			st.nextProbeAt = now
-			st.backoffStep = 0
-			delete(projectRechecks, server.ID)
+			rechecked = append(rechecked, st)
 		}
 	}
 
@@ -475,6 +522,30 @@ func (c *Collector) reconcileProjectLocked(now time.Time, cfg config.MonitorConf
 			st.nextProbeAt = now.Add(time.Duration(index) * interval / count)
 		}
 	}
+
+	// 终端连接成功等事件触发的重检在错峰之后再应用，确保立即探测且不被错峰覆盖。
+	for _, st := range rechecked {
+		if projectRechecks := c.rechecks[project.ID]; projectRechecks != nil {
+			delete(projectRechecks, st.serverID)
+		}
+		// 健康服务器无需额外触发一次探测，仅清理标记保持 5 秒周期。
+		if st.status != StatusOK {
+			st.nextProbeAt = now
+			st.backoffStep = 0
+		}
+	}
+
+	// 清理已删除服务器遗留的重检标记。
+	if projectRechecks := c.rechecks[project.ID]; projectRechecks != nil {
+		for serverID := range projectRechecks {
+			if _, exists := seen[serverID]; !exists {
+				delete(projectRechecks, serverID)
+			}
+		}
+		if len(projectRechecks) == 0 {
+			delete(c.rechecks, project.ID)
+		}
+	}
 }
 
 // deriveLocked 根据当前配置实时推导服务器状态；返回空字符串表示可监控。
@@ -492,6 +563,10 @@ func (c *Collector) deriveLocked(cfg config.MonitorConfig, server *config.Server
 	cacheKey := credentialDigest(account)
 	incomplete, cached := c.credCache[cacheKey]
 	if !cached {
+		if len(c.credCache) >= maxCredentialCacheEntries {
+			// 凭据频繁变更时整体清空，避免缓存无限增长。
+			clear(c.credCache)
+		}
 		_, err := sshx.AuthMethods(sshx.Auth{
 			Username:   account.Username,
 			AuthType:   account.AuthType,
@@ -571,6 +646,19 @@ func credentialDigest(account *config.ServerAccount) string {
 	return hex.EncodeToString(hasher.Sum(nil))
 }
 
+// resetKeepaliveLocked 取消当前保活请求并使旧保活结果失效。
+func (c *Collector) resetKeepaliveLocked(st *serverState) {
+	if st == nil {
+		return
+	}
+	if st.keepaliveCancel != nil {
+		st.keepaliveCancel()
+		st.keepaliveCancel = nil
+	}
+	st.keepaliveInFlight = false
+	st.keepaliveSeq++
+}
+
 // dropServerStateLocked 关闭连接、取消在途探测并递增代数，使旧探测结果失效。
 func (c *Collector) dropServerStateLocked(st *serverState) {
 	if st == nil {
@@ -581,17 +669,20 @@ func (c *Collector) dropServerStateLocked(st *serverState) {
 		st.probeCancel()
 		st.probeCancel = nil
 	}
+	c.resetKeepaliveLocked(st)
 	if st.conn != nil {
 		_ = st.conn.Close()
 		st.conn = nil
 	}
 	st.lastCPU = nil
+	st.diskFailures = nil
 	st.inFlight = false
-	st.keepaliveInFlight = false
 }
 
 // dropProjectLocked 清理项目的全部状态与连接。
 func (c *Collector) dropProjectLocked(projectID string) {
+	delete(c.leases, projectID)
+	delete(c.rechecks, projectID)
 	ps := c.projects[projectID]
 	if ps == nil {
 		return
@@ -600,15 +691,15 @@ func (c *Collector) dropProjectLocked(projectID string) {
 		c.dropServerStateLocked(st)
 	}
 	delete(c.projects, projectID)
-	delete(c.rechecks, projectID)
 }
 
-// dropAllLocked 清理全部项目状态、连接与重检标记。
+// dropAllLocked 清理全部项目状态、连接、租约与重检标记。
 func (c *Collector) dropAllLocked() {
 	for projectID := range c.projects {
 		c.dropProjectLocked(projectID)
 	}
-	c.rechecks = make(map[string]map[string]bool)
+	clear(c.leases)
+	clear(c.rechecks)
 }
 
 // expireProjectLocked 空闲回收：断开连接并取消在途任务，但保留缓存供下次首屏展示。
@@ -623,12 +714,12 @@ func (c *Collector) expireProjectLocked(projectID string) {
 			st.probeCancel()
 			st.probeCancel = nil
 		}
+		c.resetKeepaliveLocked(st)
 		if st.conn != nil {
 			_ = st.conn.Close()
 			st.conn = nil
 		}
 		st.lastCPU = nil
-		st.keepaliveInFlight = false
 	}
 }
 
@@ -639,43 +730,52 @@ func (c *Collector) keepaliveLocked(now time.Time) {
 	}
 	for _, ps := range c.projects {
 		for _, st := range ps.servers {
+			// 与探测互斥，避免保活失败关闭正在采集的连接或覆盖新结果。
 			if st.conn == nil || st.inFlight || st.keepaliveInFlight {
 				continue
 			}
 			if !st.lastKeepalive.IsZero() && now.Sub(st.lastKeepalive) < c.keepaliveInterval {
 				continue
 			}
+			st.keepaliveSeq++
+			seq := st.keepaliveSeq
 			st.keepaliveInFlight = true
 			st.lastKeepalive = now
+			ctx, cancel := context.WithTimeout(c.ctx, c.keepaliveTimeout)
+			st.keepaliveCancel = cancel
 			conn := st.conn
-			gen := st.gen
 			c.wg.Add(1)
-			go c.runKeepalive(st, conn, gen)
+			go c.runKeepalive(ctx, cancel, st, conn, seq)
 		}
 	}
 }
 
 // runKeepalive 在独立协程中执行一次保活探测。
-func (c *Collector) runKeepalive(st *serverState, conn Conn, gen uint64) {
+func (c *Collector) runKeepalive(ctx context.Context, cancel context.CancelFunc, st *serverState, conn Conn, seq uint64) {
 	defer c.wg.Done()
-	ctx, cancel := context.WithTimeout(c.ctx, c.keepaliveTimeout)
+	defer cancel()
 	err := conn.Keepalive(ctx)
-	cancel()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if st.gen != gen || st.conn != conn || c.closed {
+	if c.closed || st.keepaliveSeq != seq {
 		return
 	}
 	st.keepaliveInFlight = false
+	st.keepaliveCancel = nil
+	if st.conn != conn {
+		return
+	}
 	if err == nil {
 		st.lastKeepalive = c.now()
+		c.signalWake()
 		return
 	}
 	// 保活失败：关闭连接并把服务器置为错误状态，保留上次成功值。
 	_ = conn.Close()
 	st.conn = nil
 	st.lastCPU = nil
+	st.diskFailures = make(map[string]*diskFailure)
 	st.status = StatusError
 	st.errMsg = "连接已断开"
 	st.nextProbeAt = c.now().Add(backoffSchedule[minInt(st.backoffStep, len(backoffSchedule)-1)])
@@ -686,7 +786,43 @@ func (c *Collector) runKeepalive(st *serverState, conn Conn, gen uint64) {
 		st.failureLogged = true
 		c.logf("服务器 %s 资源监控采集失败：%s", st.serverName, st.errMsg)
 	}
-	c.Wake()
+	c.signalWake()
+}
+
+// dueCandidatesLocked 收集当前活跃租约下已到期的探测任务，并按公平顺序排序。
+// 调用方需要持有 c.mu。
+func (c *Collector) dueCandidatesLocked(now time.Time, cfg config.MonitorConfig) []*serverState {
+	idleLimit := time.Duration(cfg.IdleCloseSeconds) * time.Second
+	candidates := make([]*serverState, 0)
+	for projectID, lastSeen := range c.leases {
+		if now.Sub(lastSeen) > idleLimit {
+			continue
+		}
+		ps := c.projects[projectID]
+		if ps == nil {
+			continue
+		}
+		for _, st := range ps.servers {
+			if st == nil || st.inFlight || st.keepaliveInFlight {
+				continue
+			}
+			if st.nextProbeAt.IsZero() || now.Before(st.nextProbeAt) {
+				continue
+			}
+			candidates = append(candidates, st)
+		}
+	}
+	// 按到期时间先后调度，避免低 ID 或先遍历到的服务器在积压时长期饿死其他服务器。
+	sort.Slice(candidates, func(i, j int) bool {
+		if !candidates[i].nextProbeAt.Equal(candidates[j].nextProbeAt) {
+			return candidates[i].nextProbeAt.Before(candidates[j].nextProbeAt)
+		}
+		if candidates[i].projectID != candidates[j].projectID {
+			return candidates[i].projectID < candidates[j].projectID
+		}
+		return candidates[i].serverID < candidates[j].serverID
+	})
+	return candidates
 }
 
 // scheduleLocked 按并发上限启动到期的探测任务。
@@ -701,37 +837,7 @@ func (c *Collector) scheduleLocked(now time.Time, cfg config.MonitorConfig) {
 	if c.running >= concurrency {
 		return
 	}
-	idleLimit := time.Duration(cfg.IdleCloseSeconds) * time.Second
-	projectIDs := make([]string, 0, len(c.leases))
-	for projectID, lastSeen := range c.leases {
-		if now.Sub(lastSeen) > idleLimit {
-			continue
-		}
-		if c.projects[projectID] != nil {
-			projectIDs = append(projectIDs, projectID)
-		}
-	}
-	sort.Strings(projectIDs)
-
-	candidates := make([]*serverState, 0)
-	for _, projectID := range projectIDs {
-		ps := c.projects[projectID]
-		serverIDs := make([]string, 0, len(ps.servers))
-		for serverID := range ps.servers {
-			serverIDs = append(serverIDs, serverID)
-		}
-		sort.Strings(serverIDs)
-		for _, serverID := range serverIDs {
-			st := ps.servers[serverID]
-			if st == nil || st.inFlight {
-				continue
-			}
-			if st.nextProbeAt.IsZero() || now.Before(st.nextProbeAt) {
-				continue
-			}
-			candidates = append(candidates, st)
-		}
-	}
+	candidates := c.dueCandidatesLocked(now, cfg)
 
 	interval := time.Duration(cfg.IntervalSeconds) * time.Second
 	timeout := time.Duration(cfg.TimeoutSeconds) * time.Second
@@ -748,15 +854,16 @@ func (c *Collector) scheduleLocked(now time.Time, cfg config.MonitorConfig) {
 		st.probeCancel = probeCancel
 		c.running++
 		c.wg.Add(1)
-		go c.runProbe(st, probeCtx, st.gen, st.target, append([]string(nil), st.mounts...), st.lastCPU,
+		go c.runProbe(st, probeCtx, probeCancel, st.gen, st.target, append([]string(nil), st.mounts...), st.lastCPU, st.diskFailures,
 			timeout, diskTimeout, interval, recheck, now)
 	}
 }
 
 // runProbe 在独立协程中建立（或复用）连接并执行一次采集。
-func (c *Collector) runProbe(st *serverState, probeCtx context.Context, gen uint64, target dialTarget, mounts []string, lastCPU *CPUSample,
-	timeout, diskTimeout, interval, recheck time.Duration, startedAt time.Time) {
+func (c *Collector) runProbe(st *serverState, probeCtx context.Context, probeCancel context.CancelFunc, gen uint64, target dialTarget, mounts []string, lastCPU *CPUSample,
+	diskFailures map[string]*diskFailure, timeout, diskTimeout, interval, recheck time.Duration, startedAt time.Time) {
 	defer c.wg.Done()
+	defer probeCancel()
 
 	c.mu.Lock()
 	if c.closed || st.gen != gen {
@@ -790,7 +897,7 @@ func (c *Collector) runProbe(st *serverState, probeCtx context.Context, gen uint
 		c.mu.Unlock()
 	}
 
-	result, outcome, message := probeServer(probeCtx, conn, mounts, lastCPU, timeout, diskTimeout, c.now)
+	result, outcome, message := probeServer(probeCtx, conn, mounts, lastCPU, diskFailures, timeout, diskTimeout, c.now)
 	switch outcome {
 	case OutcomeOK:
 		resultCopy := result
@@ -858,9 +965,11 @@ func (c *Collector) finishProbe(st *serverState, gen uint64, outcome Status, mes
 		case StatusUnsupported:
 			st.result = nil
 			st.lastCPU = nil
+			st.diskFailures = make(map[string]*diskFailure)
 			st.status = StatusUnsupported
 			st.errMsg = ""
 			st.backoffStep = 0
+			c.resetKeepaliveLocked(st)
 			if st.conn != nil {
 				_ = st.conn.Close()
 				st.conn = nil
@@ -878,11 +987,13 @@ func (c *Collector) finishProbe(st *serverState, gen uint64, outcome Status, mes
 			if message == "" {
 				message = "采集失败"
 			}
+			c.resetKeepaliveLocked(st)
 			if st.conn != nil {
 				_ = st.conn.Close()
 				st.conn = nil
 			}
 			st.lastCPU = nil
+			st.diskFailures = make(map[string]*diskFailure)
 			st.status = StatusError
 			st.errMsg = message
 			st.nextProbeAt = now.Add(backoffSchedule[minInt(st.backoffStep, len(backoffSchedule)-1)])
@@ -896,7 +1007,7 @@ func (c *Collector) finishProbe(st *serverState, gen uint64, outcome Status, mes
 		}
 	}
 	c.mu.Unlock()
-	c.Wake()
+	c.signalWake()
 }
 
 // isCurrentStateLocked 判断状态对象是否仍挂在采集器的项目状态下。

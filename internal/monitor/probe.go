@@ -46,6 +46,21 @@ type ProbeResult struct {
 	CPUSample   CPUSample
 }
 
+// diskFailure 记录单个挂载点的连续失败次数、下次允许重试时间与上次错误结果。
+type diskFailure struct {
+	failures    int
+	nextProbeAt time.Time
+	metric      DiskMetric
+}
+
+// diskBackoffSchedule 是单个挂载点失败后的重试退避节奏。
+var diskBackoffSchedule = []time.Duration{
+	10 * time.Second,
+	30 * time.Second,
+	60 * time.Second,
+	300 * time.Second,
+}
+
 // ProbeOutcome 表示一次探测的最终分类。
 type ProbeOutcome int
 
@@ -71,8 +86,9 @@ const (
 
 // probeServer 在给定连接上执行一次资源使用率探测。
 // lastCPU 为上一次成功采样的 CPU 计数器；为空时在本次探测内间隔 1 秒读取两次。
+// diskFailures 保存各挂载点的失败退避状态，nil 表示不启用挂载点退避。
 // 返回值中的 CPUSample 是本次用于计算的最后一个样本，供下次差值计算使用。
-func probeServer(ctx context.Context, exec Conn, mounts []string, lastCPU *CPUSample, timeout, diskTimeout time.Duration, now func() time.Time) (ProbeResult, ProbeOutcome, string) {
+func probeServer(ctx context.Context, exec Conn, mounts []string, lastCPU *CPUSample, diskFailures map[string]*diskFailure, timeout, diskTimeout time.Duration, now func() time.Time) (ProbeResult, ProbeOutcome, string) {
 	if now == nil {
 		now = time.Now
 	}
@@ -146,14 +162,37 @@ func probeServer(ctx context.Context, exec Conn, mounts []string, lastCPU *CPUSa
 		curSample = nextSample
 	}
 
-	disks := probeDisks(ctx, exec, mounts, diskTimeout)
+	disks, attempted := probeDisks(ctx, exec, mounts, diskTimeout, diskFailures, now())
+	collectedAt := now()
+	// 父上下文已取消时本次结果会被丢弃，不写入挂载点失败退避，避免取消被误判为挂载点故障。
+	if diskFailures != nil && ctx.Err() == nil {
+		for index, disk := range disks {
+			if !attempted[index] {
+				// 退避期内复用的上次错误结果，不重复累加失败次数。
+				continue
+			}
+			if disk.Error == "" {
+				delete(diskFailures, disk.Mount)
+				continue
+			}
+			entry := diskFailures[disk.Mount]
+			if entry == nil {
+				entry = &diskFailure{}
+				diskFailures[disk.Mount] = entry
+			}
+			entry.failures++
+			delay := diskBackoffSchedule[minInt(entry.failures-1, len(diskBackoffSchedule)-1)]
+			entry.nextProbeAt = collectedAt.Add(delay)
+			entry.metric = disk
+		}
+	}
 	result := ProbeResult{
 		CPUPercent:  cpuPercent,
 		MemPercent:  MemPercent(memUsed, memTotal),
 		MemUsed:     memUsed,
 		MemTotal:    memTotal,
 		Disks:       disks,
-		CollectedAt: now(),
+		CollectedAt: collectedAt,
 		CPUSample:   curSample,
 	}
 	return result, OutcomeOK, ""
@@ -185,10 +224,20 @@ func containsMarkerLine(text, marker string) bool {
 }
 
 // probeDisks 并发探测每个挂载点；单项失败只影响对应磁盘项。
-func probeDisks(parent context.Context, exec Conn, mounts []string, diskTimeout time.Duration) []DiskMetric {
+// 处于失败退避期内的挂载点跳过本次命令执行，沿用上次错误结果。
+// attempted 标记每项本次是否实际执行过探测。
+func probeDisks(parent context.Context, exec Conn, mounts []string, diskTimeout time.Duration, failures map[string]*diskFailure, now time.Time) ([]DiskMetric, []bool) {
 	disks := make([]DiskMetric, len(mounts))
+	attempted := make([]bool, len(mounts))
 	var wg sync.WaitGroup
 	for index, mount := range mounts {
+		if failure := failures[mount]; failure != nil && now.Before(failure.nextProbeAt) {
+			metric := failure.metric
+			metric.Mount = mount
+			disks[index] = metric
+			continue
+		}
+		attempted[index] = true
 		wg.Add(1)
 		go func(index int, mount string) {
 			defer wg.Done()
@@ -196,7 +245,7 @@ func probeDisks(parent context.Context, exec Conn, mounts []string, diskTimeout 
 		}(index, mount)
 	}
 	wg.Wait()
-	return disks
+	return disks, attempted
 }
 
 // probeDisk 探测单个挂载点。

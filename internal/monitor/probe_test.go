@@ -149,7 +149,7 @@ func TestProbeFirstSampleAndReuse(t *testing.T) {
 	scriptHealthy(conn)
 	now := time.Date(2026, 12, 25, 21, 50, 0, 0, time.FixedZone("CST", 8*3600))
 
-	result, outcome, message := probeServer(context.Background(), conn, []string{"/"}, nil, 5*time.Second, 2*time.Second, func() time.Time { return now })
+	result, outcome, message := probeServer(context.Background(), conn, []string{"/"}, nil, nil, 5*time.Second, 2*time.Second, func() time.Time { return now })
 	if outcome != OutcomeOK {
 		t.Fatalf("探测应成功，结果=%v 消息=%q", outcome, message)
 	}
@@ -182,7 +182,7 @@ func TestProbeFirstSampleAndReuse(t *testing.T) {
 	conn2.set(systemProbeCommand, fakeRunResponse{result: ExecResult{Stdout: systemOKOutput(thirdCPU, testMemInfo)}})
 	conn2.setPrefix("LC_ALL=C df -Pk ", fakeRunResponse{result: ExecResult{Stdout: testDFRoot}})
 	sample := result.CPUSample
-	second, outcome, _ := probeServer(context.Background(), conn2, []string{"/"}, &sample, 5*time.Second, 2*time.Second, func() time.Time { return now.Add(5 * time.Second) })
+	second, outcome, _ := probeServer(context.Background(), conn2, []string{"/"}, &sample, nil, 5*time.Second, 2*time.Second, func() time.Time { return now.Add(5 * time.Second) })
 	if outcome != OutcomeOK {
 		t.Fatalf("复用样本的探测应成功，结果=%v", outcome)
 	}
@@ -200,14 +200,14 @@ func TestProbeUnsupportedOnlyWhenExecSucceeds(t *testing.T) {
 	conn := newScriptedConn()
 	markerOutput := statMissingMarker + "\n" + memSeparator + "\n" + testMemInfo
 	conn.set(systemProbeCommand, fakeRunResponse{result: ExecResult{Stdout: markerOutput}})
-	_, outcome, _ := probeServer(context.Background(), conn, []string{"/"}, nil, time.Second, time.Second, time.Now)
+	_, outcome, _ := probeServer(context.Background(), conn, []string{"/"}, nil, nil, time.Second, time.Second, time.Now)
 	if outcome != OutcomeUnsupported {
 		t.Fatalf("exec 正常但 /proc/stat 不可读应判为 unsupported，实际 %v", outcome)
 	}
 
 	transportConn := newScriptedConn()
 	transportConn.set(systemProbeCommand, fakeRunResponse{err: errors.New("connection lost")})
-	_, outcome, message := probeServer(context.Background(), transportConn, []string{"/"}, nil, time.Second, time.Second, time.Now)
+	_, outcome, message := probeServer(context.Background(), transportConn, []string{"/"}, nil, nil, time.Second, time.Second, time.Now)
 	if outcome != OutcomeError || message == "" {
 		t.Fatalf("连接级错误应判为 error，实际 outcome=%v message=%q", outcome, message)
 	}
@@ -217,16 +217,94 @@ func TestProbeSystemTimeoutAndBadOutput(t *testing.T) {
 	conn := newScriptedConn()
 	release := conn.block(systemProbeCommand)
 	defer close(release)
-	_, outcome, message := probeServer(context.Background(), conn, []string{"/"}, nil, 20*time.Millisecond, time.Second, time.Now)
+	_, outcome, message := probeServer(context.Background(), conn, []string{"/"}, nil, nil, 20*time.Millisecond, time.Second, time.Now)
 	if outcome != OutcomeError || message != "系统指标读取超时" {
 		t.Fatalf("系统指标超时应返回超时错误，实际 outcome=%v message=%q", outcome, message)
 	}
 
 	bad := newScriptedConn()
 	bad.set(systemProbeCommand, fakeRunResponse{result: ExecResult{Stdout: "not-a-valid-output"}})
-	_, outcome, _ = probeServer(context.Background(), bad, []string{"/"}, nil, time.Second, time.Second, time.Now)
+	_, outcome, _ = probeServer(context.Background(), bad, []string{"/"}, nil, nil, time.Second, time.Second, time.Now)
 	if outcome != OutcomeError {
 		t.Fatal("输出格式异常应判为 error")
+	}
+}
+
+func TestProbeDiskFailureBackoff(t *testing.T) {
+	conn := newScriptedConn()
+	scriptHealthy(conn)
+	conn.set("LC_ALL=C df -Pk '/slow'", fakeRunResponse{err: context.DeadlineExceeded})
+	conn.set("LC_ALL=C df -Pk '/ok'", fakeRunResponse{result: ExecResult{Stdout: testDFRoot}})
+
+	now := time.Date(2026, 12, 25, 21, 50, 0, 0, time.UTC)
+	nowFunc := func() time.Time { return now }
+	failures := make(map[string]*diskFailure)
+	slowRun := func() int {
+		count := 0
+		for _, command := range conn.commands() {
+			if command == "LC_ALL=C df -Pk '/slow'" {
+				count++
+			}
+		}
+		return count
+	}
+
+	// 首次探测：/slow 失败，记录 10 秒后重试。
+	result, outcome, _ := probeServer(context.Background(), conn, []string{"/slow", "/ok"}, nil, failures, time.Second, 100*time.Millisecond, nowFunc)
+	if outcome != OutcomeOK || len(result.Disks) != 2 {
+		t.Fatalf("探测结果不正确：outcome=%v disks=%+v", outcome, result.Disks)
+	}
+	if result.Disks[0].Error == "" || result.Disks[1].Error != "" {
+		t.Fatalf("首次探测磁盘错误状态不正确：%+v", result.Disks)
+	}
+	if entry := failures["/slow"]; entry == nil || entry.failures != 1 || !entry.nextProbeAt.Equal(now.Add(10*time.Second)) {
+		t.Fatalf("失败退避状态不正确：%+v", entry)
+	}
+	if slowRun() != 1 {
+		t.Fatalf("/slow 首次应执行一次 df，实际 %d", slowRun())
+	}
+
+	// 退避期内跳过 /slow，仍探测 /ok，并沿用上次错误结果。
+	now = now.Add(5 * time.Second)
+	result, outcome, _ = probeServer(context.Background(), conn, []string{"/slow", "/ok"}, nil, failures, time.Second, 100*time.Millisecond, nowFunc)
+	if outcome != OutcomeOK || result.Disks[0].Error == "" || result.Disks[1].Error != "" {
+		t.Fatalf("退避期内结果不正确：outcome=%v disks=%+v", outcome, result.Disks)
+	}
+	if slowRun() != 1 {
+		t.Fatalf("退避期内不应重复执行 /slow 的 df，实际 %d", slowRun())
+	}
+	if entry := failures["/slow"]; entry == nil || entry.failures != 1 {
+		t.Fatalf("跳过项不应累加失败次数：%+v", entry)
+	}
+	okRun := 0
+	for _, command := range conn.commands() {
+		if command == "LC_ALL=C df -Pk '/ok'" {
+			okRun++
+		}
+	}
+	if okRun != 2 {
+		t.Fatalf("正常挂载点应继续每轮探测，实际 %d", okRun)
+	}
+
+	// 退避到期后再次尝试，连续失败进入 30 秒退避。
+	now = now.Add(6 * time.Second)
+	_, outcome, _ = probeServer(context.Background(), conn, []string{"/slow", "/ok"}, nil, failures, time.Second, 100*time.Millisecond, nowFunc)
+	if outcome != OutcomeOK || slowRun() != 2 {
+		t.Fatalf("退避到期应重新探测 /slow，实际次数 %d", slowRun())
+	}
+	if entry := failures["/slow"]; entry == nil || entry.failures != 2 || !entry.nextProbeAt.Equal(now.Add(30*time.Second)) {
+		t.Fatalf("连续失败退避时间不正确：%+v", entry)
+	}
+
+	// 恢复成功后清除失败状态。
+	now = now.Add(30 * time.Second)
+	conn.set("LC_ALL=C df -Pk '/slow'", fakeRunResponse{result: ExecResult{Stdout: testDFRoot}})
+	result, outcome, _ = probeServer(context.Background(), conn, []string{"/slow", "/ok"}, nil, failures, time.Second, 100*time.Millisecond, nowFunc)
+	if outcome != OutcomeOK || result.Disks[0].Error != "" || result.Disks[0].Percent != 33.3 {
+		t.Fatalf("挂载点恢复后应返回正常指标：outcome=%v disks=%+v", outcome, result.Disks)
+	}
+	if _, exists := failures["/slow"]; exists {
+		t.Fatalf("挂载点恢复后应清除失败退避：%+v", failures["/slow"])
 	}
 }
 
@@ -238,7 +316,7 @@ func TestProbeDiskErrorsAreIsolatedAndConcurrent(t *testing.T) {
 	conn.set("LC_ALL=C df -Pk '/missing'", fakeRunResponse{result: ExecResult{ExitCode: 1, Stderr: "No such file"}})
 	conn.set("LC_ALL=C df -Pk '/ok'", fakeRunResponse{result: ExecResult{Stdout: testDFRoot}})
 
-	result, outcome, _ := probeServer(context.Background(), conn, []string{"/slow", "/missing", "/ok"}, nil, time.Second, 30*time.Millisecond, time.Now)
+	result, outcome, _ := probeServer(context.Background(), conn, []string{"/slow", "/missing", "/ok"}, nil, nil, time.Second, 30*time.Millisecond, time.Now)
 	if outcome != OutcomeOK {
 		t.Fatalf("磁盘错误不应影响整台服务器状态，实际 outcome=%v", outcome)
 	}
@@ -261,7 +339,7 @@ func TestProbeDiskErrorsAreIsolatedAndConcurrent(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		probeServer(context.Background(), parallelConn, []string{"/one", "/two"}, nil, time.Second, 500*time.Millisecond, time.Now)
+		probeServer(context.Background(), parallelConn, []string{"/one", "/two"}, nil, nil, time.Second, 500*time.Millisecond, time.Now)
 	}()
 	// 两个命令都已被调用（阻塞）说明是并发执行。
 	deadline := time.After(time.Second)
