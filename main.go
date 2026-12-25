@@ -25,10 +25,20 @@ import (
 func main() {
 	addr := flag.String("addr", "", "HTTP 监听地址，可选；留空时使用 config.yaml 中的 server.port，例如 -addr 127.0.0.1:2333")
 	dataDir := flag.String("data", defaultDataDir(), "数据目录，默认位于可执行文件同级 data 目录；日志默认保存在其同级 logs 目录")
+	reload := flag.Bool("reload", false, "通过数据目录中的 control.sock 触发配置热加载（仅 Unix 平台支持；与 -addr 互斥）")
 	flag.Parse()
 
 	log.SetFlags(log.LstdFlags)
 	log.SetPrefix("- ")
+
+	if *reload {
+		// -reload 只连接控制 Socket，不初始化数据目录，也不启动 HTTP 服务。
+		if strings.TrimSpace(*addr) != "" {
+			fmt.Fprintln(os.Stderr, "-reload 与 -addr 不能同时使用")
+			os.Exit(2)
+		}
+		os.Exit(runReloadClient(*dataDir))
+	}
 
 	store, err := config.Open(*dataDir)
 	if err != nil {
@@ -83,6 +93,24 @@ func main() {
 		}
 	}
 
+	reloadFn := func() (*config.ReloadResult, error) {
+		result, err := store.Reload()
+		if err != nil {
+			log.Printf("配置热加载失败：%v", err)
+			return nil, err
+		}
+		log.Printf("配置热加载成功：%s", result.Summary())
+		return result, nil
+	}
+	controlServer, err := startControlListener(store.DataDir(), reloadFn)
+	if err != nil {
+		_ = listener.Close()
+		handler.Close()
+		_ = logWriter.Close()
+		log.Printf("初始化控制通道失败：%v", err)
+		os.Exit(1)
+	}
+
 	httpServer := &http.Server{
 		Addr:              listenAddr,
 		Handler:           handler.Handler(),
@@ -92,6 +120,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	sighupCh := notifyReloadSignal()
 
 	url := startupURL(listenAddr)
 	errCh := make(chan error, 1)
@@ -119,25 +148,38 @@ func main() {
 		}
 	}()
 
-	select {
-	case <-ctx.Done():
-		log.Printf("收到退出信号，正在关闭服务…")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := httpServer.Shutdown(shutdownCtx); err != nil {
-			log.Printf("关闭服务时出错：%v", err)
+	for {
+		select {
+		case <-ctx.Done():
+			log.Printf("收到退出信号，正在关闭服务…")
+			if err := controlServer.Close(); err != nil {
+				log.Printf("关闭控制通道失败：%v", err)
+			}
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := httpServer.Shutdown(shutdownCtx); err != nil {
+				log.Printf("关闭服务时出错：%v", err)
+			}
+			_ = httpServer.Close()
+			// 主动断开活跃终端并等待其收尾，再关闭日志文件，确保终端结束日志可以写入。
+			handler.Close()
+			log.Printf("服务已退出")
+			if err := logWriter.Close(); err != nil {
+				fmt.Fprintf(os.Stderr, "关闭日志文件失败：%v\n", err)
+			}
+			return
+		case <-sighupCh:
+			// SIGHUP 触发与 -reload 相同的重载流程，结果写入日志且不退出服务。
+			_, _ = reloadFn()
+		case err := <-errCh:
+			log.Printf("服务运行失败：%v", err)
+			if closeErr := controlServer.Close(); closeErr != nil {
+				log.Printf("关闭控制通道失败：%v", closeErr)
+			}
+			handler.Close()
+			_ = logWriter.Close()
+			os.Exit(1)
 		}
-		_ = httpServer.Close()
-		// 主动断开活跃终端并等待其收尾，再关闭日志文件，确保终端结束日志可以写入。
-		handler.Close()
-		log.Printf("服务已退出")
-		if err := logWriter.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "关闭日志文件失败：%v\n", err)
-		}
-	case err := <-errCh:
-		log.Printf("服务运行失败：%v", err)
-		_ = logWriter.Close()
-		os.Exit(1)
 	}
 }
 
