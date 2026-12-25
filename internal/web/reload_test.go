@@ -71,7 +71,7 @@ project_exchange:
 		t.Fatalf("项目迁移配置未刷新：%d", got)
 	}
 	summary := result.Summary()
-	if !strings.Contains(summary, "config.yaml") || !strings.Contains(summary, "需重启生效：无") {
+	if !strings.Contains(summary, "config.yaml") || !strings.Contains(summary, "无需重启") {
 		t.Fatalf("摘要不正确：%s", summary)
 	}
 }

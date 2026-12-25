@@ -55,7 +55,7 @@ type Server struct {
 	runtimeMu      sync.RWMutex
 	loginLimiter   *auth.LoginLimiter
 	trustedProxies []netip.Prefix
-	// cleanupCtx 是后台清理协程的父上下文；loginLimiterStop 随限流器重建而切换，旧实例停止后不再清理。
+	// cleanupCtx 是后台清理协程的父上下文；loginStop 随限流器重建而切换，旧实例停止后不再清理。
 	cleanupCtx    context.Context
 	cleanupCancel context.CancelFunc
 	loginStop     func()

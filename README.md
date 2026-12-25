@@ -215,11 +215,14 @@ project_exchange:
 
 Unix（Linux、macOS、BSD 等）支持在不中断已有 SSH 连接的情况下热加载配置与业务数据；Windows 不支持热加载，修改配置或数据后请重启服务。
 
-1. 手工批量修改后，将待应用内容保存为同目录的 `config.yaml.new` 和/或 `data.yaml.new`（`data.yaml.new` 需 `0600`，否则拒绝读取，避免明文凭据泄露）。
+1. 手工批量修改后，将待应用内容保存为同目录的 `config.yaml.new` 和/或 `data.yaml.new`（`data.yaml.new` 权限不得向组或其他用户开放，建议 `0600`，避免明文凭据泄露）。
 2. 执行 `./ssh-console-x -data ./data -reload`（未指定 `-data` 时使用可执行文件同级 `data`），或向服务进程发送 `SIGHUP`；`-reload` 同步返回中文校验结果、摘要和退出码，`SIGHUP` 将结果写入日志且不退出服务。
-3. 校验失败的 `.new` 会保留，正式文件、`.old` 与内存状态保持不变；成功后删除已应用的 `.new`。`data.yaml.new` 中的 `password`、`private_key`、`passphrase` 必须是可用 `secret.key` 解密的密文；新增或修改凭据可使用仅 `.new` 接受的 `password_plain`、`private_key_plain`、`passphrase_plain` 明文字段（同一对字段不能同时提供，会统一加密后写入正式 `data.yaml`，明文不会落盘）。`passphrase` 仅用于保护带口令的私钥。
-4. 热加载后 `server.trusted_proxies`、`server.auth.*`、`terminal.*`、`project_exchange.*` 立即生效；`server.port`、`log.dir`、`log.retention_days` 只写入配置和内存快照，结果中会列出“需重启生效”，当前监听端口与日志写入器重启后才切换。终端标签数、上传大小与迁移包大小随请求读取新配置。
-5. 回滚时可只把需要回滚的 `.old` 复制回对应 `.new` 后再次执行 `-reload`，例如 `cp data/data.yaml.old data/data.yaml.new && ./ssh-console-x -data ./data -reload`；校验通过才会生效。`.old` 为标准密文格式，可直接作为 `.new` 使用。
+3. 校验失败的 `.new` 会保留，正式文件、`.old` 与内存状态保持不变；成功后删除已应用的 `.new`。
+4. `data.yaml.new` 中的 `password`、`private_key`、`passphrase` 必须是可用 `secret.key` 解密的密文；新增或修改凭据可使用仅 `.new` 接受的 `password_plain`、`private_key_plain`、`passphrase_plain`：
+   - 同一对密文字段和明文字段不能同时提供；明文空字符串视为未提供，非空值原样使用，清空凭据时省略对应密文字段。
+   - 凭据统一加密后写入正式 `data.yaml`，明文不会落盘；`passphrase` 仅用于保护带口令的私钥。
+5. 热加载后 `server.trusted_proxies`、`server.auth.*`、`terminal.*`、`project_exchange.*` 立即生效；`server.port`、`log.dir`、`log.retention_days` 只写入配置和内存快照，仅在这些值发生变化时于结果中列出“需重启生效”，未变化时显示“无需重启”。当前监听端口与日志写入器重启后才切换；终端标签数、上传大小与迁移包大小随请求读取新配置。
+6. 回滚时可只把需要回滚的 `.old` 复制回对应 `.new` 后再次执行 `-reload`，例如 `cp data/data.yaml.old data/data.yaml.new && ./ssh-console-x -data ./data -reload`；校验通过才会生效。`.old` 为标准密文格式，可直接作为 `.new` 使用。
 
 ## 安全建议
 

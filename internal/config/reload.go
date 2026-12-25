@@ -41,12 +41,13 @@ func (r *ReloadResult) Summary() string {
 	if r == nil {
 		return "重载成功"
 	}
-	restart := "无"
+	msg := fmt.Sprintf("重载成功：已应用 %s；用户 %d，项目 %d，服务器 %d",
+		strings.Join(r.AppliedFiles, "、"), r.Users, r.Projects, r.Servers)
 	if len(r.RestartRequired) > 0 {
-		restart = strings.Join(r.RestartRequired, "、")
+		msg += "；需重启生效：" + strings.Join(r.RestartRequired, "、")
+	} else {
+		msg += "；无需重启"
 	}
-	msg := fmt.Sprintf("重载成功：已应用 %s；用户 %d，项目 %d，服务器 %d；需重启生效：%s",
-		strings.Join(r.AppliedFiles, "、"), r.Users, r.Projects, r.Servers, restart)
 	if len(r.Warnings) > 0 {
 		msg += "；警告：" + strings.Join(r.Warnings, "；")
 	}
@@ -54,7 +55,7 @@ func (r *ReloadResult) Summary() string {
 }
 
 // dataDraftFile 是读取 data.yaml.new 时使用的独立草稿结构。
-// 草稿结构接受 *_plain 明文凭据字段，转换后再写入正式模型 ServerAccount，明文不会进入正式结构。
+// 草稿结构接受 *_plain 明文凭据字段；转换后明文只保留在内存快照中，写回正式 data.yaml 前统一加密，不会落盘。
 type dataDraftFile struct {
 	Users    []*User         `yaml:"users"`
 	Projects []*projectDraft `yaml:"projects"`
@@ -250,7 +251,7 @@ func (s *Store) Reload() (*ReloadResult, error) {
 // formatReloadError 在失败信息中提示待应用文件被保留；涉及 data.yaml.new 时提示可能含明文凭据。
 func formatReloadError(err error, dataNew bool) error {
 	if dataNew {
-		return fmt.Errorf("%w；待应用文件已保留，data.yaml.new 中可能包含明文凭据，请注意妥善保管并及时清理", err)
+		return fmt.Errorf("%w；data.yaml.new 已保留且可能含明文凭据，请妥善保管", err)
 	}
 	return fmt.Errorf("%w；待应用文件已保留", err)
 }
@@ -328,8 +329,8 @@ func parseConfigFileStrict(raw []byte) (configFile, error) {
 	return loaded, nil
 }
 
-// parseDataDraftStrict 解析 data.yaml.new 草稿并转换为正式业务数据。
-// 密文字段使用当前 secret.key 解密，*_plain 字段按原样使用；明文不会保留在草稿或正式模型中。
+// parseDataDraftStrict 解析 data.yaml.new 草稿并转换为内存业务数据。
+// 密文字段使用当前 secret.key 解密，*_plain 字段按原样使用；明文只存在于内存快照，写回正式 data.yaml 前统一加密。
 func parseDataDraftStrict(raw []byte, key []byte) ([]*User, []*Project, error) {
 	var draft dataDraftFile
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))

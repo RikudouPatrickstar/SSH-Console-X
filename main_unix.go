@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,7 +32,14 @@ func runReloadClient(dataDir string) int {
 	socketPath := filepath.Join(dataDir, "control.sock")
 	ok, message, err := control.Reload(socketPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "连接控制 Socket 失败（%s）：%v。请确认服务已启动，并检查 -data 是否与服务使用的数据目录一致。\n", socketPath, err)
+		reason := err.Error()
+		switch {
+		case errors.Is(err, syscall.ENOENT):
+			reason = "Socket 文件不存在"
+		case errors.Is(err, syscall.ECONNREFUSED):
+			reason = "连接被拒绝"
+		}
+		fmt.Fprintf(os.Stderr, "无法连接控制 Socket（%s）：%s。请确认服务已启动，并检查 -data 是否与服务使用的数据目录一致。\n", socketPath, reason)
 		return 1
 	}
 	if !ok {
