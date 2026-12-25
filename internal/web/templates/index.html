@@ -232,19 +232,21 @@
   <div class="metric-row metric-cpu" role="img" aria-label="{{.CPU.Label}}" title="{{.CPU.Tooltip}}">
     <svg class="metric-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"></rect><path d="M6.5 1.8v2.2M9.5 1.8v2.2M6.5 12v2.2M9.5 12v2.2M1.8 6.5h2.2M1.8 9.5h2.2M12 6.5h2.2M12 9.5h2.2"></path></svg>
     <span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-{{.CPU.Level}}" style="width: {{.CPU.Width}}%"></span></span>
-    <span class="metric-value">{{.CPU.Text}}</span>
+    <span class="metric-meta"><span class="metric-value">{{.CPU.Text}}</span></span>
   </div>
   <div class="metric-row metric-mem" role="img" aria-label="{{.Mem.Label}}" title="{{.Mem.Tooltip}}">
     <svg class="metric-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="7" rx="1.2"></rect><path d="M4.5 7v2M7.5 7v2M10.5 7v2M4 11.5v1.8M8 11.5v1.8M12 11.5v1.8"></path></svg>
     <span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-{{.Mem.Level}}" style="width: {{.Mem.Width}}%"></span></span>
-    <span class="metric-value">{{.Mem.Text}}</span>
+    <span class="metric-meta"><span class="metric-value">{{.Mem.Text}}</span></span>
   </div>
   {{range $index, $disk := .Disks}}
   <div class="metric-row metric-disk{{if $disk.Error}} metric-disk-error{{end}}" role="img" aria-label="{{$disk.Aria}}" title="{{$disk.Tooltip}}">
     {{if eq $index 0}}<svg class="metric-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="4" rx="5" ry="2.2"></ellipse><path d="M3 4v4c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V4M3 8v4c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V8"></path></svg>{{else}}<span class="metric-icon metric-icon-spacer" aria-hidden="true"></span>{{end}}
-    <span class="metric-mount" title="{{$disk.Mount}}">{{$disk.Mount}}</span>
     {{if $disk.Error}}<span class="metric-bar metric-bar-empty" aria-hidden="true"></span>{{else}}<span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-{{$disk.Level}}" style="width: {{$disk.Width}}%"></span></span>{{end}}
-    <span class="metric-value">{{$disk.Text}}</span>
+    <span class="metric-meta">
+      <span class="metric-value">{{$disk.Text}}</span>
+      <span class="metric-mount" title="{{$disk.Mount}}">{{$disk.Mount}}</span>
+    </span>
   </div>
   {{end}}
   {{if .Stale}}<div class="metrics-stale-note" title="{{.Error}}">数据已过期</div>{{end}}

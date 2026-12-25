@@ -329,11 +329,11 @@
     html += '<div class="metric-row metric-cpu" role="img" aria-label="' + escapeMetricsHTML(cpuLabel) + '" title="' + escapeMetricsHTML(cpuLabel) + '">' +
       METRICS_ICON_CPU +
       '<span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-' + metricsLevel(cpu) + '" style="width: ' + metricsPercentWidth(cpu) + '%"></span></span>' +
-      '<span class="metric-value">' + escapeMetricsHTML(metricsPercentText(cpu)) + '</span></div>';
+      '<span class="metric-meta"><span class="metric-value">' + escapeMetricsHTML(metricsPercentText(cpu)) + '</span></span></div>';
     html += '<div class="metric-row metric-mem" role="img" aria-label="' + escapeMetricsHTML(memLabel) + '" title="' + escapeMetricsHTML(memLabel) + '">' +
       METRICS_ICON_MEM +
       '<span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-' + metricsLevel(mem) + '" style="width: ' + metricsPercentWidth(mem) + '%"></span></span>' +
-      '<span class="metric-value">' + escapeMetricsHTML(metricsPercentText(mem)) + '</span></div>';
+      '<span class="metric-meta"><span class="metric-value">' + escapeMetricsHTML(metricsPercentText(mem)) + '</span></span></div>';
     var disks = Array.isArray(metrics.disks) ? metrics.disks : [];
     disks.forEach(function (disk, index) {
       var mount = disk && disk.mount ? String(disk.mount) : '';
@@ -353,9 +353,11 @@
       }
       html += '<div class="metric-row metric-disk' + (hasError ? ' metric-disk-error' : '') + '" role="img" aria-label="' + escapeMetricsHTML(aria) + '" title="' + escapeMetricsHTML(tooltip) + '">' +
         (index === 0 ? METRICS_ICON_DISK : '<span class="metric-icon metric-icon-spacer" aria-hidden="true"></span>') +
-        '<span class="metric-mount" title="' + escapeMetricsHTML(mount) + '">' + escapeMetricsHTML(mount) + '</span>' +
         (hasError ? '<span class="metric-bar metric-bar-empty" aria-hidden="true"></span>' : '<span class="metric-bar" aria-hidden="true"><span class="metric-fill metric-' + metricsLevel(percent) + '" style="width: ' + metricsPercentWidth(percent) + '%"></span></span>') +
-        '<span class="metric-value">' + escapeMetricsHTML(valueText) + '</span></div>';
+        '<span class="metric-meta">' +
+          '<span class="metric-value">' + escapeMetricsHTML(valueText) + '</span>' +
+          '<span class="metric-mount" title="' + escapeMetricsHTML(mount) + '">' + escapeMetricsHTML(mount) + '</span>' +
+        '</span></div>';
     });
     if (stale) {
       html += '<div class="metrics-stale-note" title="' + escapeMetricsHTML(metrics.error || '') + '">数据已过期</div>';

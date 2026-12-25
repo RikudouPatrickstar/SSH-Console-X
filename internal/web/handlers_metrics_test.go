@@ -269,6 +269,7 @@ func TestProjectMetricsAPIAndDashboard(t *testing.T) {
 		`class="metric-row metric-cpu"`,
 		`class="metric-row metric-mem"`,
 		`class="metric-row metric-disk`,
+		`class="metric-meta"`,
 		`aria-label="CPU 使用率 20%"`,
 		`aria-label="磁盘 / 使用率 33.3%`,
 	} {
@@ -398,7 +399,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	index := string(indexRaw)
 	for _, snippet := range []string{
 		`class="th-metrics"`, `id="metrics-refresh-button"`, `data-metrics-server`, `colspan="7"`,
-		`aria-hidden="true"`, `class="metric-icon"`, `class="metric-bar"`, `class="metric-value"`,
+		`aria-hidden="true"`, `class="metric-icon"`, `class="metric-bar"`, `class="metric-value"`, `class="metric-meta"`,
 		`metrics-status-text`, `metrics-stale-note`, `data-metrics-project`,
 	} {
 		if !strings.Contains(index, snippet) {
@@ -422,7 +423,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	script := string(scriptRaw)
 	for _, snippet := range []string{
 		"function initResourceMetrics()", "pollAfterSeconds", "refresh=1", "visibilitychange",
-		"data-metrics-server", "renderMetricsCell", "initMonitorForm", "server-monitor-enabled",
+		"data-metrics-server", "renderMetricsCell", "metric-meta", "initMonitorForm", "server-monitor-enabled",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("监控脚本缺少片段：%s", snippet)
