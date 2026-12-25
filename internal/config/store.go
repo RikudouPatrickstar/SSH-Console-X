@@ -839,6 +839,8 @@ func (s *Store) CloneProject(projectID string) (*Project, error) {
 				Port:               server.Port,
 				HostKeyFingerprint: server.HostKeyFingerprint,
 				Description:        server.Description,
+				MonitorEnabled:     cloneBoolPointer(server.MonitorEnabled),
+				DiskMounts:         append([]string(nil), server.DiskMounts...),
 				Accounts:           accounts,
 				DefaultAccountID:   defaultAccountID,
 				CreatedAt:          now,

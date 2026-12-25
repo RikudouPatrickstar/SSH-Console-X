@@ -413,3 +413,48 @@ func TestValidateReloadServerFieldsRejectsInvalidMounts(t *testing.T) {
 		t.Fatalf("合法挂载点不应报错：%v", err)
 	}
 }
+
+func TestCloneProjectCarriesAndDeepCopiesMonitorFields(t *testing.T) {
+	store, dir, project := initializedStore(t)
+	disabled := false
+	server, err := store.CreateServer(project.ID, ServerInput{
+		Name: "monitored", Host: "10.0.0.9", Port: 22,
+		MonitorEnabled: &disabled, DiskMounts: []string{"/data/"},
+	}, ServerAccountInput{Username: "root", AuthType: AuthPassword, Password: "pw"})
+	if err != nil {
+		t.Fatalf("创建服务器失败：%v", err)
+	}
+	cloned, err := store.CloneProject(project.ID)
+	if err != nil {
+		t.Fatalf("克隆项目失败：%v", err)
+	}
+	if len(cloned.Servers) != 1 {
+		t.Fatalf("克隆项目应包含 1 台服务器：%+v", cloned.Servers)
+	}
+	clonedServer := cloned.Servers[0]
+	if clonedServer.MonitoringEnabled() || !reflect.DeepEqual(clonedServer.DiskMounts, []string{"/data"}) {
+		t.Fatalf("克隆项目应保留监控开关与挂载点：%+v", clonedServer)
+	}
+	if clonedServer.MonitorEnabled == nil {
+		t.Fatal("克隆项目的 MonitorEnabled 应保留显式 false 指针")
+	}
+	// 修改返回的克隆结果不应影响原服务器或已保存的克隆快照。
+	*clonedServer.MonitorEnabled = true
+	clonedServer.DiskMounts[0] = "/changed"
+	original, err := store.GetServer(project.ID, server.ID)
+	if err != nil || original.MonitoringEnabled() || !reflect.DeepEqual(original.DiskMounts, []string{"/data"}) {
+		t.Fatalf("修改克隆结果不应影响原服务器：%+v，错误：%v", original, err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("重新打开存储失败：%v", err)
+	}
+	reloadedClone, err := reopened.GetProject(cloned.ID)
+	if err != nil || len(reloadedClone.Servers) != 1 {
+		t.Fatalf("读取持久化克隆项目失败：%+v，错误：%v", reloadedClone, err)
+	}
+	reloadedServer := reloadedClone.Servers[0]
+	if reloadedServer.MonitoringEnabled() || !reflect.DeepEqual(reloadedServer.DiskMounts, []string{"/data"}) {
+		t.Fatalf("持久化克隆项目应保留监控字段：%+v", reloadedServer)
+	}
+}

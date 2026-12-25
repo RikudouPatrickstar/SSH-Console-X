@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -117,19 +118,22 @@ func TestProjectExportImportWeb(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建第二个登录账号失败：%v", err)
 	}
+	monitorDisabled := false
 	if _, err := sourceStore.UpdateServer(sourceProject.ID, passwordServer.ID, config.ServerInput{
 		Name: "导出密码节点", Group: "生产环境", Host: "192.0.2.10", Port: 2222, Description: "用于导出测试",
+		MonitorEnabled: &monitorDisabled, DiskMounts: []string{"/data/"},
 	}, secondAccount.ID); err != nil {
-		t.Fatalf("切换默认账号失败：%v", err)
+		t.Fatalf("切换默认账号并设置监控配置失败：%v", err)
 	}
 	if err := sourceStore.SetHostKeyFingerprint(sourceProject.ID, passwordServer.ID, "SHA256:web-password-node"); err != nil {
 		t.Fatalf("设置主机指纹失败：%v", err)
 	}
 	keyServer, err := sourceStore.CreateServer(sourceProject.ID, config.ServerInput{
-		Name:  "导出私钥节点",
-		Group: "数据库",
-		Host:  "192.0.2.11",
-		Port:  22,
+		Name:       "导出私钥节点",
+		Group:      "数据库",
+		Host:       "192.0.2.11",
+		Port:       22,
+		DiskMounts: []string{"/var/"},
 	}, config.ServerAccountInput{
 		Username:   "deploy",
 		AuthType:   config.AuthPrivateKey,
@@ -313,6 +317,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 		len(importedPassword.Accounts) != 2 ||
 		importedPassword.Group != "生产环境" || importedPassword.Port != 2222 ||
 		importedPassword.HostKeyFingerprint != "SHA256:web-password-node" ||
+		importedPassword.MonitoringEnabled() || !reflect.DeepEqual(importedPassword.DiskMounts, []string{"/data"}) ||
 		importedPassword.ID == passwordServer.ID {
 		t.Fatalf("导入的密码服务器不正确：%+v", importedPassword)
 	}
@@ -330,6 +335,7 @@ func TestProjectExportImportWeb(t *testing.T) {
 		!strings.Contains(importedKey.DefaultAccount().PrivateKey, "web-export-key-material") ||
 		importedKey.DefaultAccount().Passphrase != "web-export-passphrase" ||
 		importedKey.HostKeyFingerprint != "SHA256:web-key-node" ||
+		!importedKey.MonitoringEnabled() || !reflect.DeepEqual(importedKey.DiskMounts, []string{"/var"}) ||
 		importedKey.ID == keyServer.ID {
 		t.Fatalf("导入的私钥服务器不正确：%+v", importedKey)
 	}

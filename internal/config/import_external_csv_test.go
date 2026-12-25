@@ -171,3 +171,28 @@ func TestParseExternalServerCSVLegacyWithoutMonitorColumns(t *testing.T) {
 		t.Fatalf("缺少挂载点列时应默认统计 /：%v", mounts)
 	}
 }
+
+func TestParseExternalServerCSVTreatsBlankAndRootMountsAsEquivalent(t *testing.T) {
+	// 同一服务器多账号：一行挂载点留空、一行显式填写 "/"，两者都表示默认统计 "/"。
+	data := "名称,主机,用户名,监控磁盘挂载点\nweb,host,root,\nweb,host,deploy,\"/\"\n"
+	got, err := ParseExternalServerCSV([]byte(data))
+	if err != nil {
+		t.Fatalf("留空与显式 / 应视为一致：%v", err)
+	}
+	if len(got.Servers) != 1 || len(got.Servers[0].Accounts) != 2 {
+		t.Fatalf("应合并为两台账号的同一服务器：%+v", got.Servers)
+	}
+
+	// 相同账号行仅在挂载点留空与显式 "/" 上不同，应按补全默认值后去重。
+	data = "名称,主机,用户名,监控磁盘挂载点\nweb,host,root,\nweb,host,root,\"/\"\n"
+	got, err = ParseExternalServerCSV([]byte(data))
+	if err != nil {
+		t.Fatalf("留空与显式 / 的重复行应去重：%v", err)
+	}
+	if got.DuplicateRows != 1 || len(got.Servers) != 1 || len(got.Servers[0].Accounts) != 1 {
+		t.Fatalf("重复行统计不正确：%+v", got)
+	}
+	if len(got.Servers[0].Input.DiskMounts) != 0 {
+		t.Fatalf("保留首行默认挂载点时不应写入显式挂载点：%v", got.Servers[0].Input.DiskMounts)
+	}
+}

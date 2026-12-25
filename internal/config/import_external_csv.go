@@ -184,7 +184,7 @@ func ParseExternalServerCSV(data []byte) (*ExternalCSVImport, error) {
 			Port: row.server.Port, ServerNote: row.server.Description,
 			Username: row.account.Username, Password: row.account.Password,
 			AccountNote: row.account.Description, DefaultMarked: row.defaultAccount,
-			MonitorEnabled: monitorEnabled, DiskMounts: strings.Join(row.server.DiskMounts, "\x00"),
+			MonitorEnabled: monitorEnabled, DiskMounts: diskMountsKey(row.server.DiskMounts),
 		}
 		if _, exists := seenRows[key]; exists {
 			duplicates++
@@ -380,7 +380,7 @@ func groupExternalCSVRows(rows []externalCSVRow, problems *externalCSVProblems) 
 				problems.add("第 %d 行与第 %d 行属于同名服务器“%s”，但主机、端口或服务器备注不一致", row.line, builder.line, row.server.Name)
 				continue
 			}
-			if !monitorEnabledEqual(existing.MonitorEnabled, row.server.MonitorEnabled) || !stringSlicesEqual(existing.DiskMounts, row.server.DiskMounts) {
+			if !monitorEnabledEqual(existing.MonitorEnabled, row.server.MonitorEnabled) || diskMountsKey(existing.DiskMounts) != diskMountsKey(row.server.DiskMounts) {
 				problems.add("第 %d 行与第 %d 行属于同名服务器“%s”，但资源监控设置不一致", row.line, builder.line, row.server.Name)
 				continue
 			}
@@ -444,15 +444,10 @@ func monitorEnabledEqual(left, right *bool) bool {
 	return leftValue == rightValue
 }
 
-// stringSlicesEqual 判断两个字符串切片是否长度与内容完全相同。
-func stringSlicesEqual(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
+// diskMountsKey 返回用于去重与一致性比较的挂载点键；空列表按默认值 "/" 处理。
+func diskMountsKey(mounts []string) string {
+	if len(mounts) == 0 {
+		return "/"
 	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
+	return strings.Join(mounts, "\x00")
 }
