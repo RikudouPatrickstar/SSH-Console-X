@@ -198,7 +198,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("来源 %s 提交了无效的初始化令牌", ip)
-		s.renderSetupError(w, r, form, http.StatusForbidden, "初始化令牌无效，请查看服务启动日志中打印的初始化令牌后重试。")
+		s.renderSetupError(w, r, form, http.StatusForbidden, "初始化令牌无效，请查看服务启动日志后重试。")
 		return
 	}
 	s.setupLimiter.RecordSuccess(ip, "setup")
