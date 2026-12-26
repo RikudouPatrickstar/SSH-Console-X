@@ -636,6 +636,11 @@
     addMediaListener(compactDesktopQuery, syncActionLayout);
   }
 
+  // 将数值限制在 0~1 之间，用于计算悬浮按钮宽高方向的连续进度。
+  function clampUnit(value) {
+    return Math.min(1, Math.max(0, value));
+  }
+
   // 根据正文两侧的可用留白计算悬浮按钮与内容右边缘的间距：
   // 最小 24px，随宽屏留白增加最多扩展到 48px，避免 2K 等超宽屏上过于紧贴列表。
   function resolveFloatingStackGap(viewportWidth, pageWidth) {
@@ -645,7 +650,19 @@
     return Math.min(maxGap, minGap + sideSpace * 0.035);
   }
 
-  // 右下角悬浮按钮与分组导航：宽屏时贴近居中正文列右侧，中窄屏保持原有视口边距。
+  // 计算悬浮按钮组距视口底部的偏移：
+  // 宽高都进入大屏区间后才连续抬高，2K（2560×1440）约 72px，4K（3840×2160）达到 144px 上限；
+  // 任一边不足时保持 18px，避免超宽但很矮的窗口或竖屏设备被误判为大屏。
+  function resolveFloatingStackBottomOffset(viewportWidth, viewportHeight) {
+    var minOffset = 18;
+    var maxOffset = 144;
+    var widthProgress = clampUnit((viewportWidth - 1440) / (1920 - 1440));
+    var heightProgress = clampUnit((viewportHeight - 900) / (2160 - 900));
+    var progress = Math.min(widthProgress, heightProgress);
+    return minOffset + progress * (maxOffset - minOffset);
+  }
+
+  // 右下角悬浮按钮与分组导航：宽屏时贴近居中正文列右侧，大屏时随视口连续抬高，中窄屏保持原有视口边距。
   function initFloatingStackOffset() {
     var page = document.querySelector('.page');
     if (!page || !document.querySelector('.server-fab-stack, .fab-stack')) {
@@ -653,18 +670,35 @@
     }
     var fabSize = 46;
     var minViewportOffset = 18;
+    var rootStyle = document.documentElement.style;
     var syncOffset = function () {
       var pageStyle = window.getComputedStyle(page);
       var paddingRight = parseFloat(pageStyle.paddingRight) || 0;
-      // 视口宽度使用布局宽度（不含滚动条），与 fixed 定位的右侧基准保持一致。
+      // 视口宽高使用布局尺寸（不含滚动条），与 fixed 定位基准保持一致。
       var viewportWidth = document.documentElement.clientWidth || window.innerWidth || 0;
+      var viewportHeight = document.documentElement.clientHeight || window.innerHeight || 0;
       var pageRect = page.getBoundingClientRect();
       var contentRight = pageRect.right - paddingRight;
       // 按钮组左边缘与正文内容右边缘保持动态间距，避免宽屏下远离内容、超宽屏下又过于紧贴卡片。
       var contentGap = resolveFloatingStackGap(viewportWidth, pageRect.width);
       var offset = viewportWidth - (contentRight + contentGap + fabSize);
-      var resolved = Math.max(minViewportOffset, Math.round(offset));
-      document.documentElement.style.setProperty('--fab-stack-right-offset', resolved + 'px');
+      var rightOffset = Math.max(minViewportOffset, Math.round(offset));
+      var bottomOffset = Math.round(resolveFloatingStackBottomOffset(viewportWidth, viewportHeight));
+      var rightValue = rightOffset + 'px';
+      var bottomValue = bottomOffset + 'px';
+      var changed = false;
+      // 仅在偏移实际变化时写入并通知分组导航重算位置，避免重复触发布局读取。
+      if (rootStyle.getPropertyValue('--fab-stack-right-offset') !== rightValue) {
+        rootStyle.setProperty('--fab-stack-right-offset', rightValue);
+        changed = true;
+      }
+      if (rootStyle.getPropertyValue('--fab-stack-bottom-offset') !== bottomValue) {
+        rootStyle.setProperty('--fab-stack-bottom-offset', bottomValue);
+        changed = true;
+      }
+      if (changed) {
+        document.dispatchEvent(new Event('floating-stack-offset-change'));
+      }
     };
     syncOffset();
     window.addEventListener('resize', syncOffset);
@@ -1580,6 +1614,8 @@
         positionGroupNav();
       };
       window.addEventListener('resize', handleGroupNavResize);
+      // 悬浮按钮横纵偏移变化后立即重算面板位置，避免按钮已经移动而面板仍停在原处。
+      document.addEventListener('floating-stack-offset-change', positionGroupNav);
       if (groupNavMobileQuery) {
         if (typeof groupNavMobileQuery.addEventListener === 'function') {
           groupNavMobileQuery.addEventListener('change', handleGroupNavResize);

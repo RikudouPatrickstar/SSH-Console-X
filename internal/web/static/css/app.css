@@ -22,9 +22,10 @@
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -22px rgba(15, 23, 42, 0.35);
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace;
-  /* 悬浮定位使用的左右安全边距，与视口安全区保持同步，供脚本计算动态位置时读取。 */
+  /* 悬浮定位使用的安全边距，与视口安全区保持同步，供脚本计算动态位置时读取。 */
   --safe-area-left: max(18px, env(safe-area-inset-left, 0px));
   --safe-area-right: max(18px, env(safe-area-inset-right, 0px));
+  --safe-area-bottom: max(18px, env(safe-area-inset-bottom, 0px));
 }
 
 *,
@@ -1093,12 +1094,13 @@ h3 {
 
 /* ===== 右下角悬浮按钮 ===== */
 /* 宽屏时脚本会根据正文内容右边界写入 --fab-stack-right-offset，让按钮组贴近内容列；
-   中窄屏该变量回退到 18px，继续保留原有视口边距与安全区适配。 */
+   大屏时脚本还会写入 --fab-stack-bottom-offset，随视口宽高连续抬高按钮组；
+   中窄屏两个变量回退到 0px，继续保留原有视口边距与安全区适配。 */
 .server-fab-stack,
 .fab-stack {
   position: fixed;
   right: max(18px, env(safe-area-inset-right), var(--fab-stack-right-offset, 0px));
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px));
   z-index: 25;
   display: flex;
   flex-direction: column;
@@ -1173,7 +1175,7 @@ h3 {
 .server-group-nav {
   position: fixed;
   right: max(18px, env(safe-area-inset-right), var(--fab-stack-right-offset, 0px));
-  bottom: var(--server-group-nav-bottom, calc(max(18px, env(safe-area-inset-bottom)) + 168px));
+  bottom: var(--server-group-nav-bottom, calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 168px));
   z-index: 19;
   display: none;
   width: fit-content;
@@ -1280,13 +1282,14 @@ h3 {
   color: #1d4ed8;
 }
 
-/* 列表页底部留出悬浮按钮空间，避免遮挡最后几行操作按钮 */
+/* 列表页底部留出悬浮按钮空间，避免遮挡最后几行操作按钮；
+   大屏按钮上移时同步增加留白，滚动到底部仍完整露出列表末行与卡片圆角。 */
 body:has(.server-fab-stack) .page {
-  padding-bottom: 104px;
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 86px);
 }
 
 body:has(.fab-stack) .page {
-  padding-bottom: 96px;
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 78px);
 }
 
 /* 键盘聚焦或锚点跳转时，避免目标被吸顶栏遮挡 */

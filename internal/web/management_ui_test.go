@@ -239,11 +239,59 @@ func TestFloatingStackWideScreenAlignment(t *testing.T) {
 		"document.documentElement.clientWidth",
 		"var fabSize = 46;",
 		"var minViewportOffset = 18;",
-		"document.documentElement.style.setProperty('--fab-stack-right-offset'",
+		"rootStyle.setProperty('--fab-stack-right-offset', rightValue);",
 		"new ResizeObserver(syncOffset).observe(page)",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("右下角悬浮按钮脚本缺少宽屏对齐逻辑：%s", snippet)
+		}
+	}
+}
+
+func TestFloatingStackLargeScreenVerticalOffset(t *testing.T) {
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		"--safe-area-bottom: max(18px, env(safe-area-inset-bottom, 0px));",
+		"bottom: max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px));",
+		"padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 86px);",
+		"padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 78px);",
+		"calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 168px)",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("大屏悬浮按钮样式缺少纵向偏移或底部留白规则：%s", snippet)
+		}
+	}
+	// 悬浮按钮组、分组导航兜底位置和正文底部留白必须共用同一纵向偏移变量。
+	if strings.Count(css, "var(--fab-stack-bottom-offset, 0px)") < 4 {
+		t.Fatalf("悬浮按钮、分组导航与正文留白应共用大屏纵向偏移变量")
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"function clampUnit(value)",
+		"function resolveFloatingStackBottomOffset(viewportWidth, viewportHeight)",
+		"var minOffset = 18;",
+		"var maxOffset = 144;",
+		"var widthProgress = clampUnit((viewportWidth - 1440) / (1920 - 1440));",
+		"var heightProgress = clampUnit((viewportHeight - 900) / (2160 - 900));",
+		"var progress = Math.min(widthProgress, heightProgress);",
+		"return minOffset + progress * (maxOffset - minOffset);",
+		"var viewportHeight = document.documentElement.clientHeight || window.innerHeight || 0;",
+		"var bottomOffset = Math.round(resolveFloatingStackBottomOffset(viewportWidth, viewportHeight));",
+		"rootStyle.setProperty('--fab-stack-bottom-offset', bottomValue);",
+		"document.dispatchEvent(new Event('floating-stack-offset-change'));",
+		"document.addEventListener('floating-stack-offset-change', positionGroupNav);",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("右下角悬浮按钮脚本缺少大屏纵向偏移或面板同步逻辑：%s", snippet)
 		}
 	}
 }
