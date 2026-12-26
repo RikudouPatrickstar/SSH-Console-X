@@ -1383,6 +1383,11 @@
         }
         return offset;
       };
+      var readSafeAreaInset = function (property, fallback) {
+        var rootStyle = window.getComputedStyle(document.documentElement);
+        var value = parseFloat(rootStyle.getPropertyValue(property));
+        return isNaN(value) ? fallback : value;
+      };
       var positionGroupNav = function () {
         // 按右下角悬浮按钮组的实际高度定位面板，保证“回到顶部”按钮显隐时面板始终只隔一个按钮间距。
         var fabStack = document.querySelector('.server-fab-stack');
@@ -1400,6 +1405,30 @@
         var maxHeight = Math.max(80, Math.min(viewportHeight * 0.5, availableHeight));
         serverGroupNav.style.setProperty('--server-group-nav-bottom', Math.round(bottomOffset) + 'px');
         serverGroupNav.style.setProperty('--server-group-nav-max-height', Math.round(maxHeight) + 'px');
+
+        // 仅在面板展开且实际可见时测量自适应宽度；隐藏时跳过，避免把 0 当作可用宽度。
+        if (!serverGroupNav.classList.contains('is-open') || serverGroupNav.hidden) {
+          return;
+        }
+        var panelWidth = serverGroupNav.getBoundingClientRect().width;
+        if (panelWidth <= 0) {
+          return;
+        }
+        var viewportWidth = document.documentElement.clientWidth || window.innerWidth || 0;
+        var safeLeft = readSafeAreaInset('--safe-area-left', 18);
+        var safeRight = readSafeAreaInset('--safe-area-right', 18);
+        // 左侧极限为视口安全边距，右侧极限保证面板不超出视口安全边距。
+        var maxLeft = viewportWidth - safeRight - panelWidth;
+        if (maxLeft < safeLeft) {
+          maxLeft = safeLeft;
+        }
+        // 宽屏时面板左边缘与按钮组左边缘对齐，落在正文右侧空白区域；
+        // 空间不足时改为贴近视口右侧安全边距，随窗口宽度连续滑动；
+        // 按钮组已贴视口右侧时，该位置自然与按钮组右边缘对齐。
+        var alignedLeft = Math.min(stackRect.left, maxLeft);
+        alignedLeft = Math.max(safeLeft, alignedLeft);
+        serverGroupNav.style.setProperty('--server-group-nav-left', Math.round(alignedLeft) + 'px');
+        serverGroupNav.classList.add('is-horizontally-positioned');
       };
       var setGroupNavOpen = function (open) {
         serverGroupNav.classList.toggle('is-open', open);
@@ -1462,6 +1491,8 @@
         serverGroupNav.hidden = !shouldShow;
         serverGroupNavToggle.hidden = !shouldShow;
         updateActiveGroup();
+        // 可见分组变化会改变面板自适应宽度，需要同步重算横向位置。
+        positionGroupNav();
       };
       var scrollToGroup = function (item) {
         var row = groupRowForNavItem(item);
@@ -1546,13 +1577,15 @@
           groupNavMobileQuery.addListener(handleGroupNavResize);
         }
       }
-      // 悬浮按钮组高度可能因“回到顶部”按钮显隐而变化，监听尺寸变化保证面板紧跟按钮组。
+      // 悬浮按钮组高度可能因“回到顶部”按钮显隐而变化，分组过滤或字体加载也可能改变面板自适应宽度，
+      // 监听两者尺寸变化，保证面板紧跟按钮组并同步重算横向位置。
       if (typeof ResizeObserver === 'function') {
         var groupNavStack = document.querySelector('.server-fab-stack');
+        var groupNavPositionObserver = new ResizeObserver(positionGroupNav);
         if (groupNavStack) {
-          var groupNavPositionObserver = new ResizeObserver(positionGroupNav);
           groupNavPositionObserver.observe(groupNavStack);
         }
+        groupNavPositionObserver.observe(serverGroupNav);
       }
       applyGroupNavDefault();
       syncServerGroupNav();

@@ -153,9 +153,16 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 	for _, snippet := range []string{
 		"--server-group-nav-bottom",
 		"--server-group-nav-max-height",
+		"--server-group-nav-left",
+		".server-group-nav.is-horizontally-positioned {",
+		"width: fit-content;",
+		"min-width: min(112px, calc(100vw - 36px));",
+		"max-width: min(240px, calc(100vw - 36px));",
+		"--safe-area-left: max(18px, env(safe-area-inset-left, 0px));",
+		"--safe-area-right: max(18px, env(safe-area-inset-right, 0px));",
 	} {
 		if !strings.Contains(css, snippet) {
-			t.Fatalf("分组导航样式缺少可动态定位的自定义属性：%s", snippet)
+			t.Fatalf("分组导航样式缺少自适应宽度或动态定位规则：%s", snippet)
 		}
 	}
 
@@ -171,6 +178,13 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"document.querySelector('.server-fab-stack')",
 		"serverGroupNav.style.setProperty('--server-group-nav-bottom'",
 		"serverGroupNav.style.setProperty('--server-group-nav-max-height'",
+		"var readSafeAreaInset = function (property, fallback)",
+		"serverGroupNav.getBoundingClientRect().width",
+		"var maxLeft = viewportWidth - safeRight - panelWidth;",
+		"var alignedLeft = Math.min(stackRect.left, maxLeft);",
+		"serverGroupNav.style.setProperty('--server-group-nav-left'",
+		"serverGroupNav.classList.add('is-horizontally-positioned')",
+		"groupNavPositionObserver.observe(serverGroupNav)",
 		"if (!isMobileGroupNav() || !serverGroupNav.classList.contains('is-open'))",
 		"!isMobileGroupNav() || event.key !== 'Escape'",
 		"if (nowMobile !== groupNavMobileMode)",

@@ -22,6 +22,9 @@
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -22px rgba(15, 23, 42, 0.35);
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace;
+  /* 悬浮定位使用的左右安全边距，与视口安全区保持同步，供脚本计算动态位置时读取。 */
+  --safe-area-left: max(18px, env(safe-area-inset-left, 0px));
+  --safe-area-right: max(18px, env(safe-area-inset-right, 0px));
 }
 
 *,
@@ -1151,7 +1154,8 @@ h3 {
 }
 
 /* 分组导航：所有屏幕尺寸统一以右下角悬浮按钮控制显示，
-   面板位置与最大高度由脚本按悬浮按钮组的实际高度动态写入，始终紧贴按钮组上方；
+   面板宽度随最长可见分组名自适应并限制在 112px~240px 之间，避免短名称时出现大片空白；
+   横向位置与最大高度由脚本按悬浮按钮组和视口可用空间动态写入，始终紧贴按钮组上方；
    下方固定值仅作为脚本未执行时的兜底（按导航、新增、回到顶部三个按钮预留高度）。 */
 .server-group-nav {
   position: fixed;
@@ -1159,7 +1163,9 @@ h3 {
   bottom: var(--server-group-nav-bottom, calc(max(18px, env(safe-area-inset-bottom)) + 168px));
   z-index: 19;
   display: none;
-  width: min(240px, calc(100vw - 36px));
+  width: fit-content;
+  min-width: min(112px, calc(100vw - 36px));
+  max-width: min(240px, calc(100vw - 36px));
   max-height: var(--server-group-nav-max-height, min(50vh, calc(100vh - 210px)));
   overflow-y: auto;
   padding: 6px;
@@ -1169,6 +1175,12 @@ h3 {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 18px 36px -18px rgba(15, 23, 42, 0.45);
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
+}
+
+/* 脚本计算出横向位置后改用 left 定位，实现宽屏左对齐、中等宽度连续滑动、窄屏右对齐。 */
+.server-group-nav.is-horizontally-positioned {
+  left: max(var(--safe-area-left, 18px), var(--server-group-nav-left, 0px));
+  right: auto;
 }
 
 .server-group-nav.is-open {
