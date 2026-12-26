@@ -808,7 +808,8 @@ h3 {
   }
 }
 
-.data-table tbody tr:hover {
+/* 悬浮底色绘制在单元格上，便于桌面端表格底部的圆角单元格裁剪背景。 */
+.data-table tbody tr:not(.server-group-row):hover > td {
   background: #fafcff;
 }
 
@@ -1065,6 +1066,18 @@ h3 {
   .server-table-card #server-table thead th:last-child,
   .users-table-card #users-table thead th:last-child {
     border-top-right-radius: calc(var(--radius) - 1px);
+  }
+
+  /* 卡片改为 overflow: visible 后底部不再自动裁剪，补上末行首尾单元格圆角，
+     避免悬浮背景盖住卡片下方圆角。 */
+  .server-table-card #server-table tbody:last-of-type > tr:last-child > td:first-child,
+  .users-table-card #users-table tbody:last-of-type > tr:last-child > td:first-child {
+    border-bottom-left-radius: calc(var(--radius) - 1px);
+  }
+
+  .server-table-card #server-table tbody:last-of-type > tr:last-child > td:last-child,
+  .users-table-card #users-table tbody:last-of-type > tr:last-child > td:last-child {
+    border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
   /* 分组标题栏吸附在表头下方；每个分组为独立 tbody，滚动到下一组时由浏览器自动切换。 */
