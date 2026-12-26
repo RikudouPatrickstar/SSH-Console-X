@@ -855,6 +855,13 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+/* 桌面端名称与地址列允许收缩和断词，避免长主机名或备注把表格最小宽度撑出卡片。 */
+.server-cell-main,
+.server-cell-address {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .server-group-row td {
   padding: 9px 18px;
   background: var(--surface-muted);
@@ -5145,5 +5152,145 @@ body.terminal-body .modal .modal-close:focus-visible {
   /* 移动端整行宽度更充裕，给挂载点留出更多字符，同时仍保持所有进度条等长。 */
   #server-table .metric-row {
     grid-template-columns: 16px minmax(48px, 1fr) 10.8em;
+  }
+}
+
+/* ===== 宽桌面服务器列表适配 =====
+   固定表格列宽，使名称、地址与后续新增的操作按钮不会按最小内容宽度撑出卡片；
+   操作按钮超过单行容量时由脚本切换为 12 列均衡网格布局。 */
+@media (min-width: 1181px) {
+  .server-table-card #server-table {
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  .server-table-card #server-table thead th:nth-child(1) {
+    width: 46px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(2) {
+    width: 160px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(4) {
+    width: 228px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(5) {
+    width: 96px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(6) {
+    width: 120px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(7),
+  .server-table-card #server-table td.server-cell-actions {
+    width: 248px;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions.is-balanced-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions.is-balanced-grid > * {
+    grid-column: span 3;
+    min-width: 0;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions.is-balanced-grid > .btn,
+  .server-table-card #server-table .server-cell-actions .row-actions.is-balanced-grid > .inline-form {
+    width: 100%;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions.is-balanced-grid > .inline-form {
+    display: flex;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions.is-balanced-grid > .inline-form > .btn {
+    width: 100%;
+  }
+}
+
+/* ===== 窄桌面服务器列表适配 =====
+   901px～1180px 仍使用桌面吸顶表格，但通过固定表格布局把列宽约束在卡片内，
+   避免 auto 表格按最小内容宽度向右撑出白色卡片；操作按钮按数量均衡分行显示。 */
+@media (min-width: 901px) and (max-width: 1180px) {
+  .server-table-card #server-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .server-table-card #server-table th,
+  .server-table-card #server-table td {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .server-table-card #server-table .cell-select {
+    padding-left: 12px !important;
+  }
+
+  /* 固定列宽：勾选、资源使用率、认证方式、主机信任、操作用固定宽度，名称与地址平分剩余空间。 */
+  .server-table-card #server-table thead th:nth-child(1) {
+    width: 46px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(4) {
+    width: 212px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(5) {
+    width: 88px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(6) {
+    width: 108px;
+  }
+
+  .server-table-card #server-table thead th:nth-child(7),
+  .server-table-card #server-table td.server-cell-actions {
+    width: 152px;
+  }
+
+  .server-table-card #server-table .server-cell-metrics {
+    min-width: 0;
+  }
+
+  /* 操作按钮使用 12 列网格，由脚本按按钮数量设置每个按钮的跨列数，使各行数量尽量接近且行内等宽。 */
+  .server-table-card #server-table .server-cell-actions .row-actions {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  /* 脚本未启用时默认每行最多 3 个按钮，避免未设置跨列的网格项被压缩成 12 等分窄列。 */
+  .server-table-card #server-table .server-cell-actions .row-actions > * {
+    grid-column: span 4;
+    min-width: 0;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions > .btn,
+  .server-table-card #server-table .server-cell-actions .row-actions > .inline-form {
+    width: 100%;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions > .inline-form {
+    display: flex;
+  }
+
+  .server-table-card #server-table .server-cell-actions .row-actions > .inline-form > .btn {
+    width: 100%;
+  }
+
+  .server-table-card #server-table .server-cell-actions .btn {
+    padding: 4px 5px;
   }
 }

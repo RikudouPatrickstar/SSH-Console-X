@@ -548,10 +548,99 @@
     syncMonitorFields();
   }
 
+  // 服务器列表操作按钮：窄桌面按按钮数量均衡分行；宽桌面超过单行容量时同样均衡分行，
+  // 避免出现 3+1 或单个按钮拉满整行。
+  function initServerActionLayout() {
+    var serverTable = document.getElementById('server-table');
+    if (!serverTable) {
+      return;
+    }
+    var actionRows = Array.prototype.slice.call(
+      serverTable.querySelectorAll('.server-cell-actions .row-actions')
+    );
+    if (!actionRows.length) {
+      return;
+    }
+    // 与 CSS 中桌面表格的 12 列网格保持一致：窄桌面每行最多 3 个紧凑按钮，
+    // 宽桌面操作列一行最多容纳 4 个常规按钮。
+    var totalColumns = 12;
+    var compactMaxColumns = 3;
+    var wideMaxColumns = 4;
+    var desktopQuery = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 901px)')
+      : null;
+    var compactDesktopQuery = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 901px) and (max-width: 1180px)')
+      : null;
+    var isDesktop = function () {
+      if (desktopQuery) {
+        return desktopQuery.matches;
+      }
+      return window.innerWidth >= 901;
+    };
+    var isCompactDesktop = function () {
+      if (compactDesktopQuery) {
+        return compactDesktopQuery.matches;
+      }
+      return window.innerWidth >= 901 && window.innerWidth <= 1180;
+    };
+    var addMediaListener = function (query, listener) {
+      if (!query) {
+        return;
+      }
+      if (typeof query.addEventListener === 'function') {
+        query.addEventListener('change', listener);
+      } else if (typeof query.addListener === 'function') {
+        query.addListener(listener);
+      }
+    };
+    var syncActionLayout = function () {
+      var desktop = isDesktop();
+      var compact = isCompactDesktop();
+      actionRows.forEach(function (row) {
+        var items = Array.prototype.filter.call(row.children, function (item) {
+          return !item.hidden;
+        });
+        var itemCount = items.length;
+        var maxColumns = compact ? compactMaxColumns : wideMaxColumns;
+        // 移动端沿用原有卡片按钮布局；宽桌面只有按钮超过单行容量时才切换为均衡网格。
+        if (!desktop || itemCount === 0 || (!compact && itemCount <= maxColumns)) {
+          row.classList.remove('is-balanced-grid');
+          items.forEach(function (item) {
+            item.style.gridColumn = '';
+          });
+          return;
+        }
+        row.classList.add('is-balanced-grid');
+        // 先按每行最多可容纳数量计算行数，再把按钮尽量平均分到各行，使各行数量相差不超过 1。
+        var rowCount = Math.ceil(itemCount / maxColumns);
+        var baseCount = Math.floor(itemCount / rowCount);
+        var extraRows = itemCount % rowCount;
+        var itemIndex = 0;
+        for (var rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
+          var columnsInRow = baseCount + (rowIndex < extraRows ? 1 : 0);
+          var span = totalColumns / columnsInRow;
+          for (var columnIndex = 0; columnIndex < columnsInRow; columnIndex += 1) {
+            if (items[itemIndex]) {
+              items[itemIndex].style.gridColumn = 'span ' + span;
+            }
+            itemIndex += 1;
+          }
+        }
+      });
+    };
+    syncActionLayout();
+    window.addEventListener('resize', syncActionLayout);
+    window.addEventListener('load', syncActionLayout);
+    addMediaListener(desktopQuery, syncActionLayout);
+    addMediaListener(compactDesktopQuery, syncActionLayout);
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     initPageToasts();
     initResourceMetrics();
     initMonitorForm();
+    initServerActionLayout();
     syncAppHeaderHeight();
     var appHeader = document.querySelector('.app-header');
     if (appHeader) {

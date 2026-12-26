@@ -100,3 +100,46 @@ func TestManagementPageToastAndScrollRestoration(t *testing.T) {
 		}
 	}
 }
+
+func TestServerTableCompactDesktopLayout(t *testing.T) {
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		"@media (min-width: 1181px) {",
+		"@media (min-width: 901px) and (max-width: 1180px) {",
+		"table-layout: fixed;",
+		"grid-template-columns: repeat(12, minmax(0, 1fr));",
+		"grid-column: span 4;",
+		".row-actions.is-balanced-grid",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("服务器列表响应式样式缺少规则：%s", snippet)
+		}
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"function initServerActionLayout()",
+		"'(min-width: 901px) and (max-width: 1180px)'",
+		"initServerActionLayout();",
+		"var compactMaxColumns = 3;",
+		"var wideMaxColumns = 4;",
+		"Math.ceil(itemCount / maxColumns)",
+		"Math.floor(itemCount / rowCount)",
+		"row.classList.add('is-balanced-grid');",
+		"row.classList.remove('is-balanced-grid');",
+		"items[itemIndex].style.gridColumn = 'span ' + span;",
+		"item.style.gridColumn = '';",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("服务器列表操作按钮布局脚本缺少逻辑：%s", snippet)
+		}
+	}
+}
