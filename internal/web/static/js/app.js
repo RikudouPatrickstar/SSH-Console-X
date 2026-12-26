@@ -636,6 +636,15 @@
     addMediaListener(compactDesktopQuery, syncActionLayout);
   }
 
+  // 根据正文两侧的可用留白计算悬浮按钮与内容右边缘的间距：
+  // 最小 24px，随宽屏留白增加最多扩展到 48px，避免 2K 等超宽屏上过于紧贴列表。
+  function resolveFloatingStackGap(viewportWidth, pageWidth) {
+    var minGap = 24;
+    var maxGap = 48;
+    var sideSpace = Math.max(0, (viewportWidth - pageWidth) / 2);
+    return Math.min(maxGap, minGap + sideSpace * 0.035);
+  }
+
   // 右下角悬浮按钮与分组导航：宽屏时贴近居中正文列右侧，中窄屏保持原有视口边距。
   function initFloatingStackOffset() {
     var page = document.querySelector('.page');
@@ -643,15 +652,16 @@
       return;
     }
     var fabSize = 46;
-    var contentGap = 12;
     var minViewportOffset = 18;
     var syncOffset = function () {
       var pageStyle = window.getComputedStyle(page);
       var paddingRight = parseFloat(pageStyle.paddingRight) || 0;
       // 视口宽度使用布局宽度（不含滚动条），与 fixed 定位的右侧基准保持一致。
       var viewportWidth = document.documentElement.clientWidth || window.innerWidth || 0;
-      var contentRight = page.getBoundingClientRect().right - paddingRight;
-      // 按钮组左边缘与正文内容右边缘保持 contentGap，避免宽屏下远离内容或遮挡卡片。
+      var pageRect = page.getBoundingClientRect();
+      var contentRight = pageRect.right - paddingRight;
+      // 按钮组左边缘与正文内容右边缘保持动态间距，避免宽屏下远离内容、超宽屏下又过于紧贴卡片。
+      var contentGap = resolveFloatingStackGap(viewportWidth, pageRect.width);
       var offset = viewportWidth - (contentRight + contentGap + fabSize);
       var resolved = Math.max(minViewportOffset, Math.round(offset));
       document.documentElement.style.setProperty('--fab-stack-right-offset', resolved + 'px');
