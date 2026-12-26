@@ -1081,7 +1081,7 @@ h3 {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
-  /* 分组标题栏吸附在表头下方；每个分组为独立 tbody，滚动到下一组时由浏览器自动切换。 */
+  /* 分组标题栏吸附在表头下方。每个分组为独立 tbody，滚动到下一组时由浏览器自动切换。 */
   .server-table-card #server-table tbody.server-group tr.server-group-row td {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
@@ -1093,9 +1093,9 @@ h3 {
 }
 
 /* ===== 右下角悬浮按钮 ===== */
-/* 宽屏时脚本会根据正文内容右边界写入 --fab-stack-right-offset，让按钮组贴近内容列；
-   大屏时脚本还会写入 --fab-stack-bottom-offset，随视口宽高连续抬高按钮组；
-   中窄屏两个变量回退到 0px，继续保留原有视口边距与安全区适配。 */
+/* 宽屏时脚本根据正文内容右边界写入 --fab-stack-right-offset，让按钮组贴近内容列。
+   大屏时脚本还会写入 --fab-stack-bottom-offset，随视口宽高连续抬高按钮组。
+   中窄屏两个变量取最小 18px；未执行脚本时由 CSS 回退到 0px，并保留原有视口边距与安全区适配。 */
 .server-fab-stack,
 .fab-stack {
   position: fixed;
@@ -1168,9 +1168,9 @@ h3 {
   color: #1d4ed8;
 }
 
-/* 分组导航：所有屏幕尺寸统一以右下角悬浮按钮控制显示，
-   面板宽度随最长可见分组名自适应并限制在 112px~240px 之间，避免短名称时出现大片空白；
-   横向位置与最大高度由脚本按悬浮按钮组和视口可用空间动态写入，始终紧贴按钮组上方；
+/* 分组导航：所有屏幕尺寸统一以右下角悬浮按钮控制显示。
+   面板宽度随最长可见分组名自适应并限制在 112px~240px 之间，避免短名称时出现大片空白。
+   横向位置与最大高度由脚本按悬浮按钮组和视口可用空间动态写入，始终紧贴按钮组上方。
    下方固定值仅作为脚本未执行时的兜底（按导航、新增、回到顶部三个按钮预留高度）。 */
 .server-group-nav {
   position: fixed;
@@ -1282,7 +1282,7 @@ h3 {
   color: #1d4ed8;
 }
 
-/* 列表页底部留出悬浮按钮空间，避免遮挡最后几行操作按钮；
+/* 列表页底部留出悬浮按钮空间，避免遮挡最后几行操作按钮。
    大屏按钮上移时同步增加留白，滚动到底部仍完整露出列表末行与卡片圆角。 */
 body:has(.server-fab-stack) .page {
   padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 86px);
@@ -3026,7 +3026,7 @@ body.terminal-body {
   flex: 1;
   width: 100%;
   min-height: 0;
-  /* 桌面端底部预留少量空白；移动端由快捷键栏分隔，媒体查询中会缩回，避免占用命令显示区域。 */
+  /* 桌面端底部预留少量空白。移动端由快捷键栏分隔，媒体查询中会缩回，避免占用命令显示区域。 */
   padding: 10px 12px 24px;
   overflow: hidden;
   background: #171717;
@@ -4938,7 +4938,7 @@ body.terminal-body .modal .modal-close:focus-visible {
   color: var(--text-secondary);
 }
 
-/* 信息区固定为“百分比 + 挂载点”两列；CPU、内存只使用百分比列，其余留空以对齐进度条。 */
+/* 信息区固定为“百分比 + 挂载点”两列。CPU、内存只使用百分比列，其余留空以对齐进度条。 */
 .metric-meta {
   display: grid;
   grid-template-columns: 3.1em minmax(0, 1fr);
@@ -5187,7 +5187,7 @@ body.terminal-body .modal .modal-close:focus-visible {
 }
 
 /* ===== 宽桌面服务器列表适配 =====
-   固定表格列宽，使名称、地址与后续新增的操作按钮不会按最小内容宽度撑出卡片；
+   固定表格列宽，使名称、地址与后续新增的操作按钮不会按最小内容宽度撑出卡片。
    操作按钮超过单行容量时由脚本切换为 12 列均衡网格布局。 */
 @media (min-width: 1181px) {
   .server-table-card #server-table {
@@ -5249,7 +5249,7 @@ body.terminal-body .modal .modal-close:focus-visible {
 
 /* ===== 窄桌面服务器列表适配 =====
    901px～1180px 仍使用桌面吸顶表格，但通过固定表格布局把列宽约束在卡片内，
-   避免 auto 表格按最小内容宽度向右撑出白色卡片；操作按钮按数量均衡分行显示。 */
+   避免 auto 表格按最小内容宽度向右撑出白色卡片。操作按钮按数量均衡分行显示。 */
 @media (min-width: 901px) and (max-width: 1180px) {
   .server-table-card #server-table {
     width: 100%;

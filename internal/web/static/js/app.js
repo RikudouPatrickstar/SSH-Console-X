@@ -479,7 +479,7 @@
           finish();
           return;
         }
-        // 等当前这圈动画播放完再恢复按钮，避免箭头停在半圈位置时突然复位；期间保持禁用避免重复触发。
+        // 等当前这圈动画播放完再恢复按钮，避免箭头停在半圈位置时突然复位。期间保持禁用，避免重复触发。
         pendingFinish = finish;
         // 兜底：动画事件未触发（如页面被切到后台）时，最多再等两圈后强行结束，避免按钮一直禁用。
         setTimeout(function () {
@@ -548,7 +548,7 @@
     syncMonitorFields();
   }
 
-  // 服务器列表操作按钮：窄桌面按按钮数量均衡分行；宽桌面超过单行容量时同样均衡分行，
+  // 服务器列表操作按钮：窄桌面按按钮数量均衡分行，宽桌面超过单行容量时同样均衡分行，
   // 避免出现 3+1 或单个按钮拉满整行。
   function initServerActionLayout() {
     var serverTable = document.getElementById('server-table');
@@ -603,7 +603,7 @@
         });
         var itemCount = items.length;
         var maxColumns = compact ? compactMaxColumns : wideMaxColumns;
-        // 移动端沿用原有卡片按钮布局；宽桌面只有按钮超过单行容量时才切换为均衡网格。
+        // 移动端沿用原有卡片按钮布局。宽桌面只有按钮超过单行容量时才切换为均衡网格。
         if (!desktop || itemCount === 0 || (!compact && itemCount <= maxColumns)) {
           row.classList.remove('is-balanced-grid');
           items.forEach(function (item) {
@@ -651,7 +651,7 @@
   }
 
   // 计算悬浮按钮组距视口底部的偏移：
-  // 宽高都进入大屏区间后才连续抬高，2K（2560×1440）约 72px，4K（3840×2160）达到 144px 上限；
+  // 宽高都进入大屏区间后才连续抬高，2K（2560×1440）约 72px，4K（3840×2160）达到 144px 上限。
   // 任一边不足时保持 18px，避免超宽但很矮的窗口或竖屏设备被误判为大屏。
   function resolveFloatingStackBottomOffset(viewportWidth, viewportHeight) {
     var minOffset = 18;
@@ -1368,8 +1368,8 @@
       updateBackToTopVisibility();
     }
 
-    // 服务器分组导航：所有屏幕尺寸统一由右下角悬浮按钮控制显示，
-    // 桌面列表布局（>900px）默认展开，仅由悬浮按钮切换；移动端卡片布局（<=900px）默认收起，点击外部或分组项后收起。
+    // 服务器分组导航：桌面列表布局（>900px）默认展开，仅由右下角悬浮按钮切换。
+    // 移动端卡片布局（<=900px）默认收起，点击外部区域、分组项或按 Esc 后收起。
     // 全部未分组时由服务端不渲染导航。
     var syncServerGroupNav = function () {};
     var serverGroupNav = document.getElementById('server-group-nav');
@@ -1450,7 +1450,7 @@
         serverGroupNav.style.setProperty('--server-group-nav-bottom', Math.round(bottomOffset) + 'px');
         serverGroupNav.style.setProperty('--server-group-nav-max-height', Math.round(maxHeight) + 'px');
 
-        // 仅在面板展开且实际可见时测量自适应宽度；隐藏时跳过，避免把 0 当作可用宽度。
+        // 仅在面板展开且实际可见时测量自适应宽度，隐藏时跳过，避免把 0 当作可用宽度。
         if (!serverGroupNav.classList.contains('is-open') || serverGroupNav.hidden) {
           return;
         }
@@ -1466,8 +1466,8 @@
         if (maxLeft < safeLeft) {
           maxLeft = safeLeft;
         }
-        // 宽屏时面板左边缘与按钮组左边缘对齐，落在正文右侧空白区域；
-        // 空间不足时改为贴近视口右侧安全边距，随窗口宽度连续滑动；
+        // 宽屏时面板左边缘与按钮组左边缘对齐，落在正文右侧空白区域。
+        // 空间不足时改为贴近视口右侧安全边距，随窗口宽度连续滑动。
         // 按钮组已贴视口右侧时，该位置自然与按钮组右边缘对齐。
         var alignedLeft = Math.min(stackRect.left, maxLeft);
         alignedLeft = Math.max(safeLeft, alignedLeft);
@@ -1530,7 +1530,7 @@
             groupNavEntries[index].hidden = !visible;
           }
         });
-        // 只要还有可见的命名分组就保留导航；搜索后只剩未分组或没有结果时暂时隐藏。
+        // 只要还有可见的命名分组就保留导航，搜索后只剩未分组或没有结果时暂时隐藏。
         var shouldShow = visibleNamedCount > 0;
         serverGroupNav.hidden = !shouldShow;
         serverGroupNavToggle.hidden = !shouldShow;
@@ -1548,7 +1548,7 @@
         var prefersReducedMotion = window.matchMedia
           && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.scrollTo({ top: Math.max(0, targetTop), behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-        // 桌面布局定位后保持展开；移动端定位后收起并把焦点交还悬浮按钮。
+        // 桌面布局定位后保持展开。移动端定位后收起并把焦点交还悬浮按钮。
         if (isMobileGroupNav()) {
           setGroupNavOpen(false);
           serverGroupNavToggle.focus();
@@ -1570,7 +1570,7 @@
         }
       });
       document.addEventListener('click', function (event) {
-        // 仅移动端布局支持点击外部收起；桌面布局只能由悬浮按钮切换。
+        // 仅移动端布局支持点击外部收起。桌面布局只能由悬浮按钮切换。
         if (!isMobileGroupNav() || !serverGroupNav.classList.contains('is-open')) {
           return;
         }
