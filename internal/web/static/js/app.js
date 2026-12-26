@@ -366,8 +366,8 @@
     return html;
   }
 
-  // 刷新图标的最短旋转时长，避免请求很快返回时箭头只闪一下就停。
-  var METRICS_MIN_SPIN_MS = 350;
+  // 刷新图标的单圈旋转时长，需与 CSS 中 metrics-refresh-spin 动画时长保持一致。
+  var METRICS_SPIN_CYCLE_MS = 900;
 
   function initResourceMetrics() {
     var table = document.getElementById('server-table');
@@ -384,7 +384,7 @@
     var inFlight = false;
     var pendingForce = false;
     var stopped = false;
-    var spinStartedAt = 0;
+    var pendingFinish = null;
 
     var applyMetrics = function (payload) {
       if (!payload || !payload.servers) {
@@ -437,7 +437,6 @@
       if (refreshButton) {
         refreshButton.disabled = true;
         refreshButton.classList.add('is-loading');
-        spinStartedAt = Date.now();
       }
       var url = endpoint + (force ? '?refresh=1' : '');
       fetch(url, {
@@ -474,21 +473,35 @@
             fetchMetrics(true);
           }
         };
-        if (!refreshButton) {
+        var reducedMotion = typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!refreshButton || reducedMotion) {
           finish();
           return;
         }
-        // 请求过快时等满最短旋转时长再恢复按钮，期间保持禁用避免重复触发。
-        var elapsed = Date.now() - spinStartedAt;
-        if (elapsed >= METRICS_MIN_SPIN_MS) {
-          finish();
-          return;
-        }
-        setTimeout(finish, METRICS_MIN_SPIN_MS - elapsed);
+        // 等当前这圈动画播放完再恢复按钮，避免箭头停在半圈位置时突然复位；期间保持禁用避免重复触发。
+        pendingFinish = finish;
+        // 兜底：动画事件未触发（如页面被切到后台）时，最多再等两圈后强行结束，避免按钮一直禁用。
+        setTimeout(function () {
+          if (pendingFinish === finish) {
+            pendingFinish = null;
+            finish();
+          }
+        }, 2 * METRICS_SPIN_CYCLE_MS);
       });
     };
 
     if (refreshButton) {
+      var refreshIcon = refreshButton.querySelector('svg');
+      if (refreshIcon) {
+        refreshIcon.addEventListener('animationiteration', function () {
+          if (pendingFinish) {
+            var finish = pendingFinish;
+            pendingFinish = null;
+            finish();
+          }
+        });
+      }
       refreshButton.addEventListener('click', function () {
         fetchMetrics(true);
       });

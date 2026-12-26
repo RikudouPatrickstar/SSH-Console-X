@@ -426,7 +426,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	}
 	script := string(scriptRaw)
 	for _, snippet := range []string{
-		"function initResourceMetrics()", "METRICS_MIN_SPIN_MS", "pollAfterSeconds", "refresh=1", "visibilitychange",
+		"function initResourceMetrics()", "METRICS_SPIN_CYCLE_MS", "animationiteration", "pollAfterSeconds", "refresh=1", "visibilitychange",
 		"data-metrics-server", "renderMetricsCell", "metric-meta", "initMonitorForm", "server-monitor-enabled",
 	} {
 		if !strings.Contains(script, snippet) {
