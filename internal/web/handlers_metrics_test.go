@@ -260,7 +260,7 @@ func TestProjectMetricsAPIAndDashboard(t *testing.T) {
 		t.Fatalf("服务器列表页状态码应为 200，实际 %d", status)
 	}
 	for _, snippet := range []string{
-		`<th class="th-metrics">资源使用率`,
+		`<th class="th-metrics"><span class="th-metrics-inner">资源使用率`,
 		`id="metrics-refresh-button"`,
 		`aria-label="刷新资源使用率"`,
 		`data-metrics-project="` + env.project.ID + `"`,
@@ -399,7 +399,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	}
 	index := string(indexRaw)
 	for _, snippet := range []string{
-		`class="th-metrics"`, `id="metrics-refresh-button"`, `class="metrics-refresh-icon"`, `aria-label="刷新资源使用率"`, `data-metrics-server`, `colspan="7"`,
+		`class="th-metrics"`, `class="th-metrics-inner"`, `id="metrics-refresh-button"`, `class="metrics-refresh-icon"`, `aria-label="刷新资源使用率"`, `data-metrics-server`, `colspan="7"`,
 		`aria-hidden="true"`, `class="metric-icon"`, `class="metric-bar"`, `class="metric-value"`, `class="metric-meta"`,
 		`metrics-status-text`, `metrics-stale-note`, `data-metrics-project`,
 	} {
@@ -441,7 +441,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	for _, snippet := range []string{
 		".server-cell-metrics", ".metric-green", ".metric-yellow", ".metric-red",
 		".metrics-status", ".monitor-toggle", ".monitor-head-row", ".monitor-switch", "grid-area: metrics",
-		".metrics-refresh-button", ".metrics-refresh-button.is-loading svg", "@keyframes metrics-refresh-spin", "prefers-reduced-motion",
+		".th-metrics-inner", ".metrics-refresh-button", ".metrics-refresh-button.is-loading svg", "@keyframes metrics-refresh-spin", "prefers-reduced-motion",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("监控样式缺少片段：%s", snippet)

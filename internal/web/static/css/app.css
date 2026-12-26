@@ -4817,6 +4817,14 @@ body.terminal-body .modal .modal-close:focus-visible {
 /* ===== 服务器列表资源使用率监控 ===== */
 .th-metrics {
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* 表头文字与刷新图标放在同一 flex 容器中，保证垂直居中对齐。 */
+.th-metrics-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .metrics-refresh-button {
@@ -4825,13 +4833,11 @@ body.terminal-body .modal .modal-close:focus-visible {
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin-left: 4px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 50%;
   background: transparent;
   color: var(--muted);
-  vertical-align: middle;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
