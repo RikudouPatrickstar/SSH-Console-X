@@ -262,6 +262,7 @@ func TestProjectMetricsAPIAndDashboard(t *testing.T) {
 	for _, snippet := range []string{
 		`<th class="th-metrics">资源使用率`,
 		`id="metrics-refresh-button"`,
+		`aria-label="刷新资源使用率"`,
 		`data-metrics-project="` + env.project.ID + `"`,
 		`colspan="7"`,
 		`data-metrics-server="` + server.ID + `"`,
@@ -398,7 +399,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	}
 	index := string(indexRaw)
 	for _, snippet := range []string{
-		`class="th-metrics"`, `id="metrics-refresh-button"`, `data-metrics-server`, `colspan="7"`,
+		`class="th-metrics"`, `id="metrics-refresh-button"`, `class="metrics-refresh-icon"`, `aria-label="刷新资源使用率"`, `data-metrics-server`, `colspan="7"`,
 		`aria-hidden="true"`, `class="metric-icon"`, `class="metric-bar"`, `class="metric-value"`, `class="metric-meta"`,
 		`metrics-status-text`, `metrics-stale-note`, `data-metrics-project`,
 	} {
@@ -425,7 +426,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	}
 	script := string(scriptRaw)
 	for _, snippet := range []string{
-		"function initResourceMetrics()", "pollAfterSeconds", "refresh=1", "visibilitychange",
+		"function initResourceMetrics()", "METRICS_MIN_SPIN_MS", "pollAfterSeconds", "refresh=1", "visibilitychange",
 		"data-metrics-server", "renderMetricsCell", "metric-meta", "initMonitorForm", "server-monitor-enabled",
 	} {
 		if !strings.Contains(script, snippet) {
@@ -439,7 +440,8 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	css := string(cssRaw)
 	for _, snippet := range []string{
 		".server-cell-metrics", ".metric-green", ".metric-yellow", ".metric-red",
-		".metrics-status", ".monitor-toggle", ".monitor-head-row", ".monitor-switch", "grid-area: metrics", ".metrics-refresh-button",
+		".metrics-status", ".monitor-toggle", ".monitor-head-row", ".monitor-switch", "grid-area: metrics",
+		".metrics-refresh-button", ".metrics-refresh-button.is-loading svg", "@keyframes metrics-refresh-spin", "prefers-reduced-motion",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("监控样式缺少片段：%s", snippet)

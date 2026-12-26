@@ -366,6 +366,9 @@
     return html;
   }
 
+  // 刷新图标的最短旋转时长，避免请求很快返回时箭头只闪一下就停。
+  var METRICS_MIN_SPIN_MS = 350;
+
   function initResourceMetrics() {
     var table = document.getElementById('server-table');
     if (!table) {
@@ -381,6 +384,7 @@
     var inFlight = false;
     var pendingForce = false;
     var stopped = false;
+    var spinStartedAt = 0;
 
     var applyMetrics = function (payload) {
       if (!payload || !payload.servers) {
@@ -433,6 +437,7 @@
       if (refreshButton) {
         refreshButton.disabled = true;
         refreshButton.classList.add('is-loading');
+        spinStartedAt = Date.now();
       }
       var url = endpoint + (force ? '?refresh=1' : '');
       fetch(url, {
@@ -458,15 +463,28 @@
       }).catch(function () {
         scheduleMetrics(15);
       }).then(function () {
-        inFlight = false;
-        if (refreshButton) {
-          refreshButton.disabled = false;
-          refreshButton.classList.remove('is-loading');
+        var finish = function () {
+          inFlight = false;
+          if (refreshButton) {
+            refreshButton.disabled = false;
+            refreshButton.classList.remove('is-loading');
+          }
+          if (pendingForce && !stopped) {
+            pendingForce = false;
+            fetchMetrics(true);
+          }
+        };
+        if (!refreshButton) {
+          finish();
+          return;
         }
-        if (pendingForce && !stopped) {
-          pendingForce = false;
-          fetchMetrics(true);
+        // 请求过快时等满最短旋转时长再恢复按钮，期间保持禁用避免重复触发。
+        var elapsed = Date.now() - spinStartedAt;
+        if (elapsed >= METRICS_MIN_SPIN_MS) {
+          finish();
+          return;
         }
+        setTimeout(finish, METRICS_MIN_SPIN_MS - elapsed);
       });
     };
 
