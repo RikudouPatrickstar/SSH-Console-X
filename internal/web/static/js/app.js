@@ -1295,7 +1295,8 @@
     }
 
     // 服务器分组导航：所有屏幕尺寸统一由右下角悬浮按钮控制显示，
-    // 宽屏默认展开，中等屏幕与移动端默认收起；全部未分组时由服务端不渲染导航。
+    // 桌面列表布局（>900px）默认展开，仅由悬浮按钮切换；移动端卡片布局（<=900px）默认收起，点击外部或分组项后收起。
+    // 全部未分组时由服务端不渲染导航。
     var syncServerGroupNav = function () {};
     var serverGroupNav = document.getElementById('server-group-nav');
     var serverGroupNavToggle = document.getElementById('server-group-nav-toggle');
@@ -1308,14 +1309,17 @@
       var groupNavEntries = groupNavItems.map(function (item) {
         return item.closest('li');
       });
-      var groupNavWideQuery = typeof window.matchMedia === 'function'
-        ? window.matchMedia('(min-width: 1600px)')
+      // 与列表页移动端卡片布局断点保持一致，用于判断分组导航的交互模式。
+      var groupNavMobileQuery = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(max-width: 900px)')
         : null;
-      // 用户手动切换过面板后，本次页面会话内不再随窗口宽度变化自动展开或收起。
-      var groupNavUserToggled = false;
-      var isWideGroupNav = function () {
-        return Boolean(groupNavWideQuery && groupNavWideQuery.matches);
+      var isMobileGroupNav = function () {
+        return Boolean(groupNavMobileQuery && groupNavMobileQuery.matches);
       };
+      // 当前所处的布局模式：跨过断点时重新应用对应模式的默认展开状态，
+      // 同一模式内窗口缩放则保留用户通过悬浮按钮切换后的状态。
+      var groupNavMobileMode = isMobileGroupNav();
+      var groupNavUserToggled = false;
       var groupRowForNavItem = function (item) {
         var index = parseInt(item.getAttribute('data-group-target') || '', 10);
         if (isNaN(index) || index < 0 || index >= groupNavRows.length) {
@@ -1349,15 +1353,36 @@
         }
         return offset;
       };
+      var positionGroupNav = function () {
+        // 按右下角悬浮按钮组的实际高度定位面板，保证“回到顶部”按钮显隐时面板始终只隔一个按钮间距。
+        var fabStack = document.querySelector('.server-fab-stack');
+        if (!fabStack) {
+          return;
+        }
+        var stackRect = fabStack.getBoundingClientRect();
+        if (stackRect.height <= 0) {
+          return;
+        }
+        var viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        var gap = 10;
+        var bottomOffset = viewportHeight - stackRect.top + gap;
+        var availableHeight = stackRect.top - gap - 12;
+        var maxHeight = Math.max(80, Math.min(viewportHeight * 0.5, availableHeight));
+        serverGroupNav.style.setProperty('--server-group-nav-bottom', Math.round(bottomOffset) + 'px');
+        serverGroupNav.style.setProperty('--server-group-nav-max-height', Math.round(maxHeight) + 'px');
+      };
       var setGroupNavOpen = function (open) {
         serverGroupNav.classList.toggle('is-open', open);
         serverGroupNavToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+          positionGroupNav();
+        }
       };
       var applyGroupNavDefault = function () {
         if (groupNavUserToggled) {
           return;
         }
-        setGroupNavOpen(isWideGroupNav());
+        setGroupNavOpen(!isMobileGroupNav());
       };
       var updateActiveGroup = function () {
         var visibleItems = groupNavItems.filter(isGroupNavItemVisible);
@@ -1418,7 +1443,8 @@
         var prefersReducedMotion = window.matchMedia
           && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.scrollTo({ top: Math.max(0, targetTop), behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-        if (!isWideGroupNav()) {
+        // 桌面布局定位后保持展开；移动端定位后收起并把焦点交还悬浮按钮。
+        if (isMobileGroupNav()) {
           setGroupNavOpen(false);
           serverGroupNavToggle.focus();
         }
@@ -1439,7 +1465,8 @@
         }
       });
       document.addEventListener('click', function (event) {
-        if (!serverGroupNav.classList.contains('is-open')) {
+        // 仅移动端布局支持点击外部收起；桌面布局只能由悬浮按钮切换。
+        if (!isMobileGroupNav() || !serverGroupNav.classList.contains('is-open')) {
           return;
         }
         if (serverGroupNav.contains(event.target) || serverGroupNavToggle.contains(event.target)) {
@@ -1449,11 +1476,13 @@
         setGroupNavOpen(false);
       });
       document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape' && serverGroupNav.classList.contains('is-open')) {
-          groupNavUserToggled = true;
-          setGroupNavOpen(false);
-          serverGroupNavToggle.focus();
+        // 桌面布局要求只有悬浮按钮能收起面板，Escape 关闭仅保留在移动端。
+        if (!isMobileGroupNav() || event.key !== 'Escape' || !serverGroupNav.classList.contains('is-open')) {
+          return;
         }
+        groupNavUserToggled = true;
+        setGroupNavOpen(false);
+        serverGroupNavToggle.focus();
       });
       var syncGroupNavScrollTick = false;
       window.addEventListener('scroll', function () {
@@ -1464,22 +1493,40 @@
         window.requestAnimationFrame(function () {
           syncGroupNavScrollTick = false;
           updateActiveGroup();
+          // “回到顶部”按钮在滚动中显隐会改变按钮组高度，需要同步面板位置。
+          positionGroupNav();
         });
       }, { passive: true });
       var handleGroupNavResize = function () {
+        var nowMobile = isMobileGroupNav();
+        if (nowMobile !== groupNavMobileMode) {
+          // 跨过布局断点时重新应用新模式的默认状态。
+          groupNavMobileMode = nowMobile;
+          groupNavUserToggled = false;
+        }
         applyGroupNavDefault();
         syncServerGroupNav();
+        positionGroupNav();
       };
       window.addEventListener('resize', handleGroupNavResize);
-      if (groupNavWideQuery) {
-        if (typeof groupNavWideQuery.addEventListener === 'function') {
-          groupNavWideQuery.addEventListener('change', handleGroupNavResize);
-        } else if (typeof groupNavWideQuery.addListener === 'function') {
-          groupNavWideQuery.addListener(handleGroupNavResize);
+      if (groupNavMobileQuery) {
+        if (typeof groupNavMobileQuery.addEventListener === 'function') {
+          groupNavMobileQuery.addEventListener('change', handleGroupNavResize);
+        } else if (typeof groupNavMobileQuery.addListener === 'function') {
+          groupNavMobileQuery.addListener(handleGroupNavResize);
+        }
+      }
+      // 悬浮按钮组高度可能因“回到顶部”按钮显隐而变化，监听尺寸变化保证面板紧跟按钮组。
+      if (typeof ResizeObserver === 'function') {
+        var groupNavStack = document.querySelector('.server-fab-stack');
+        if (groupNavStack) {
+          var groupNavPositionObserver = new ResizeObserver(positionGroupNav);
+          groupNavPositionObserver.observe(groupNavStack);
         }
       }
       applyGroupNavDefault();
       syncServerGroupNav();
+      positionGroupNav();
     }
 
     // 列表页前端即时搜索，计数胶囊使用简洁格式：全部时“N 单位”，过滤时“x / N 单位”

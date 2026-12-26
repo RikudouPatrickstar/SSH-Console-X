@@ -1149,15 +1149,16 @@ h3 {
 }
 
 /* 分组导航：所有屏幕尺寸统一以右下角悬浮按钮控制显示，
-   面板固定在悬浮按钮组上方（预留导航、新增、回到顶部三个按钮的高度），不随回到顶部按钮显隐跳动。 */
+   面板位置与最大高度由脚本按悬浮按钮组的实际高度动态写入，始终紧贴按钮组上方；
+   下方固定值仅作为脚本未执行时的兜底（按导航、新增、回到顶部三个按钮预留高度）。 */
 .server-group-nav {
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
-  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 168px);
+  bottom: var(--server-group-nav-bottom, calc(max(18px, env(safe-area-inset-bottom)) + 168px));
   z-index: 19;
   display: none;
   width: min(240px, calc(100vw - 36px));
-  max-height: min(50vh, calc(100vh - 210px));
+  max-height: var(--server-group-nav-max-height, min(50vh, calc(100vh - 210px)));
   overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--border);

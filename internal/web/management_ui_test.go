@@ -143,3 +143,44 @@ func TestServerTableCompactDesktopLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		"--server-group-nav-bottom",
+		"--server-group-nav-max-height",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("分组导航样式缺少可动态定位的自定义属性：%s", snippet)
+		}
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"'(max-width: 900px)'",
+		"var groupNavMobileMode = isMobileGroupNav();",
+		"var positionGroupNav = function ()",
+		"document.querySelector('.server-fab-stack')",
+		"serverGroupNav.style.setProperty('--server-group-nav-bottom'",
+		"serverGroupNav.style.setProperty('--server-group-nav-max-height'",
+		"if (!isMobileGroupNav() || !serverGroupNav.classList.contains('is-open'))",
+		"!isMobileGroupNav() || event.key !== 'Escape'",
+		"if (nowMobile !== groupNavMobileMode)",
+		"new ResizeObserver(positionGroupNav)",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("分组导航脚本缺少布局或定位逻辑：%s", snippet)
+		}
+	}
+	if strings.Contains(script, "(min-width: 1600px)") {
+		t.Fatalf("分组导航不应再按 1600px 宽屏断点控制默认展开")
+	}
+}
