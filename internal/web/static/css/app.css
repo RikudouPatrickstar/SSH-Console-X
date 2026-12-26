@@ -1076,10 +1076,12 @@ h3 {
 }
 
 /* ===== 右下角悬浮按钮 ===== */
+/* 宽屏时脚本会根据正文内容右边界写入 --fab-stack-right-offset，让按钮组贴近内容列；
+   中窄屏该变量回退到 18px，继续保留原有视口边距与安全区适配。 */
 .server-fab-stack,
 .fab-stack {
   position: fixed;
-  right: max(18px, env(safe-area-inset-right));
+  right: max(18px, env(safe-area-inset-right), var(--fab-stack-right-offset, 0px));
   bottom: max(18px, env(safe-area-inset-bottom));
   z-index: 25;
   display: flex;
@@ -1153,7 +1155,7 @@ h3 {
    下方固定值仅作为脚本未执行时的兜底（按导航、新增、回到顶部三个按钮预留高度）。 */
 .server-group-nav {
   position: fixed;
-  right: max(18px, env(safe-area-inset-right));
+  right: max(18px, env(safe-area-inset-right), var(--fab-stack-right-offset, 0px));
   bottom: var(--server-group-nav-bottom, calc(max(18px, env(safe-area-inset-bottom)) + 168px));
   z-index: 19;
   display: none;

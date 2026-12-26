@@ -184,3 +184,46 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		t.Fatalf("分组导航不应再按 1600px 宽屏断点控制默认展开")
 	}
 }
+
+func TestFloatingStackWideScreenAlignment(t *testing.T) {
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		"var(--fab-stack-right-offset, 0px)",
+		"right: max(18px, env(safe-area-inset-right), var(--fab-stack-right-offset, 0px));",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("右下角悬浮按钮样式缺少宽屏对齐规则：%s", snippet)
+		}
+	}
+	// 悬浮按钮组与分组导航面板必须使用同一右侧偏移，避免展开时分居两处。
+	if strings.Count(css, "var(--fab-stack-right-offset, 0px)") < 2 {
+		t.Fatalf("悬浮按钮组与分组导航面板应共用宽屏右侧偏移变量")
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"function initFloatingStackOffset()",
+		"initFloatingStackOffset();",
+		"document.querySelector('.page')",
+		"document.querySelector('.server-fab-stack, .fab-stack')",
+		"page.getBoundingClientRect().right - paddingRight",
+		"document.documentElement.clientWidth",
+		"var contentGap = 12;",
+		"var fabSize = 46;",
+		"var minViewportOffset = 18;",
+		"document.documentElement.style.setProperty('--fab-stack-right-offset'",
+		"new ResizeObserver(syncOffset).observe(page)",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("右下角悬浮按钮脚本缺少宽屏对齐逻辑：%s", snippet)
+		}
+	}
+}

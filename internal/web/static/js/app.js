@@ -636,11 +636,41 @@
     addMediaListener(compactDesktopQuery, syncActionLayout);
   }
 
+  // 右下角悬浮按钮与分组导航：宽屏时贴近居中正文列右侧，中窄屏保持原有视口边距。
+  function initFloatingStackOffset() {
+    var page = document.querySelector('.page');
+    if (!page || !document.querySelector('.server-fab-stack, .fab-stack')) {
+      return;
+    }
+    var fabSize = 46;
+    var contentGap = 12;
+    var minViewportOffset = 18;
+    var syncOffset = function () {
+      var pageStyle = window.getComputedStyle(page);
+      var paddingRight = parseFloat(pageStyle.paddingRight) || 0;
+      // 视口宽度使用布局宽度（不含滚动条），与 fixed 定位的右侧基准保持一致。
+      var viewportWidth = document.documentElement.clientWidth || window.innerWidth || 0;
+      var contentRight = page.getBoundingClientRect().right - paddingRight;
+      // 按钮组左边缘与正文内容右边缘保持 contentGap，避免宽屏下远离内容或遮挡卡片。
+      var offset = viewportWidth - (contentRight + contentGap + fabSize);
+      var resolved = Math.max(minViewportOffset, Math.round(offset));
+      document.documentElement.style.setProperty('--fab-stack-right-offset', resolved + 'px');
+    };
+    syncOffset();
+    window.addEventListener('resize', syncOffset);
+    window.addEventListener('load', syncOffset);
+    // 滚动条出现或消失会改变视口布局宽度，正文列宽度变化时也需要重新对齐。
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(syncOffset).observe(page);
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     initPageToasts();
     initResourceMetrics();
     initMonitorForm();
     initServerActionLayout();
+    initFloatingStackOffset();
     syncAppHeaderHeight();
     var appHeader = document.querySelector('.app-header');
     if (appHeader) {
