@@ -5204,6 +5204,38 @@ body.terminal-body .modal .modal-close:focus-visible {
     height: 34px;
   }
 
+  /* 卡片改为 overflow: visible 后底部不再自动裁剪，服务器列表移动端同样放开通栏，
+     使分组标题能相对视口吸顶。 */
+  .server-table-card.table-card {
+    overflow: visible;
+  }
+
+  /* 移动端分组标题吸顶：吸附在顶栏与命令栏下方，直到该分组内容全部滚出视口。
+     窄屏无可见表头，不再叠加 --list-thead-height；背景不透明盖住下方卡片，
+     分隔阴影与桌面端一致。 */
+  #server-table tbody.server-group tr.server-group-row {
+    position: sticky;
+    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
+    z-index: 9;
+  }
+
+  #server-table tbody.server-group tr.server-group-row td {
+    background: #eef2f7;
+    border-top: none;
+    box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);
+  }
+
+  /* 卡片放开通栏后手动补齐首尾行圆角，避免直角盖住卡片圆角。 */
+  #server-table tbody.server-group:first-of-type tr.server-group-row td {
+    border-top-left-radius: calc(var(--radius) - 1px);
+    border-top-right-radius: calc(var(--radius) - 1px);
+  }
+
+  #server-table tbody.server-group:last-of-type tr.server-row:last-child {
+    border-bottom-left-radius: calc(var(--radius) - 1px);
+    border-bottom-right-radius: calc(var(--radius) - 1px);
+  }
+
   #server-table tr.server-row {
     display: grid;
     grid-template-columns: 24px minmax(0, 1fr) auto;

@@ -144,6 +144,27 @@ func TestServerTableCompactDesktopLayout(t *testing.T) {
 	}
 }
 
+// TestServerGroupStickyMobile 验证窄屏（<=900px）服务器列表分组标题同样吸顶。
+// 与桌面端保持一致，只是窄屏隐藏了表头，top 不再叠加 --list-thead-height。
+func TestServerGroupStickyMobile(t *testing.T) {
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		".server-table-card.table-card {\n    overflow: visible;",
+		"#server-table tbody.server-group tr.server-group-row {\n    position: sticky;\n    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));\n    z-index: 9;",
+		"#server-table tbody.server-group tr.server-group-row td {\n    background: #eef2f7;\n    border-top: none;\n    box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);",
+		"#server-table tbody.server-group:first-of-type tr.server-group-row td {\n    border-top-left-radius: calc(var(--radius) - 1px);",
+		"#server-table tbody.server-group:last-of-type tr.server-row:last-child {\n    border-bottom-left-radius: calc(var(--radius) - 1px);",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("窄屏服务器列表分组标题吸顶样式缺少规则：%s", snippet)
+		}
+	}
+}
+
 func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
 	if err != nil {
