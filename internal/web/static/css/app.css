@@ -1487,7 +1487,7 @@ html:has(.list-command-bar) {
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.45);
-  overflow: auto;
+  overflow: hidden;
 }
 
 .modal::backdrop {
@@ -1495,8 +1495,12 @@ html:has(.list-command-bar) {
   backdrop-filter: blur(2px);
 }
 
+/* 由内部内容区滚动，外层弹窗只负责圆角裁剪，避免滚动条破坏圆角 */
 .modal-body {
   padding: 22px 24px;
+  max-height: calc(100vh - 34px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .modal-head {
@@ -3347,6 +3351,10 @@ body.terminal-body {
 .terminal-paste-dialog {
   width: min(480px, calc(100vw - 24px));
   max-height: calc(var(--terminal-viewport-height, 100dvh) - 24px);
+}
+
+.terminal-paste-dialog .modal-body {
+  max-height: calc(var(--terminal-viewport-height, 100dvh) - 26px);
 }
 
 .terminal-paste-dialog .field textarea {
