@@ -164,7 +164,7 @@ func TestProjectGroupPageLayoutSearchAndNavigation(t *testing.T) {
 	if strings.Contains(string(memberBody), "Beta项目") || strings.Contains(string(memberBody), "Beta") {
 		t.Fatalf("成员项目页不应包含无权访问的分组：%s", string(memberBody))
 	}
-	for _, forbidden := range []string{`data-group="alpha"`, `/projects/groups/rename`, `id="rename-group-dialog"`} {
+	for _, forbidden := range []string{`data-group="alpha"`, `/projects/groups/rename`, `id="rename-group-dialog"`, `data-project-add`, `id="project-add-button"`, `id="project-add-menu"`, `fab-add`, `id="project-import-dialog"`, "新增项目", "导入项目"} {
 		if strings.Contains(string(memberBody), forbidden) {
 			t.Fatalf("普通成员不应看到项目分组重命名入口：%s", forbidden)
 		}

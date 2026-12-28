@@ -29,10 +29,23 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		`id="project-group-nav-toggle"`,
 		`data-project-created-at="{{.CreatedAt.UnixMilli}}"`,
 		`data-project-server-count="{{len .Servers}}"`,
+		`class="list-command-actions project-command-actions"`,
+		`class="fab-add-wrap" data-project-add`,
+		`class="fab fab-add" id="project-add-button"`,
+		`id="project-add-menu"`,
+		`role="menu"`,
+		`class="fab-menu-item"`,
+		`data-open-dialog="project-import-dialog"`,
 	} {
 		if !strings.Contains(template, snippet) {
 			t.Fatalf("项目列表模板缺少分组或排序结构：%s", snippet)
 		}
+	}
+	if strings.Contains(template, `class="page-actions list-command-actions"`) {
+		t.Fatalf("项目命令栏不应再直接放置导入与新增项目按钮")
+	}
+	if strings.Count(template, `data-open-dialog="project-import-dialog"`) != 2 {
+		t.Fatalf("导入入口应只保留在空状态卡片与悬浮新增菜单中")
 	}
 
 	formRaw, err := fs.ReadFile(templateFiles, "templates/project_form.html")
@@ -110,6 +123,11 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		"event.key === 'ArrowDown'",
 		"event.key === 'ArrowUp'",
 		"event.key === 'Escape'",
+		"var initProjectAddMenu = function ()",
+		"var addMenuOpen = false;",
+		"document.dispatchEvent(new CustomEvent('floating-panel-open'",
+		"document.addEventListener('floating-panel-open'",
+		"initProjectAddMenu();",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("项目分组脚本缺少逻辑：%s", snippet)
@@ -140,6 +158,13 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		".group-combobox-option {",
 		".group-combobox-option[hidden] {",
 		"body:has(.fab-stack .server-fab-nav) .page {",
+		".fab-add-wrap {",
+		".fab-menu {",
+		".fab-menu[hidden] {",
+		".fab-menu-item {",
+		"body:has(.fab-stack .fab-add) .page {",
+		"body:has(.fab-stack .fab-add):has(.fab-stack .server-fab-nav) .page {",
+		".project-sort-menu {\n  position: absolute;\n  top: calc(100% + 6px);\n  right: 0;\n  left: auto;",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("项目分组样式缺少规则：%s", snippet)

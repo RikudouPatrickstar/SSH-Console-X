@@ -754,8 +754,15 @@ h3 {
   outline-offset: 2px;
 }
 
-.server-command-actions,
+.server-command-actions {
+  flex-shrink: 0;
+}
+
 .list-command-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
   flex-shrink: 0;
 }
 
@@ -1144,17 +1151,83 @@ h3 {
   display: block;
 }
 
-.server-fab-add {
+.server-fab-add,
+.fab-add {
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1), 0 14px 28px -14px rgba(37, 99, 235, 0.95);
 }
 
-.server-fab-add:hover {
+.server-fab-add:hover,
+.fab-add:hover {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
   color: #ffffff;
+}
+
+/* 新增悬浮按钮与其弹出菜单：菜单相对按钮包裹层定位，向上展开并右对齐。 */
+.fab-add-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.fab-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  min-width: 148px;
+  max-width: min(240px, calc(100vw - 36px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 18px 36px -18px rgba(15, 23, 42, 0.45);
+}
+
+.fab-menu[hidden] {
+  display: none;
+}
+
+.fab-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.fab-menu-item:hover {
+  background: #f1f5f9;
+  color: var(--text);
+}
+
+.fab-menu-item:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: -2px;
+}
+
+.fab-menu-item svg {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 
 .server-fab-top,
@@ -1296,6 +1369,14 @@ body:has(.fab-stack .server-fab-nav) .page {
   padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 134px);
 }
 
+body:has(.fab-stack .fab-add) .page {
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 134px);
+}
+
+body:has(.fab-stack .fab-add):has(.fab-stack .server-fab-nav) .page {
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 190px);
+}
+
 /* 键盘聚焦或锚点跳转时，避免目标被吸顶栏遮挡 */
 html:has(.server-command-bar) {
   scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px) + var(--server-group-row-height, 48px) + 12px);
@@ -1362,7 +1443,8 @@ html:has(.list-command-bar) {
 .project-sort-menu {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
+  left: auto;
   z-index: 30;
   width: max-content;
   min-width: 160px;

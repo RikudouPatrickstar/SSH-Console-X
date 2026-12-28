@@ -1617,17 +1617,34 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		`class="list-command-bar" id="project-command-bar"`,
 		`id="project-search"`,
 		`class="list-count-pill" id="project-count"`,
+		`class="list-command-actions project-command-actions"`,
+		`class="fab-stack"`,
+		`class="fab-add-wrap" data-project-add`,
+		`class="fab fab-add" id="project-add-button"`,
+		`id="project-add-menu"`,
 		`data-open-dialog="project-import-dialog"`,
 		`href="/projects/new"`,
-		`class="fab-stack"`,
 		`class="fab fab-top" id="back-to-top-button"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("项目列表页缺少列表命令栏或回到顶部元素 %q", want)
+			t.Fatalf("项目列表页缺少列表命令栏或悬浮操作元素 %q", want)
 		}
 	}
-	if strings.Contains(body, `class="page-actions"`) || strings.Contains(body, `fab-add`) {
-		t.Fatal("项目列表页不应在标题区显示操作按钮或右下角新增按钮")
+	if strings.Contains(body, `class="page-actions"`) {
+		t.Fatal("项目列表页不应在标题区显示操作按钮")
+	}
+	commandBarStart := strings.Index(body, `id="project-command-bar"`)
+	if commandBarStart < 0 {
+		t.Fatal("项目列表页缺少命令栏")
+	}
+	commandBarEnd := strings.Index(body[commandBarStart:], `id="project-groups"`)
+	if commandBarEnd < 0 {
+		t.Fatal("项目列表页缺少项目分组区域")
+	}
+	commandBar := body[commandBarStart : commandBarStart+commandBarEnd]
+	if strings.Contains(commandBar, `data-open-dialog="project-import-dialog"`) ||
+		strings.Contains(commandBar, `href="/projects/new"`) {
+		t.Fatal("项目命令栏不应再直接放置导入与新增项目按钮")
 	}
 	if !strings.Contains(body, `class="brand" href="/"`) {
 		t.Fatal("点击左上角品牌应返回服务器列表或项目列表")
@@ -2189,10 +2206,15 @@ func TestHomeLandingBehavior(t *testing.T) {
 		}
 	}
 
-	// 无项目成员访问首页时显示项目选择空状态。
+	// 无项目成员访问首页时显示项目选择空状态，且看不到管理员专属的新增与导入入口。
 	resp, body := get(memberNoneSession, "/")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "选择项目") || !strings.Contains(body, "当前没有可访问的项目") {
 		t.Fatalf("无项目成员首页应显示空状态：状态 %d，内容：%s", resp.StatusCode, body)
+	}
+	for _, forbidden := range []string{`data-project-add`, `id="project-add-button"`, `id="project-add-menu"`, `fab-add`, `/projects/new`, `data-open-dialog="project-import-dialog"`, `id="project-import-dialog"`, "导入项目", "新增项目"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("无项目成员项目页不应显示管理员新增或导入入口：%s", forbidden)
+		}
 	}
 
 	// 管理员服务器页与账号菜单应能进入项目管理。

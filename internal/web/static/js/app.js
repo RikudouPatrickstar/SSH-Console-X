@@ -1706,6 +1706,8 @@
         groupNavToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         if (open) {
           positionGroupNav();
+          // 同一页面上的悬浮面板互斥：通知其他面板收起，避免同时展开重叠。
+          document.dispatchEvent(new CustomEvent('floating-panel-open', { detail: { source: options.navId } }));
         }
       };
       var applyGroupNavDefault = function () {
@@ -1714,6 +1716,16 @@
         }
         setGroupNavOpen(!isMobileGroupNav());
       };
+      document.addEventListener('floating-panel-open', function (event) {
+        var source = event.detail && event.detail.source;
+        if (!source || source === options.navId) {
+          return;
+        }
+        if (groupNav.classList.contains('is-open')) {
+          groupNavUserToggled = true;
+          setGroupNavOpen(false);
+        }
+      });
       var updateActiveGroup = function () {
         var visibleItems = groupNavItems.filter(isGroupNavItemVisible);
         var visibleTargets = visibleItems.map(groupTargetForNavItem);
@@ -1889,6 +1901,102 @@
       fabStackSelector: '.fab-stack',
       commandBarSelector: '#project-command-bar'
     });
+
+    // 项目新增悬浮按钮：点击展开“新增项目/导入项目”菜单，并与分组导航面板互斥。
+    var initProjectAddMenu = function () {
+      var addWrap = document.querySelector('[data-project-add]');
+      if (!addWrap) {
+        return;
+      }
+      var addButton = document.getElementById('project-add-button');
+      var addMenu = document.getElementById('project-add-menu');
+      if (!addButton || !addMenu) {
+        return;
+      }
+      var addItems = Array.prototype.slice.call(addMenu.querySelectorAll('[role="menuitem"]'));
+      var addMenuOpen = false;
+      var closeAddMenu = function (restoreFocus) {
+        if (!addMenuOpen) {
+          return;
+        }
+        addMenuOpen = false;
+        addMenu.hidden = true;
+        addWrap.classList.remove('is-open');
+        addButton.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) {
+          addButton.focus({ preventScroll: true });
+        }
+      };
+      var openAddMenu = function () {
+        addMenuOpen = true;
+        addMenu.hidden = false;
+        addWrap.classList.add('is-open');
+        addButton.setAttribute('aria-expanded', 'true');
+        document.dispatchEvent(new CustomEvent('floating-panel-open', { detail: { source: 'project-add-menu' } }));
+        if (addItems.length) {
+          addItems[0].focus({ preventScroll: true });
+        }
+      };
+      addButton.addEventListener('click', function (event) {
+        event.stopPropagation();
+        if (addMenuOpen) {
+          closeAddMenu(false);
+        } else {
+          openAddMenu();
+        }
+      });
+      addItems.forEach(function (item) {
+        item.addEventListener('click', function () {
+          closeAddMenu(false);
+        });
+      });
+      addMenu.addEventListener('keydown', function (event) {
+        if (!addItems.length) {
+          return;
+        }
+        var index = addItems.indexOf(document.activeElement);
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          addItems[(index + 1 + addItems.length) % addItems.length].focus();
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          addItems[(index - 1 + addItems.length) % addItems.length].focus();
+        } else if (event.key === 'Home') {
+          event.preventDefault();
+          addItems[0].focus();
+        } else if (event.key === 'End') {
+          event.preventDefault();
+          addItems[addItems.length - 1].focus();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          closeAddMenu(true);
+        } else if (event.key === 'Tab') {
+          closeAddMenu(false);
+        }
+      });
+      document.addEventListener('click', function (event) {
+        if (addMenuOpen && !addWrap.contains(event.target)) {
+          closeAddMenu(false);
+        }
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && addMenuOpen) {
+          closeAddMenu(true);
+        }
+      });
+      addWrap.addEventListener('focusout', function (event) {
+        if (addMenuOpen && !addWrap.contains(event.relatedTarget)) {
+          closeAddMenu(false);
+        }
+      });
+      document.addEventListener('floating-panel-open', function (event) {
+        var source = event.detail && event.detail.source;
+        if (source && source !== 'project-add-menu') {
+          closeAddMenu(false);
+        }
+      });
+    };
+    initProjectAddMenu();
 
     // 项目组内排序：只调整各分组内部卡片顺序，不改变分组顺序，偏好仅保存在当前浏览器。
     var projectSortRoot = document.querySelector('[data-project-sort]');
