@@ -122,7 +122,7 @@ func main() {
 	defer stop()
 	sighupCh := notifyReloadSignal()
 
-	url := startupURL(listenAddr)
+	accessURL, listenPort := startupAccess(listenAddr)
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("配置文件：%s", store.ConfigPath())
@@ -136,9 +136,17 @@ func main() {
 				totalServers += len(project.Servers)
 			}
 			log.Printf("已加载 %d 个项目，成员 %d 人，服务器 %d 台", len(projects), len(users), totalServers)
-			log.Printf("服务已启动，请访问：%s", url)
+			if accessURL != "" {
+				log.Printf("服务已启动，请访问：%s", accessURL)
+			} else {
+				log.Printf("服务已启动，监听端口：%s", listenPort)
+			}
 		} else {
-			log.Printf("尚未初始化系统，请访问 %s/setup 完成初始化", url)
+			if accessURL != "" {
+				log.Printf("尚未初始化系统，请访问 %s/setup 完成初始化", accessURL)
+			} else {
+				log.Printf("尚未初始化系统，请访问 /setup 完成初始化，监听端口：%s", listenPort)
+			}
 			if token := handler.SetupToken(); token != "" {
 				log.Printf("初始化令牌：%s（请在初始化页面填写，系统初始化完成后自动失效）", token)
 			}
@@ -243,14 +251,18 @@ func resolveLogDir(dataDir, configured string) string {
 	return filepath.Join(parent, dir)
 }
 
-// startupURL 将监听地址转换为可直接访问的地址。
-func startupURL(addr string) string {
-	switch {
-	case strings.HasPrefix(addr, ":"):
-		return "http://localhost" + addr
-	case strings.HasPrefix(addr, "0.0.0.0:"):
-		return "http://localhost:" + strings.TrimPrefix(addr, "0.0.0.0:")
-	default:
-		return "http://" + addr
+// startupAccess 解析启动日志使用的访问地址与监听端口。
+// 显式绑定主机时返回可直接访问的 URL；监听通配地址时不生成 URL，仅返回端口供日志提示。
+func startupAccess(addr string) (accessURL, port string) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr, ""
 	}
+	if host == "" {
+		return "", port
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		return "", port
+	}
+	return "http://" + addr, port
 }

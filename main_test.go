@@ -57,6 +57,32 @@ func TestResolveListenAddr(t *testing.T) {
 	}
 }
 
+func TestStartupAccess(t *testing.T) {
+	cases := []struct {
+		name           string
+		addr           string
+		wantURL        string
+		wantListenPort string
+	}{
+		{"仅端口时只返回监听端口", ":2335", "", "2335"},
+		{"IPv4 通配地址只返回监听端口", "0.0.0.0:2335", "", "2335"},
+		{"IPv6 通配地址只返回监听端口", "[::]:2335", "", "2335"},
+		{"展开的 IPv6 通配地址只返回监听端口", "[0:0:0:0:0:0:0:0]:2335", "", "2335"},
+		{"显式 IPv4 地址返回完整 URL", "127.0.0.1:2335", "http://127.0.0.1:2335", "2335"},
+		{"显式局域网地址返回完整 URL", "192.168.1.23:2335", "http://192.168.1.23:2335", "2335"},
+		{"显式 IPv6 回环地址返回完整 URL", "[::1]:2335", "http://[::1]:2335", "2335"},
+		{"显式主机名返回完整 URL", "localhost:2335", "http://localhost:2335", "2335"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotURL, gotPort := startupAccess(tc.addr)
+			if gotURL != tc.wantURL || gotPort != tc.wantListenPort {
+				t.Fatalf("startupAccess(%q) = (%q, %q)，期望 (%q, %q)", tc.addr, gotURL, gotPort, tc.wantURL, tc.wantListenPort)
+			}
+		})
+	}
+}
+
 func TestBindFirstRunPortSkipsOccupiedPort(t *testing.T) {
 	probe, err := net.Listen("tcp", ":0")
 	if err != nil {
