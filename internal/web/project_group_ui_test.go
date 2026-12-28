@@ -145,7 +145,7 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		".project-group[hidden] {",
 		".project-group-head {",
 		".project-group-name {",
-		".project-group-rename-button {",
+		".project-group .project-group-rename-button {",
 		"margin-left: 0;",
 		".project-sort {",
 		".project-sort-button {",
@@ -164,12 +164,17 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		".fab-menu-item {",
 		"body:has(.fab-stack .fab-add) .page {",
 		"body:has(.fab-stack .fab-add):has(.fab-stack .server-fab-nav) .page {",
-		".project-sort-menu {\n  position: absolute;\n  top: calc(100% + 6px);\n  right: 0;\n  left: auto;",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("项目分组样式缺少规则：%s", snippet)
 		}
 	}
+	requireCSSRule(t, css, ".project-sort-menu",
+		"position: absolute;",
+		"top: calc(100% + 6px);",
+		"right: 0;",
+		"left: auto;",
+	)
 }
 
 // TestCustomSelectButtonComboboxRole 验证原生 select 渐进增强后的自定义下拉按钮带有 combobox 角色，
@@ -201,23 +206,51 @@ func TestProjectGroupHeadSticky(t *testing.T) {
 		t.Fatalf("读取样式失败：%v", err)
 	}
 	css := string(cssRaw)
-	for _, snippet := range []string{
-		".project-group-head {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  max-width: 100%;\n  position: sticky;",
+	requireCSSRule(t, css, ".project-group-head",
+		"display: inline-flex;",
+		"align-items: center;",
+		"gap: 6px;",
+		"max-width: 100%;",
+		"position: sticky;",
 		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
 		"z-index: 9;",
-		".project-group-name {\n  margin: 0;\n  padding: 3px 10px;\n  color: #1d4ed8;\n  font-size: 12.5px;\n  font-weight: 600;\n  line-height: 1.4;\n  min-width: 0;",
+	)
+	requireCSSRule(t, css, ".project-group-name",
+		"margin: 0;",
+		"padding: 3px 10px;",
+		"color: #1d4ed8;",
+		"font-size: 12.5px;",
+		"font-weight: 600;",
+		"line-height: 1.4;",
+		"min-width: 0;",
 		"background: var(--primary-soft);",
 		"border: 1px solid rgba(37, 99, 235, 0.18);",
 		"border-radius: 999px;",
-		".project-group[data-project-group=\"未分组\"] .project-group-name {",
-		".project-group-rename-button {",
-		"html:has(.project-command-bar) {",
-		"var(--project-group-head-height, 40px)",
-	} {
-		if !strings.Contains(css, snippet) {
-			t.Fatalf("项目分组吸顶样式缺少规则：%s", snippet)
-		}
-	}
+	)
+	requireCSSRule(t, css, ".project-group[data-project-group=\"未分组\"] .project-group-name",
+		"color: var(--text-secondary);",
+		"background: #f1f5f9;",
+		"border-color: var(--border);",
+	)
+	// 项目页重命名按钮必须保留双类选择器，才能覆盖窄屏通用的 34px 按钮规则。
+	requireCSSRule(t, css, ".project-group .project-group-rename-button",
+		"width: 26px;",
+		"height: 26px;",
+		"margin-left: 0;",
+		"padding: 0;",
+		"border: none;",
+		"border-radius: 999px;",
+		"background: transparent;",
+		"box-shadow: none;",
+		"color: var(--muted);",
+	)
+	requireCSSRule(t, css, ".server-group-rename-button",
+		"width: 34px;",
+		"height: 34px;",
+	)
+	requireCSSRule(t, css, "html:has(.project-command-bar)",
+		"scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--project-group-head-height, 40px) + 12px);",
+	)
 
 	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
 	if err != nil {

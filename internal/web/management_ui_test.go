@@ -152,17 +152,25 @@ func TestServerGroupStickyMobile(t *testing.T) {
 		t.Fatalf("读取样式失败：%v", err)
 	}
 	css := string(cssRaw)
-	for _, snippet := range []string{
-		".server-table-card.table-card {\n    overflow: visible;",
-		"#server-table tbody.server-group tr.server-group-row {\n    position: sticky;\n    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));\n    z-index: 9;",
-		"#server-table tbody.server-group tr.server-group-row td {\n    background: #eef2f7;\n    border-top: none;\n    box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);",
-		"#server-table tbody.server-group.is-first-visible tr.server-group-row td {\n    border-top-left-radius: calc(var(--radius) - 1px);",
-		"#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible {\n    border-bottom-left-radius: calc(var(--radius) - 1px);",
-	} {
-		if !strings.Contains(css, snippet) {
-			t.Fatalf("窄屏服务器列表分组标题吸顶样式缺少规则：%s", snippet)
-		}
-	}
+	requireCSSRule(t, css, ".server-table-card.table-card", "overflow: visible;")
+	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row",
+		"position: sticky;",
+		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
+		"z-index: 9;",
+	)
+	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row td",
+		"background: #eef2f7;",
+		"border-top: none;",
+		"box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);",
+	)
+	requireCSSRule(t, css, "#server-table tbody.server-group.is-first-visible tr.server-group-row td",
+		"border-top-left-radius: calc(var(--radius) - 1px);",
+		"border-top-right-radius: calc(var(--radius) - 1px);",
+	)
+	requireCSSRule(t, css, "#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible",
+		"border-bottom-left-radius: calc(var(--radius) - 1px);",
+		"border-bottom-right-radius: calc(var(--radius) - 1px);",
+	)
 }
 
 // TestServerGroupSearchFilterLayout 验证服务器搜索过滤后隐藏空分组，
@@ -173,17 +181,22 @@ func TestServerGroupSearchFilterLayout(t *testing.T) {
 		t.Fatalf("读取样式失败：%v", err)
 	}
 	css := string(cssRaw)
-	for _, snippet := range []string{
-		"#server-table tbody.server-group.is-first-visible {\n    margin-top: 0;",
-		"#server-table tbody.server-group.is-first-visible tr.server-group-row td {\n    border-top-left-radius: calc(var(--radius) - 1px);\n    border-top-right-radius: calc(var(--radius) - 1px);",
-		"#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible {\n    border-bottom-left-radius: calc(var(--radius) - 1px);\n    border-bottom-right-radius: calc(var(--radius) - 1px);",
-		".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:first-child",
-		".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:last-child",
-	} {
-		if !strings.Contains(css, snippet) {
-			t.Fatalf("服务器搜索过滤后的分组圆角或间距样式缺少规则：%s", snippet)
-		}
-	}
+	requireCSSRule(t, css, "[hidden]", "display: none !important;")
+	requireCSSRule(t, css, "#server-table tbody.server-group.is-first-visible", "margin-top: 0;")
+	requireCSSRule(t, css, "#server-table tbody.server-group.is-first-visible tr.server-group-row td",
+		"border-top-left-radius: calc(var(--radius) - 1px);",
+		"border-top-right-radius: calc(var(--radius) - 1px);",
+	)
+	requireCSSRule(t, css, "#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible",
+		"border-bottom-left-radius: calc(var(--radius) - 1px);",
+		"border-bottom-right-radius: calc(var(--radius) - 1px);",
+	)
+	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:first-child",
+		"border-bottom-left-radius: calc(var(--radius) - 1px);",
+	)
+	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:last-child",
+		"border-bottom-right-radius: calc(var(--radius) - 1px);",
+	)
 
 	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
 	if err != nil {
@@ -193,14 +206,27 @@ func TestServerGroupSearchFilterLayout(t *testing.T) {
 	for _, snippet := range []string{
 		"var syncServerGroupVisibility = function ()",
 		"group.hidden = !group.querySelector('tr.server-row:not([hidden])');",
-		"header.hidden = !hasVisibleRow;",
-		"firstVisibleGroup.classList.add('is-first-visible');",
-		"lastVisibleGroup.classList.add('is-last-visible');",
-		"lastVisibleRow.classList.add('is-last-visible');",
 		"syncServerGroupVisibility();",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("服务器搜索过滤后的分组可见性同步脚本缺少逻辑：%s", snippet)
+		}
+	}
+	if strings.Count(script, "syncServerGroupVisibility();") < 2 {
+		t.Fatalf("分组可见性同步应在初始化与搜索过滤后都执行")
+	}
+	syncBody := extractJSFunctionBody(t, script, "var syncServerGroupVisibility = function ()")
+	for _, snippet := range []string{
+		"header.hidden = !hasVisibleRow;",
+		"group.classList.remove('is-first-visible');",
+		"group.classList.remove('is-last-visible');",
+		"row.classList.remove('is-last-visible');",
+		"firstVisibleGroup.classList.add('is-first-visible');",
+		"lastVisibleGroup.classList.add('is-last-visible');",
+		"lastVisibleRow.classList.add('is-last-visible');",
+	} {
+		if !strings.Contains(syncBody, snippet) {
+			t.Fatalf("服务器搜索过滤后的分组可见性同步逻辑缺失：%s", snippet)
 		}
 	}
 }
