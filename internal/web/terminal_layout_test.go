@@ -409,3 +409,87 @@ func TestTerminalModalUsesDarkThemeWithinTerminalPage(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalMobileKeyboardViewportBottomAnchor(t *testing.T) {
+	raw, err := fs.ReadFile(staticFiles, "static/js/terminal.js")
+	if err != nil {
+		t.Fatalf("读取终端脚本失败：%v", err)
+	}
+	script := string(raw)
+
+	for _, snippet := range []string{
+		"var appliedViewportHeight = 0;",
+		"var viewportTransition = null;",
+		"function captureViewportTransition(nextHeight)",
+		"function clearViewportTransition()",
+		"function markViewportUserScroll()",
+		"function handleTerminalViewportScroll(event)",
+		"function scheduleViewportSettle(tab, transition)",
+		"captureViewportTransition(nextHeight);",
+		"var wasAtBottom = transition ? transition.atBottom : terminalIsAtBottom(tab);",
+		"transition.fittedHeight = appliedViewportHeight;",
+		"scheduleViewportSettle(tab, transition);",
+		"if (transition.atBottom) {",
+		"restoreTerminalBottom(tab);",
+		"els.panesEl.addEventListener('scroll', handleTerminalViewportScroll, true);",
+		"els.panesEl.addEventListener('wheel', markViewportUserScroll, { passive: true });",
+		"if (updateTerminalViewportHeight()) {",
+		"scheduleFit();",
+		"clearViewportTransition();",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("终端脚本缺少键盘视口底部锚定逻辑：%s", snippet)
+		}
+	}
+
+	// 必须先捕获底部锚点再写入新的 CSS 高度，避免浏览器夹紧 scrollTop 后误判。
+	updateStart := strings.Index(script, "var updateTerminalViewportHeight = function () {")
+	if updateStart < 0 {
+		t.Fatal("缺少视口高度同步函数")
+	}
+	updateEnd := strings.Index(script[updateStart:], "\n  };")
+	if updateEnd < 0 {
+		t.Fatal("视口高度同步函数结构异常")
+	}
+	updateBody := script[updateStart : updateStart+updateEnd]
+	captureIndex := strings.Index(updateBody, "captureViewportTransition(nextHeight);")
+	applyIndex := strings.Index(updateBody, "appliedViewportHeight = nextHeight;")
+	setIndex := strings.Index(updateBody, "style.setProperty('--terminal-viewport-height', nextHeight + 'px')")
+	if captureIndex < 0 || applyIndex < 0 || setIndex < 0 || captureIndex > applyIndex || applyIndex > setIndex {
+		t.Fatalf("更新视口高度前必须先捕获底部锚点，再更新已应用高度和 CSS 变量")
+	}
+
+	fitStart := strings.Index(script, "function fitAndResize(tab)")
+	if fitStart < 0 {
+		t.Fatal("缺少终端适配函数")
+	}
+	fitEnd := strings.Index(script[fitStart:], "\n  }\n")
+	if fitEnd < 0 {
+		t.Fatal("终端适配函数结构异常")
+	}
+	fitBody := script[fitStart : fitStart+fitEnd]
+	if strings.Contains(fitBody, "var wasAtBottom = terminalIsAtBottom(tab);") {
+		t.Fatalf("视口过渡期间 fit 不应重新读取可能已被夹紧的 viewportY")
+	}
+	anchorIndex := strings.Index(fitBody, "transition ? transition.atBottom : terminalIsAtBottom(tab)")
+	fitCallIndex := strings.Index(fitBody, "tab.fitAddon.fit();")
+	restoreIndex := strings.Index(fitBody, "restoreTerminalBottom(tab);")
+	if anchorIndex < 0 || fitCallIndex < 0 || restoreIndex < 0 || anchorIndex > fitCallIndex || fitCallIndex > restoreIndex {
+		t.Fatalf("fit 必须先确定底部锚点，再执行 fit 并恢复底部")
+	}
+
+	// 用户主动滚动历史后，收起输入法只做窗口校正，不能无条件把终端拉回底部。
+	settleStart := strings.Index(script, "function scheduleViewportSettle(tab, transition)")
+	if settleStart < 0 {
+		t.Fatal("缺少视口稳定后的延迟校正函数")
+	}
+	settleEnd := strings.Index(script[settleStart:], "\n  }\n")
+	if settleEnd < 0 {
+		t.Fatal("视口稳定校正函数结构异常")
+	}
+	settleBody := script[settleStart : settleStart+settleEnd]
+	if !strings.Contains(settleBody, "if (transition.atBottom) {") ||
+		strings.Count(settleBody, "restoreTerminalBottom(tab);") != 1 {
+		t.Fatalf("延迟校正只能在底部锚点仍然有效时重新贴底")
+	}
+}

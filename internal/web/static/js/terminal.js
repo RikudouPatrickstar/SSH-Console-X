@@ -32,15 +32,32 @@
     window.setTimeout(pinTerminalViewport, 50);
   });
 
+  // 记录已应用的视口高度，以及视口高度变化（典型是移动端输入法弹起/收起）期间的底部锚点。
+  // 高度增加会先撑大 .xterm-viewport 的 clientHeight，浏览器在 xterm refit 前夹紧 scrollTop 并触发 scroll 事件，
+  // 让 xterm 误判为用户上翻历史；因此在改高度前捕获底部状态，并跨过整个 fit 过程保留。
+  var appliedViewportHeight = 0;
+  var viewportTransition = null;
+  var VIEWPORT_SETTLE_DELAY_MS = 150;
+
   // 同步可视视口高度，使底部快捷键栏跟随移动端输入法抬起并在收起后恢复。
   var updateTerminalViewportHeight = function () {
     var viewport = window.visualViewport;
     var height = viewport ? viewport.height : window.innerHeight;
     if (!height || height <= 0) {
-      return;
+      return false;
     }
     // 向下取整，避免缩放后小数像素四舍五入导致页面底边超出可视视口。
-    document.documentElement.style.setProperty('--terminal-viewport-height', Math.max(1, Math.floor(height)) + 'px');
+    var nextHeight = Math.max(1, Math.floor(height));
+    var previousHeight = appliedViewportHeight;
+    if (previousHeight === nextHeight) {
+      return false;
+    }
+    if (previousHeight > 0) {
+      captureViewportTransition(nextHeight);
+    }
+    appliedViewportHeight = nextHeight;
+    document.documentElement.style.setProperty('--terminal-viewport-height', nextHeight + 'px');
+    return true;
   };
   updateTerminalViewportHeight();
   var resizeResponsiveTimer = null;
@@ -82,7 +99,10 @@
       pinTerminalViewport();
     });
     window.visualViewport.addEventListener('scroll', function () {
-      updateTerminalViewportHeight();
+      // 部分浏览器收起输入法时只派发 visualViewport scroll 或高度变化晚于 resize，这里同样触发适配。
+      if (updateTerminalViewportHeight()) {
+        scheduleFit();
+      }
       pinTerminalViewport();
     });
   }
@@ -518,6 +538,117 @@
     return buffer.viewportY >= buffer.baseY;
   }
 
+  // 清理视口高度过渡状态及其延迟校正计时器。
+  function clearViewportTransition() {
+    if (!viewportTransition) {
+      return;
+    }
+    if (viewportTransition.settleTimer !== null) {
+      window.clearTimeout(viewportTransition.settleTimer);
+    }
+    if (viewportTransition.userScrollTimer !== null) {
+      window.clearTimeout(viewportTransition.userScrollTimer);
+    }
+    viewportTransition = null;
+  }
+
+  // 在写入新的视口高度前记录当前终端是否位于底部。
+  // 同一次键盘弹起/收起会连续触发多个 resize/scroll 事件，已有过渡只更新目标高度，
+  // 不重新读取可能已被浏览器 scrollTop 夹紧污染的 viewportY。
+  function captureViewportTransition(nextHeight) {
+    if (!app || !app.activeTab || app.activeTab.closed) {
+      return;
+    }
+    var tab = app.activeTab;
+    if (viewportTransition && viewportTransition.tab !== tab) {
+      clearViewportTransition();
+    }
+    if (!viewportTransition) {
+      viewportTransition = {
+        tab: tab,
+        atBottom: terminalIsAtBottom(tab),
+        height: nextHeight,
+        fittedHeight: 0,
+        userScrolled: false,
+        userScrollTimer: null,
+        settleTimer: null
+      };
+      return;
+    }
+    viewportTransition.height = nextHeight;
+  }
+
+  // 标记用户真实手势正在滚动终端，用于区分布局夹紧产生的 scroll 事件。
+  function markViewportUserScroll() {
+    if (!viewportTransition) {
+      return;
+    }
+    viewportTransition.userScrolled = true;
+  }
+
+  // 用户手势滚动 .xterm-viewport 后，按 xterm 更新后的逻辑位置刷新底部锚点，
+  // 避免键盘收起时把正在浏览历史的用户强行拉回底部。
+  function handleTerminalViewportScroll(event) {
+    var transition = viewportTransition;
+    if (!transition || !transition.userScrolled || !app.activeTab || transition.tab !== app.activeTab) {
+      return;
+    }
+    var target = event.target;
+    if (!target || !target.classList || !target.classList.contains('xterm-viewport')) {
+      return;
+    }
+    var tab = transition.tab;
+    // 等 xterm 自己的 scroll 监听处理完 viewportY 后再读取逻辑位置。
+    window.setTimeout(function () {
+      if (viewportTransition !== transition || !tab || tab.closed) {
+        return;
+      }
+      transition.atBottom = terminalIsAtBottom(tab);
+    }, 0);
+    if (transition.userScrollTimer !== null) {
+      window.clearTimeout(transition.userScrollTimer);
+    }
+    transition.userScrollTimer = window.setTimeout(function () {
+      if (viewportTransition !== transition) {
+        return;
+      }
+      transition.userScrollTimer = null;
+      transition.userScrolled = false;
+    }, 200);
+  }
+
+  // 视口高度稳定后补查一次高度与窗口偏移，处理输入法收起后延迟到达的 visualViewport 事件
+  // 以及 xterm 异步刷新导致的 scrollTop 残留。仅当锚点仍为底部时才重新贴底。
+  function scheduleViewportSettle(tab, transition) {
+    if (!transition || viewportTransition !== transition) {
+      return;
+    }
+    if (transition.settleTimer !== null) {
+      window.clearTimeout(transition.settleTimer);
+    }
+    transition.settleTimer = window.setTimeout(function () {
+      transition.settleTimer = null;
+      if (viewportTransition !== transition) {
+        return;
+      }
+      if (!tab || tab.closed || tab !== app.activeTab || tab.paneEl.hidden) {
+        clearViewportTransition();
+        return;
+      }
+      var heightBefore = appliedViewportHeight;
+      updateTerminalViewportHeight();
+      if (appliedViewportHeight !== heightBefore || transition.fittedHeight !== appliedViewportHeight) {
+        scheduleFit();
+        return;
+      }
+      pinTerminalViewport();
+      if (transition.atBottom) {
+        restoreTerminalBottom(tab);
+      }
+      clearViewportTransition();
+    }, VIEWPORT_SETTLE_DELAY_MS);
+  }
+
   // fit 改变行数后显式恢复底部锚点，确保新增行不会把最后一行留在可视区下方。
   function restoreTerminalBottom(tab) {
     if (!tab || tab.closed || tab !== app.activeTab) {
@@ -591,7 +722,9 @@
     if (!tab || tab.closed || tab !== app.activeTab || tab.paneEl.hidden) {
       return;
     }
-    var wasAtBottom = terminalIsAtBottom(tab);
+    // 视口高度过渡期间使用变化前捕获的底部锚点，避免浏览器夹紧 scrollTop 产生的滚动事件让判断失效。
+    var transition = viewportTransition && viewportTransition.tab === tab ? viewportTransition : null;
+    var wasAtBottom = transition ? transition.atBottom : terminalIsAtBottom(tab);
     try {
       tab.fitAddon.fit();
     } catch (error) {
@@ -603,6 +736,10 @@
     }
     if (tab.socket && tab.socket.readyState === WebSocket.OPEN) {
       utils.sendJSON(tab, { type: 'resize', cols: tab.terminal.cols, rows: tab.terminal.rows });
+    }
+    if (transition) {
+      transition.fittedHeight = appliedViewportHeight;
+      scheduleViewportSettle(tab, transition);
     }
   }
 
@@ -1160,6 +1297,7 @@
       return;
     }
     resetTerminalMouseSelection();
+    clearViewportTransition();
     if (selectionState.active) {
       exitSelectionMode(true);
     }
@@ -1214,6 +1352,9 @@
       return;
     }
     resetTerminalMouseSelection();
+    if (viewportTransition && viewportTransition.tab === tab) {
+      clearViewportTransition();
+    }
     if (selectionState.active && (selectionState.tab === tab || app.activeTab === tab)) {
       exitSelectionMode(false);
     }
@@ -2496,13 +2637,19 @@
 
   // 终端上的触摸监听仅用于滚动期间暂缓输出，不再根据终端滚动自动折叠或展开标题栏。
   if (els.panesEl) {
+    var terminalTouchStartX = null;
+    var terminalTouchStartY = null;
     var finishTerminalTouchScroll = function () {
+      terminalTouchStartX = null;
+      terminalTouchStartY = null;
       if (activeTouchScrolling) {
         activeTouchScrolling = false;
         resumeTerminalOutputAfterScroll();
       }
     };
     els.panesEl.addEventListener('touchstart', function (event) {
+      terminalTouchStartX = null;
+      terminalTouchStartY = null;
       if (selectionState.active) {
         activeTouchScrolling = false;
         return;
@@ -2511,9 +2658,32 @@
         activeTouchScrolling = false;
         return;
       }
+      var touch = event.touches[0];
+      terminalTouchStartX = touch.clientX;
+      terminalTouchStartY = touch.clientY;
       var viewport = app.activeTab && app.activeTab.paneEl ? app.activeTab.paneEl.querySelector('.xterm-viewport') : null;
       activeTouchScrolling = Boolean(viewport && viewport.scrollHeight > viewport.clientHeight + 1);
     }, { passive: true });
+    // 记录用户主动滚动终端的手势，供视口高度过渡期间判断是否应保留历史浏览位置。
+    // 触摸需超过少量位移阈值，避免点击聚焦时的抖动被误判为滚动。
+    els.panesEl.addEventListener('touchmove', function (event) {
+      if (selectionState.active || event.touches.length !== 1 || terminalTouchStartX === null || terminalTouchStartY === null) {
+        return;
+      }
+      var touch = event.touches[0];
+      if (Math.abs(touch.clientY - terminalTouchStartY) < 6 && Math.abs(touch.clientX - terminalTouchStartX) < 6) {
+        return;
+      }
+      markViewportUserScroll();
+    }, { passive: true });
+    els.panesEl.addEventListener('wheel', markViewportUserScroll, { passive: true });
+    els.panesEl.addEventListener('pointerdown', function (event) {
+      var target = event.target;
+      if (event.pointerType === 'mouse' && target && target.classList && target.classList.contains('xterm-viewport')) {
+        markViewportUserScroll();
+      }
+    }, { passive: true });
+    els.panesEl.addEventListener('scroll', handleTerminalViewportScroll, true);
     els.panesEl.addEventListener('touchend', finishTerminalTouchScroll, { passive: true });
     els.panesEl.addEventListener('touchcancel', finishTerminalTouchScroll, { passive: true });
   }
