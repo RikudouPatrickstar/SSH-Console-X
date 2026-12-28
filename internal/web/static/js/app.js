@@ -1011,6 +1011,7 @@
       if (select.id) {
         button.id = select.id + '-custom-button';
       }
+      button.setAttribute('role', 'combobox');
       button.setAttribute('aria-haspopup', 'listbox');
       button.setAttribute('aria-expanded', 'false');
 

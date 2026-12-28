@@ -171,3 +171,25 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		}
 	}
 }
+
+// TestCustomSelectButtonComboboxRole 验证原生 select 渐进增强后的自定义下拉按钮带有 combobox 角色，
+// 与表单分组组合框输入框的 role 保持一致，便于读屏软件识别为组合框。
+func TestCustomSelectButtonComboboxRole(t *testing.T) {
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"var initCustomSelect = function (select)",
+		"button.setAttribute('role', 'combobox');",
+		"button.setAttribute('aria-haspopup', 'listbox');",
+		"button.setAttribute('aria-expanded', 'false');",
+		"button.setAttribute('aria-controls', menu.id);",
+		"button.setAttribute('aria-activedescendant', activeItem.id);",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("自定义下拉组件缺少 combobox 无障碍属性：%s", snippet)
+		}
+	}
+}
