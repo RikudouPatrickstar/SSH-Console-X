@@ -39,7 +39,7 @@
 </div>
 <div class="project-groups" id="project-groups">
   {{range $groupIndex, $group := .ProjectGroups}}
-  <section class="project-group" data-project-group="{{$group.Name}}" data-project-group-target="{{$groupIndex}}">
+  <section class="project-group" data-project-group="{{$group.Name}}">
     <div class="project-group-head">
       <h2 class="project-group-name">{{$group.Name}}</h2>
       {{if $.User.IsAdmin}}
@@ -109,7 +109,7 @@
 
 <div class="fab-stack">
   {{if .HasNamedProjectGroups}}
-  <button type="button" class="server-fab server-fab-nav" id="project-group-nav-toggle" title="分组导航" aria-label="分组导航" aria-controls="project-group-nav-panel" aria-expanded="false">
+  <button type="button" class="server-fab server-fab-nav" id="project-group-nav-toggle" title="分组导航" aria-label="分组导航" aria-controls="project-group-nav" aria-expanded="false">
     <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
       <path d="M4 6h1M8 6h8M4 10h1M8 10h8M4 14h1M8 14h8"></path>
     </svg>
@@ -170,7 +170,7 @@
         <h2 id="rename-group-title">重命名分组</h2>
         <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
       </div>
-      <p class="hint">将重命名分组“<strong id="rename-group-current"></strong>”内的所有项目。</p>
+      <p class="hint">将重命名所有项目中名为“<strong id="rename-group-current"></strong>”的分组，组内项目都会归入新名称。</p>
     </div>
     <div class="modal-content">
       <div class="field">
