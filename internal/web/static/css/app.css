@@ -1639,30 +1639,30 @@ html:has(.project-command-bar) {
   border-color: var(--border);
 }
 
-/* 项目页重命名按钮：放在胶囊外侧，做成小巧圆形幽灵按钮，仅覆盖项目页样式，
-   不影响服务器页的 .server-group-rename-button。 */
-.project-group-rename-button {
+/* 项目页重命名按钮：放在胶囊外侧，只保留一个笔图标，不画圆圈背景，仅覆盖项目页样式，
+   不影响服务器页的 .server-group-rename-button。用 .project-group 前缀提高优先级，
+   避免窄屏通用规则把它放大成 34px 的圆形按钮。 */
+.project-group .project-group-rename-button {
   width: 26px;
   height: 26px;
   margin-left: 0;
+  padding: 0;
+  border: none;
   border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  background: transparent;
+  box-shadow: none;
   color: var(--muted);
 }
 
-.project-group-rename-button:hover {
-  background: var(--primary-soft);
-  border-color: rgba(37, 99, 235, 0.32);
+.project-group .project-group-rename-button:hover {
+  background: transparent;
   color: var(--primary);
 }
 
-.project-group-rename-button:focus-visible {
+.project-group .project-group-rename-button:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-  background: var(--primary-soft);
-  border-color: rgba(37, 99, 235, 0.32);
+  background: transparent;
   color: var(--primary);
 }
 
