@@ -16,9 +16,41 @@ import (
 	"ssh-console-x/internal/config"
 )
 
-func TestControlServerReloadAndPermissions(t *testing.T) {
+// unixSocketPathLimit 是 Unix Socket 路径长度上限的保守值（Linux 为 108 字节，macOS 为 104 字节）。
+// 超过上限时 bind 会返回 invalid argument。
+const unixSocketPathLimit = 100
+
+// newSocketPath 返回一个长度不超过上限的控制 Socket 路径。
+// t.TempDir() 基于 TMPDIR，若 TMPDIR 路径过长，直接拼接 Socket 文件名会超过系统上限导致 bind 失败，
+// 此时回退到更短的临时目录，并注册清理。
+func newSocketPath(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	socketPath := filepath.Join(dir, "control.sock")
+	if len(socketPath) <= unixSocketPathLimit {
+		return socketPath
+	}
+	for _, base := range []string{"/tmp", "/var/tmp", os.TempDir()} {
+		shortDir, err := os.MkdirTemp(base, "scx-")
+		if err != nil {
+			continue
+		}
+		shortPath := filepath.Join(shortDir, "control.sock")
+		if len(shortPath) > unixSocketPathLimit {
+			_ = os.RemoveAll(shortDir)
+			continue
+		}
+		t.Cleanup(func() {
+			_ = os.RemoveAll(shortDir)
+		})
+		return shortPath
+	}
+	t.Fatalf("无法创建足够短的 Socket 临时目录，当前 TMPDIR 为 %s", os.TempDir())
+	return ""
+}
+
+func TestControlServerReloadAndPermissions(t *testing.T) {
+	socketPath := newSocketPath(t)
 	reloadErr := error(nil)
 	server, err := NewServer(socketPath, func() (*config.ReloadResult, error) {
 		if reloadErr != nil {
@@ -67,8 +99,7 @@ func TestControlServerReloadAndPermissions(t *testing.T) {
 }
 
 func TestControlServerSerializesConcurrentReloads(t *testing.T) {
-	dir := t.TempDir()
-	socketPath := filepath.Join(dir, "control.sock")
+	socketPath := newSocketPath(t)
 	var active int32
 	var maxActive int32
 	server, err := NewServer(socketPath, func() (*config.ReloadResult, error) {
@@ -115,8 +146,7 @@ func TestControlServerSerializesConcurrentReloads(t *testing.T) {
 }
 
 func TestControlServerCleansStaleSocketAndRejectsActiveListener(t *testing.T) {
-	dir := t.TempDir()
-	socketPath := filepath.Join(dir, "control.sock")
+	socketPath := newSocketPath(t)
 	stale, err := net.Listen("unix", socketPath)
 	if err != nil {
 		t.Fatalf("创建残留 Socket 失败：%v", err)
@@ -148,8 +178,7 @@ func TestControlServerCleansStaleSocketAndRejectsActiveListener(t *testing.T) {
 }
 
 func TestControlServerCloseOnlyRemovesOwnSocket(t *testing.T) {
-	dir := t.TempDir()
-	socketPath := filepath.Join(dir, "control.sock")
+	socketPath := newSocketPath(t)
 	server, err := NewServer(socketPath, func() (*config.ReloadResult, error) {
 		return &config.ReloadResult{}, nil
 	})
