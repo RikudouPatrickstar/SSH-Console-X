@@ -4709,6 +4709,30 @@ body.terminal-body .modal .modal-close:focus-visible {
     width: 100%;
   }
 
+  /* 项目管理操作栏：平板宽度下保持搜索、计数与排序同排，避免排序单独占一行 */
+  .list-command-bar.project-command-bar {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .project-command-bar .list-command-controls {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    width: auto;
+    min-width: 0;
+  }
+
+  .project-command-bar .list-command-controls .search-box {
+    flex: 1 1 auto;
+    min-width: 100px;
+  }
+
+  .project-command-bar .list-command-actions {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
   .auth-wrap {
     padding-top: 36px;
   }
@@ -4773,6 +4797,35 @@ body.terminal-body .modal .modal-close:focus-visible {
   .transfer-tray {
     right: 12px;
     bottom: 12px;
+  }
+}
+
+/* 项目管理操作栏：手机宽度下分两行，搜索独占首行，计数与排序在次行两端对齐。 */
+@media (max-width: 640px) {
+  .list-command-bar.project-command-bar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    column-gap: 8px;
+  }
+
+  .project-command-bar .list-command-controls {
+    display: contents;
+  }
+
+  .project-command-bar .list-command-controls .search-box {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .project-command-bar .list-count-pill {
+    flex: 0 0 auto;
+  }
+
+  .project-command-bar .list-command-actions {
+    flex: 1 1 auto;
+    display: flex;
+    justify-content: flex-end;
   }
 }
 

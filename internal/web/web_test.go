@@ -1614,7 +1614,7 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		t.Fatalf("项目列表页显示不正确：状态 %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		`class="list-command-bar" id="project-command-bar"`,
+		`class="list-command-bar project-command-bar" id="project-command-bar"`,
 		`id="project-search"`,
 		`class="list-count-pill" id="project-count"`,
 		`class="list-command-actions project-command-actions"`,
