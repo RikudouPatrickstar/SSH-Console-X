@@ -1467,6 +1467,11 @@ html:has(.list-command-bar) {
   scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px) + 12px);
 }
 
+/* 项目页没有表头，锚点或焦点跳转时预留吸顶分组标题的高度，避免目标被标题遮挡。 */
+html:has(.project-command-bar) {
+  scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--project-group-head-height, 40px) + 12px);
+}
+
 /* ===== 项目列表 ===== */
 .project-sort {
   position: relative;
@@ -1593,11 +1598,20 @@ html:has(.list-command-bar) {
   display: none;
 }
 
+/* 项目分组标题吸顶：吸附在顶栏与命令栏下方，直到该分组卡片全部滚出视口。
+   标题使用与页面背景一致的不透明底色覆盖滚过的卡片，分隔阴影与服务器列表分组标题保持一致。
+   命令栏在窄屏换行会变高，top 偏移依赖 syncStickyHeights 写入的 --list-bar-height 保持正确。 */
 .project-group-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 12px;
+  position: sticky;
+  top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
+  z-index: 9;
+  margin: 0;
+  padding: 4px 0 12px;
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);
 }
 
 .project-group-name {

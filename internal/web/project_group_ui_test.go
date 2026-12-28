@@ -193,3 +193,39 @@ func TestCustomSelectButtonComboboxRole(t *testing.T) {
 		}
 	}
 }
+
+// TestProjectGroupHeadSticky 验证项目分组标题吸顶的样式与脚本，行为与服务器列表分组标题一致。
+func TestProjectGroupHeadSticky(t *testing.T) {
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		".project-group-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  position: sticky;",
+		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
+		"z-index: 9;",
+		"background: var(--bg);",
+		"box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);",
+		"html:has(.project-command-bar) {",
+		"var(--project-group-head-height, 40px)",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("项目分组吸顶样式缺少规则：%s", snippet)
+		}
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"rootElement.style.setProperty('--project-group-head-height'",
+		"#project-groups .project-group:not([hidden]) .project-group-head",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("项目分组吸顶脚本缺少高度同步逻辑：%s", snippet)
+		}
+	}
+}

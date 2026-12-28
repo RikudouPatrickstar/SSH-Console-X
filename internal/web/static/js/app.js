@@ -1776,6 +1776,14 @@
             rootElement.style.setProperty('--server-group-row-height', groupRowHeight + 'px');
           }
         }
+        // 项目页吸顶分组标题高度：同样只取当前可见分组标题，供滚动定位与 scroll-padding 使用。
+        var visibleProjectGroupHead = document.querySelector('#project-groups .project-group:not([hidden]) .project-group-head');
+        if (visibleProjectGroupHead) {
+          var projectHeadHeight = visibleProjectGroupHead.getBoundingClientRect().height;
+          if (projectHeadHeight > 0) {
+            rootElement.style.setProperty('--project-group-head-height', projectHeadHeight + 'px');
+          }
+        }
       };
       syncStickyHeights();
       window.addEventListener('resize', syncStickyHeights);
