@@ -77,6 +77,53 @@ h3 {
   margin: 0;
 }
 
+/* 浅色滚动容器统一使用细滚动条，避免系统默认粗滚动条破坏卡片和浮层的圆角样式。 */
+.table-scroll::-webkit-scrollbar,
+.modal-content::-webkit-scrollbar,
+.group-combobox-menu::-webkit-scrollbar,
+.account-picker-menu::-webkit-scrollbar,
+.custom-select-menu::-webkit-scrollbar,
+.server-group-nav::-webkit-scrollbar,
+.files-list::-webkit-scrollbar,
+.transfer-list::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.table-scroll::-webkit-scrollbar-track,
+.modal-content::-webkit-scrollbar-track,
+.group-combobox-menu::-webkit-scrollbar-track,
+.account-picker-menu::-webkit-scrollbar-track,
+.custom-select-menu::-webkit-scrollbar-track,
+.server-group-nav::-webkit-scrollbar-track,
+.files-list::-webkit-scrollbar-track,
+.transfer-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.table-scroll::-webkit-scrollbar-thumb,
+.modal-content::-webkit-scrollbar-thumb,
+.group-combobox-menu::-webkit-scrollbar-thumb,
+.account-picker-menu::-webkit-scrollbar-thumb,
+.custom-select-menu::-webkit-scrollbar-thumb,
+.server-group-nav::-webkit-scrollbar-thumb,
+.files-list::-webkit-scrollbar-thumb,
+.transfer-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+
+.table-scroll::-webkit-scrollbar-thumb:hover,
+.modal-content::-webkit-scrollbar-thumb:hover,
+.group-combobox-menu::-webkit-scrollbar-thumb:hover,
+.account-picker-menu::-webkit-scrollbar-thumb:hover,
+.custom-select-menu::-webkit-scrollbar-thumb:hover,
+.server-group-nav::-webkit-scrollbar-thumb:hover,
+.files-list::-webkit-scrollbar-thumb:hover,
+.transfer-list::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
 /* ===== 顶部导航 ===== */
 .app-header {
   position: sticky;
@@ -818,6 +865,8 @@ input[type="search"]::-webkit-search-results-decoration {
 
 .table-scroll {
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .data-table {
@@ -1781,6 +1830,8 @@ html:has(.list-command-bar) {
   padding: 4px 24px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .modal-head {
@@ -2357,6 +2408,8 @@ html:has(.list-command-bar) {
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 18px 36px -18px rgba(15, 23, 42, 0.45);
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .group-combobox-menu[hidden] {
@@ -4909,6 +4962,8 @@ body.terminal-body .modal .modal-close:focus-visible {
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 14px 30px -16px rgba(15, 23, 42, 0.4);
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .account-picker-menu[hidden] {
