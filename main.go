@@ -256,7 +256,16 @@ func resolveLogDir(dataDir, configured string) string {
 func startupAccess(addr string) (accessURL, port string) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return "http://" + addr, ""
+		// 无法按 host:port 拆分时，只识别合法的裸 IP 地址生成访问地址：
+		// 裸 IPv6（含冒号）补上方括号，避免拼出 http://::1 这类非法 URL；
+		// 其余无法识别的输入不生成 URL，交由调用方仅展示监听端口。
+		if ip := net.ParseIP(addr); ip != nil {
+			if strings.Contains(addr, ":") {
+				return "http://[" + ip.String() + "]", ""
+			}
+			return "http://" + ip.String(), ""
+		}
+		return "", ""
 	}
 	if host == "" {
 		return "", port
