@@ -972,7 +972,6 @@
         }
         if (menu) {
           menu.hidden = true;
-          menu.classList.remove('is-up');
         }
       });
     };
@@ -1025,6 +1024,40 @@
         }
         valueEl.textContent = current ? current.username + (current.isDefault ? ' · 默认' : '') : '请选择账号';
         toggle.title = current ? current.username + (current.description ? ' · ' + current.description : '') : '';
+      };
+
+      // 菜单脱离弹窗滚动区域，按触发按钮位置定位并在视口内展开
+      var positionMenu = function () {
+        var toggleRect = toggle.getBoundingClientRect();
+        var viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        var viewportHeight = window.innerHeight;
+        var margin = 8;
+        var gap = 4;
+        menu.style.minWidth = Math.round(toggleRect.width) + 'px';
+        menu.style.maxHeight = '220px';
+        var menuRect = menu.getBoundingClientRect();
+        var left = toggleRect.right - menuRect.width;
+        var maxLeft = Math.max(margin, viewportWidth - margin - menuRect.width);
+        if (left < margin) {
+          left = margin;
+        }
+        if (left > maxLeft) {
+          left = maxLeft;
+        }
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.right = 'auto';
+        var spaceBelow = viewportHeight - toggleRect.bottom - gap - margin;
+        var spaceAbove = toggleRect.top - gap - margin;
+        var openUp = spaceBelow < menuRect.height && spaceAbove > spaceBelow;
+        var availableHeight = openUp ? spaceAbove : spaceBelow;
+        menu.style.maxHeight = Math.max(80, Math.min(220, availableHeight)) + 'px';
+        if (openUp) {
+          menu.style.top = 'auto';
+          menu.style.bottom = Math.round(viewportHeight - toggleRect.top + gap) + 'px';
+        } else {
+          menu.style.bottom = 'auto';
+          menu.style.top = Math.round(toggleRect.bottom + gap) + 'px';
+        }
       };
 
       accounts.forEach(function (account) {
@@ -1090,19 +1123,7 @@
         menu.hidden = false;
         picker.classList.add('is-open');
         toggle.setAttribute('aria-expanded', 'true');
-        // 靠近弹窗底部时向上展开，避免菜单被弹窗滚动区域裁切。
-        var rect = toggle.getBoundingClientRect();
-        var boundaryTop = 0;
-        var boundaryBottom = window.innerHeight;
-        var dialog = picker.closest('dialog');
-        if (dialog) {
-          var dialogRect = dialog.getBoundingClientRect();
-          boundaryTop = dialogRect.top;
-          boundaryBottom = dialogRect.bottom;
-        }
-        if (boundaryBottom - rect.bottom < 230 && rect.top - boundaryTop > 240) {
-          menu.classList.add('is-up');
-        }
+        positionMenu();
       });
 
       updatePickerDisplay();
@@ -1120,6 +1141,17 @@
         closeAllAccountPickers();
       }
     });
+    // 弹窗或页面滚动时关闭固定定位的菜单，避免菜单与触发按钮错位
+    document.addEventListener('scroll', function (event) {
+      var target = event.target;
+      if (target && target.classList && target.classList.contains('account-picker-menu')) {
+        return;
+      }
+      if (document.querySelector('.account-picker.is-open')) {
+        closeAllAccountPickers();
+      }
+    }, true);
+    window.addEventListener('resize', closeAllAccountPickers);
 
     // 批量连接前先统一选择每台服务器的登录账号
     var batchDialog = document.getElementById('batch-account-dialog');

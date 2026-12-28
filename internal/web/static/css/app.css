@@ -4283,26 +4283,21 @@ body.terminal-body .modal .modal-close:focus-visible {
   transform: rotate(180deg);
 }
 
+/* 菜单固定定位在视口上，避免撑大弹窗滚动区域，内容超出时仅菜单内部滚动 */
 .account-picker-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
+  position: fixed;
   z-index: 60;
   width: max-content;
-  min-width: 100%;
-  max-width: min(300px, 72vw);
+  max-width: min(300px, calc(100vw - 16px));
   max-height: 220px;
   padding: 4px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 14px 30px -16px rgba(15, 23, 42, 0.4);
-}
-
-.account-picker-menu.is-up {
-  top: auto;
-  bottom: calc(100% + 4px);
 }
 
 .account-picker-menu[hidden] {
