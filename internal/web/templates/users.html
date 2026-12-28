@@ -23,7 +23,7 @@
     </div>
     <div class="field field-role">
       <label for="new-role">角色</label>
-      <select id="new-role" name="role">
+      <select id="new-role" name="role" data-custom-select>
         <option value="member" {{if eq (.FormValue "role") "member"}}selected{{end}}>成员</option>
         <option value="admin" {{if eq (.FormValue "role") "admin"}}selected{{end}}>管理员</option>
       </select>

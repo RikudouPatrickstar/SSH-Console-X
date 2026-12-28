@@ -982,6 +982,256 @@
       });
     });
 
+    // 原生 select 渐进增强为统一风格的自定义下拉，原生 select 继续负责表单提交
+    var closeAllCustomSelects = function (exceptRoot) {
+      document.querySelectorAll('.custom-select.is-open').forEach(function (root) {
+        if (root !== exceptRoot && typeof root._closeCustomSelect === 'function') {
+          root._closeCustomSelect(false);
+        }
+      });
+    };
+
+    var initCustomSelect = function (select) {
+      if (!select || select.getAttribute('data-custom-select-ready') === 'true' || !select.options.length) {
+        return;
+      }
+      select.setAttribute('data-custom-select-ready', 'true');
+      select.classList.add('custom-select-native');
+      select.tabIndex = -1;
+      select.setAttribute('aria-hidden', 'true');
+
+      var wrapper = document.createElement('div');
+      wrapper.className = 'custom-select';
+      select.parentNode.insertBefore(wrapper, select);
+      wrapper.appendChild(select);
+
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'custom-select-button';
+      if (select.id) {
+        button.id = select.id + '-custom-button';
+      }
+      button.setAttribute('aria-haspopup', 'listbox');
+      button.setAttribute('aria-expanded', 'false');
+
+      var valueEl = document.createElement('span');
+      valueEl.className = 'custom-select-value';
+      button.appendChild(valueEl);
+      var arrowEl = document.createElement('span');
+      arrowEl.className = 'custom-select-arrow';
+      arrowEl.setAttribute('aria-hidden', 'true');
+      arrowEl.textContent = '▾';
+      button.appendChild(arrowEl);
+      wrapper.appendChild(button);
+
+      // 把 label 关联到自定义按钮，点击标签时不再触发隐藏的原生 select
+      var label = select.id
+        ? document.querySelector('label[for="' + select.id + '"]')
+        : null;
+      if (label) {
+        label.htmlFor = button.id;
+      }
+
+      var menu = document.createElement('div');
+      menu.className = 'custom-select-menu';
+      menu.id = (select.id || 'custom-select') + '-menu';
+      menu.setAttribute('role', 'listbox');
+      menu.hidden = true;
+      if (label) {
+        menu.setAttribute('aria-label', label.textContent.replace(/\s+/g, ' ').trim());
+      }
+      button.setAttribute('aria-controls', menu.id);
+      wrapper.appendChild(menu);
+
+      var optionButtons = Array.prototype.slice.call(select.options).map(function (option, index) {
+        var item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'custom-select-option';
+        item.id = menu.id + '-option-' + index;
+        item.tabIndex = -1;
+        item.setAttribute('role', 'option');
+        item.setAttribute('data-value', option.value);
+        item.disabled = option.disabled;
+        var textEl = document.createElement('span');
+        textEl.className = 'custom-select-option-text';
+        textEl.textContent = option.textContent.trim();
+        item.appendChild(textEl);
+        var checkEl = document.createElement('span');
+        checkEl.className = 'custom-select-check';
+        checkEl.setAttribute('aria-hidden', 'true');
+        checkEl.textContent = '✓';
+        item.appendChild(checkEl);
+        menu.appendChild(item);
+        return item;
+      });
+
+      var activeIndex = -1;
+      var isOpen = false;
+
+      var syncDisplay = function () {
+        var selected = select.options[select.selectedIndex] || null;
+        valueEl.textContent = selected ? selected.textContent.trim() : '';
+        optionButtons.forEach(function (item, index) {
+          var isSelected = index === select.selectedIndex;
+          item.classList.toggle('is-selected', isSelected);
+          item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        });
+      };
+
+      var positionMenu = function () {
+        var rect = button.getBoundingClientRect();
+        var viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        var viewportHeight = window.innerHeight;
+        var margin = 8;
+        var gap = 4;
+        menu.style.minWidth = Math.max(120, Math.round(rect.width)) + 'px';
+        menu.style.maxHeight = '260px';
+        var menuRect = menu.getBoundingClientRect();
+        var left = Math.max(margin, Math.min(rect.left, viewportWidth - margin - menuRect.width));
+        menu.style.left = Math.round(left) + 'px';
+        var spaceBelow = viewportHeight - rect.bottom - gap - margin;
+        var spaceAbove = rect.top - gap - margin;
+        var openUp = spaceBelow < menuRect.height && spaceAbove > spaceBelow;
+        var availableHeight = openUp ? spaceAbove : spaceBelow;
+        menu.style.maxHeight = Math.max(120, Math.min(260, availableHeight)) + 'px';
+        if (openUp) {
+          menu.style.top = 'auto';
+          menu.style.bottom = Math.round(viewportHeight - rect.top + gap) + 'px';
+        } else {
+          menu.style.bottom = 'auto';
+          menu.style.top = Math.round(rect.bottom + gap) + 'px';
+        }
+      };
+
+      var setActive = function (index) {
+        activeIndex = index;
+        optionButtons.forEach(function (item, itemIndex) {
+          item.classList.toggle('is-active', itemIndex === index);
+        });
+        var activeItem = index >= 0 ? optionButtons[index] : null;
+        if (activeItem) {
+          button.setAttribute('aria-activedescendant', activeItem.id);
+          if (typeof activeItem.scrollIntoView === 'function') {
+            activeItem.scrollIntoView({ block: 'nearest' });
+          }
+        } else {
+          button.removeAttribute('aria-activedescendant');
+        }
+      };
+
+      var closeMenu = function (focusButton) {
+        if (!isOpen) {
+          return;
+        }
+        isOpen = false;
+        wrapper.classList.remove('is-open');
+        menu.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        setActive(-1);
+        if (focusButton) {
+          button.focus({ preventScroll: true });
+        }
+      };
+
+      var openMenu = function () {
+        closeAllCustomSelects(wrapper);
+        isOpen = true;
+        wrapper.classList.add('is-open');
+        menu.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+        positionMenu();
+        setActive(select.selectedIndex);
+      };
+
+      var moveActive = function (delta) {
+        var count = optionButtons.length;
+        if (!count) {
+          return;
+        }
+        var nextIndex = activeIndex < 0
+          ? (delta > 0 ? 0 : count - 1)
+          : (activeIndex + delta + count) % count;
+        setActive(nextIndex);
+      };
+
+      var selectOption = function (index) {
+        if (index < 0 || index >= select.options.length || select.options[index].disabled) {
+          return;
+        }
+        var changed = select.selectedIndex !== index;
+        select.selectedIndex = index;
+        syncDisplay();
+        if (changed) {
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        closeMenu(true);
+      };
+
+      wrapper._closeCustomSelect = closeMenu;
+
+      button.addEventListener('click', function () {
+        if (isOpen) {
+          closeMenu(false);
+        } else {
+          openMenu();
+        }
+      });
+      button.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          if (!isOpen) {
+            openMenu();
+          }
+          moveActive(event.key === 'ArrowDown' ? 1 : -1);
+        } else if (event.key === 'Home' && isOpen) {
+          event.preventDefault();
+          setActive(0);
+        } else if (event.key === 'End' && isOpen) {
+          event.preventDefault();
+          setActive(optionButtons.length - 1);
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          if (isOpen && activeIndex >= 0) {
+            event.preventDefault();
+            selectOption(activeIndex);
+          }
+        } else if (event.key === 'Escape' && isOpen) {
+          event.preventDefault();
+          closeMenu(true);
+        } else if (event.key === 'Tab') {
+          closeMenu(false);
+        }
+      });
+      optionButtons.forEach(function (item, index) {
+        item.addEventListener('click', function () {
+          selectOption(index);
+        });
+      });
+      wrapper.addEventListener('focusout', function (event) {
+        if (!wrapper.contains(event.relatedTarget)) {
+          closeMenu(false);
+        }
+      });
+      document.addEventListener('click', function (event) {
+        if (!wrapper.contains(event.target)) {
+          closeMenu(false);
+        }
+      });
+      // 页面或弹窗滚动时关闭固定定位的菜单，避免与触发按钮错位
+      document.addEventListener('scroll', function (event) {
+        if (isOpen && menu.contains(event.target)) {
+          return;
+        }
+        closeMenu(false);
+      }, true);
+      window.addEventListener('resize', function () {
+        closeMenu(false);
+      });
+
+      syncDisplay();
+    };
+
+    document.querySelectorAll('select[data-custom-select]').forEach(initCustomSelect);
+
     // 密码显示与隐藏切换
     document.querySelectorAll('[data-toggle-password]').forEach(function (button) {
       button.addEventListener('click', function () {

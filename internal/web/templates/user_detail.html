@@ -47,7 +47,7 @@
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <div class="field">
         <label for="user-role">角色</label>
-        <select id="user-role" name="role">
+        <select id="user-role" name="role" data-custom-select>
           <option value="member" {{if eq .Target.Role "member"}}selected{{end}}>成员</option>
           <option value="admin" {{if eq .Target.Role "admin"}}selected{{end}}>管理员</option>
         </select>

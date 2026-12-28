@@ -196,7 +196,7 @@
     <div class="modal-content">
       <div class="field">
         <label for="batch-export-target">目标项目 <em>*</em></label>
-        <select id="batch-export-target" name="target_project_id" required>
+        <select id="batch-export-target" name="target_project_id" required data-custom-select>
           {{range .Projects}}<option value="{{.ID}}">{{.Name}}（{{len .Servers}} 台服务器）</option>{{end}}
         </select>
       </div>
