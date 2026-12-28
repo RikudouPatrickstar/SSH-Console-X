@@ -1495,10 +1495,29 @@ html:has(.list-command-bar) {
   backdrop-filter: blur(2px);
 }
 
-/* 由内部内容区滚动，外层弹窗只负责圆角裁剪，避免滚动条破坏圆角 */
+/* 外层弹窗只负责圆角裁剪，顶部标题提示与底部操作固定，仅中间内容区滚动 */
 .modal-body {
-  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
   max-height: calc(100vh - 34px);
+  overflow: hidden;
+}
+
+.modal-top {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 24px 12px;
+}
+
+.modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 24px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1565,12 +1584,13 @@ html:has(.list-command-bar) {
 }
 
 .modal-actions {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
-  padding-top: 4px;
+  padding: 12px 24px 22px;
 }
 
 .confirm-message {
@@ -4775,8 +4795,16 @@ body.terminal-body .modal .modal-close:focus-visible {
     min-height: 40px;
   }
 
-  .modal-body {
-    padding: 18px 16px;
+  .modal-top {
+    padding: 18px 16px 12px;
+  }
+
+  .modal-content {
+    padding: 4px 16px 12px;
+  }
+
+  .modal-actions {
+    padding: 12px 16px 18px;
   }
 
   .modal-actions .btn {

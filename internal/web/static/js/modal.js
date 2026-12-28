@@ -22,7 +22,10 @@
     dialog.setAttribute('aria-labelledby', 'global-confirm-title');
 
     var body = document.createElement('div');
-    body.className = 'modal-body form-stack';
+    body.className = 'modal-body';
+
+    var top = document.createElement('div');
+    top.className = 'modal-top';
 
     var head = document.createElement('div');
     head.className = 'modal-head';
@@ -35,11 +38,15 @@
     closeButton.setAttribute('aria-label', '关闭');
     closeButton.textContent = '×';
     head.appendChild(closeButton);
-    body.appendChild(head);
+    top.appendChild(head);
+    body.appendChild(top);
 
+    var content = document.createElement('div');
+    content.className = 'modal-content';
     messageEl = document.createElement('p');
     messageEl.className = 'confirm-message';
-    body.appendChild(messageEl);
+    content.appendChild(messageEl);
+    body.appendChild(content);
 
     var actions = document.createElement('div');
     actions.className = 'modal-actions';

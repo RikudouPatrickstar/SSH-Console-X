@@ -145,13 +145,17 @@
     </div>
   </div>
   <dialog id="terminal-paste-dialog" class="modal terminal-paste-dialog" aria-labelledby="terminal-paste-title">
-    <div class="modal-body form-stack">
-      <div class="modal-head">
-        <h2 id="terminal-paste-title">粘贴到终端</h2>
-        <button type="button" id="terminal-paste-close" class="modal-close" aria-label="关闭">×</button>
+    <div class="modal-body">
+      <div class="modal-top">
+        <div class="modal-head">
+          <h2 id="terminal-paste-title">粘贴到终端</h2>
+          <button type="button" id="terminal-paste-close" class="modal-close" aria-label="关闭">×</button>
+        </div>
       </div>
-      <div class="field">
-        <textarea id="terminal-paste-input" rows="5" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="在此长按并粘贴文本" aria-label="粘贴内容"></textarea>
+      <div class="modal-content">
+        <div class="field">
+          <textarea id="terminal-paste-input" rows="5" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="在此长按并粘贴文本" aria-label="粘贴内容"></textarea>
+        </div>
       </div>
       <div class="modal-actions">
         <button type="button" id="terminal-paste-cancel" class="btn btn-secondary">取消</button>
