@@ -709,10 +709,198 @@
     }
   }
 
+  // 分组组合框：输入框保持可自由输入，候选面板支持点击与键盘选择。
+  function initGroupComboboxes() {
+    var comboboxes = Array.prototype.slice.call(document.querySelectorAll('[data-group-combobox]'));
+    comboboxes.forEach(function (root) {
+      var input = root.querySelector('[data-group-input]');
+      var toggle = root.querySelector('[data-group-toggle]');
+      var menu = root.querySelector('[data-group-menu]');
+      if (!input || !menu) {
+        return;
+      }
+      var options = Array.prototype.slice.call(menu.querySelectorAll('[data-group-option]'));
+      if (!options.length) {
+        return;
+      }
+      root.classList.add('has-suggestions');
+      if (toggle) {
+        toggle.hidden = false;
+      }
+      var visibleOptions = [];
+      var activeIndex = -1;
+      var isOpen = false;
+      var baseId = input.id || 'group-combobox';
+      options.forEach(function (option, index) {
+        option.tabIndex = -1;
+        if (!option.id) {
+          option.id = baseId + '-option-' + index;
+        }
+        option.setAttribute('aria-selected', 'false');
+      });
+      var setActive = function (index) {
+        activeIndex = index;
+        options.forEach(function (option) {
+          var active = visibleOptions[index] === option;
+          option.classList.toggle('is-active', active);
+          option.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        var activeOption = activeIndex >= 0 ? visibleOptions[activeIndex] : null;
+        if (activeOption) {
+          input.setAttribute('aria-activedescendant', activeOption.id);
+          if (typeof activeOption.scrollIntoView === 'function') {
+            activeOption.scrollIntoView({ block: 'nearest' });
+          }
+        } else {
+          input.removeAttribute('aria-activedescendant');
+        }
+      };
+      var filterOptions = function (showAll) {
+        var keyword = showAll ? '' : input.value.trim().toLowerCase();
+        visibleOptions = options.filter(function (option) {
+          var text = (option.getAttribute('data-group-option') || option.textContent || '').toLowerCase();
+          return keyword === '' || text.indexOf(keyword) !== -1;
+        });
+        options.forEach(function (option) {
+          option.hidden = visibleOptions.indexOf(option) === -1;
+        });
+        menu.scrollTop = 0;
+        setActive(-1);
+      };
+      var setOpen = function (open) {
+        isOpen = open;
+        menu.hidden = !open;
+        root.classList.toggle('is-open', open);
+        input.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        if (!open) {
+          setActive(-1);
+        }
+      };
+      var openMenu = function (showAll) {
+        filterOptions(showAll);
+        if (!visibleOptions.length) {
+          setOpen(false);
+          return;
+        }
+        setOpen(true);
+      };
+      var closeMenu = function () {
+        if (isOpen) {
+          setOpen(false);
+        }
+      };
+      var selectOption = function (option) {
+        if (!option) {
+          return;
+        }
+        input.value = option.getAttribute('data-group-option') || option.textContent.trim();
+        closeMenu();
+        input.focus({ preventScroll: true });
+      };
+      input.addEventListener('focus', function () {
+        openMenu(true);
+      });
+      input.addEventListener('click', function () {
+        if (!isOpen) {
+          openMenu(true);
+        }
+      });
+      input.addEventListener('input', function () {
+        if (isOpen) {
+          filterOptions(false);
+          if (!visibleOptions.length) {
+            setOpen(false);
+          }
+        } else {
+          openMenu(false);
+        }
+      });
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          if (!isOpen) {
+            openMenu(true);
+            return;
+          }
+          if (!visibleOptions.length) {
+            return;
+          }
+          var nextIndex = activeIndex + 1;
+          if (nextIndex >= visibleOptions.length) {
+            nextIndex = 0;
+          }
+          setActive(nextIndex);
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          if (!isOpen) {
+            openMenu(true);
+            if (!visibleOptions.length) {
+              return;
+            }
+            activeIndex = visibleOptions.length;
+          }
+          var prevIndex = activeIndex - 1;
+          if (prevIndex < 0) {
+            prevIndex = visibleOptions.length - 1;
+          }
+          setActive(prevIndex);
+        } else if (event.key === 'Enter') {
+          if (isOpen && activeIndex >= 0 && visibleOptions[activeIndex]) {
+            event.preventDefault();
+            selectOption(visibleOptions[activeIndex]);
+          }
+        } else if (event.key === 'Escape') {
+          if (isOpen) {
+            event.preventDefault();
+            closeMenu();
+          }
+        } else if (event.key === 'Tab') {
+          closeMenu();
+        }
+      });
+      if (toggle) {
+        toggle.addEventListener('mousedown', function (event) {
+          event.preventDefault();
+        });
+        toggle.addEventListener('click', function () {
+          var wasOpen = isOpen;
+          input.focus({ preventScroll: true });
+          if (wasOpen) {
+            closeMenu();
+          } else {
+            openMenu(true);
+          }
+        });
+      }
+      menu.addEventListener('mousedown', function (event) {
+        event.preventDefault();
+      });
+      options.forEach(function (option) {
+        option.addEventListener('click', function () {
+          selectOption(option);
+        });
+      });
+      root.addEventListener('focusout', function (event) {
+        if (!root.contains(event.relatedTarget)) {
+          closeMenu();
+        }
+      });
+      document.addEventListener('click', function (event) {
+        if (!root.contains(event.target)) {
+          closeMenu();
+        }
+      });
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     initPageToasts();
     initResourceMetrics();
     initMonitorForm();
+    initGroupComboboxes();
     initServerActionLayout();
     initFloatingStackOffset();
     syncAppHeaderHeight();

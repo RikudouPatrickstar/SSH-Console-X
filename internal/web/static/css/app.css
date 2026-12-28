@@ -1868,6 +1868,108 @@ html:has(.list-command-bar) {
   max-width: 180px;
 }
 
+/* 可输入可下拉的分组选择控件：保留文本输入能力，候选面板使用页面统一浮层样式。 */
+.group-combobox {
+  position: relative;
+}
+
+.group-combobox-control {
+  position: relative;
+}
+
+.group-combobox.has-suggestions .group-combobox-control input {
+  padding-right: 42px;
+}
+
+.group-combobox-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.group-combobox-toggle[hidden] {
+  display: none;
+}
+
+.group-combobox-toggle:hover {
+  background: #eef2f7;
+  color: var(--text);
+}
+
+.group-combobox-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.group-combobox-toggle svg {
+  display: block;
+  transition: transform 0.15s ease;
+}
+
+.group-combobox.is-open .group-combobox-toggle svg {
+  transform: rotate(180deg);
+}
+
+.group-combobox-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 18px 36px -18px rgba(15, 23, 42, 0.45);
+}
+
+.group-combobox-menu[hidden] {
+  display: none;
+}
+
+.group-combobox-option {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.group-combobox-option[hidden] {
+  display: none;
+}
+
+.group-combobox-option:hover,
+.group-combobox-option.is-active {
+  background: var(--primary-soft);
+  color: #1d4ed8;
+}
+
 .hint {
   color: var(--muted);
   font-size: 12.5px;

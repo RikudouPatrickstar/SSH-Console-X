@@ -29,7 +29,22 @@
       </div>
       <div class="field">
         <label for="server-group">分组</label>
-        <input id="server-group" name="group" value="{{.FormValue "group"}}" maxlength="64" placeholder="可选，例如：生产环境">
+        <div class="group-combobox" data-group-combobox>
+          <div class="group-combobox-control">
+            <input id="server-group" name="group" value="{{.FormValue "group"}}" maxlength="64" autocomplete="off" placeholder="可选，例如：生产环境" data-group-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-controls="server-group-options">
+            <button type="button" class="group-combobox-toggle" data-group-toggle aria-label="展开已有分组" aria-controls="server-group-options" aria-expanded="false" {{if not .ServerGroupSuggestions}}hidden{{end}}>
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 7.5 10 12.5 15 7.5"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="group-combobox-menu" id="server-group-options" role="listbox" aria-label="已有服务器分组" data-group-menu hidden>
+            {{range .ServerGroupSuggestions}}
+            <button type="button" class="group-combobox-option" role="option" aria-selected="false" data-group-option="{{.}}">{{.}}</button>
+            {{end}}
+          </div>
+        </div>
+        <p class="hint">可选，留空或填写“未分组”将归入未分组。</p>
       </div>
       <div class="field">
         <label for="server-description">备注</label>

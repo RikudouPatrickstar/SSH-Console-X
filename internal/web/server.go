@@ -98,6 +98,7 @@ type pageData struct {
 	ProjectGroups           []projectGroup
 	HasNamedProjectGroups   bool
 	ProjectGroupSuggestions []string
+	ServerGroupSuggestions  []string
 	Server                  *config.Server
 	ServerAccount           *config.ServerAccount
 	Users                   []*config.User

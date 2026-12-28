@@ -94,18 +94,11 @@ func hasNamedProjectGroups(groups []projectGroup) bool {
 
 // projectGroupSuggestions 返回项目表单中可供选择的分组名称，不含未分组。
 func projectGroupSuggestions(projects []*config.Project) []string {
-	seen := make(map[string]bool)
-	names := make([]string, 0)
+	rawNames := make([]string, 0, len(projects))
 	for _, project := range projects {
-		name := strings.TrimSpace(project.Group)
-		if name == "" || name == ungroupedServerGroupName || seen[name] {
-			continue
-		}
-		seen[name] = true
-		names = append(names, name)
+		rawNames = append(rawNames, project.Group)
 	}
-	sortGroupNames(names)
-	return names
+	return normalizeGroupSuggestions(rawNames)
 }
 
 // handleProjectNew 展示新增项目表单，仅管理员可用。

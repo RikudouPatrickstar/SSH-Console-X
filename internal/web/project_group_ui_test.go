@@ -41,12 +41,37 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 	for _, snippet := range []string{
 		`id="project-group"`,
 		`name="group"`,
-		`list="project-group-suggestions"`,
-		`<datalist id="project-group-suggestions">`,
+		`data-group-combobox`,
+		`data-group-input`,
+		`data-group-toggle`,
+		`data-group-menu`,
+		`id="project-group-options"`,
+		`data-group-option="{{.}}"`,
 		`可选，留空或填写“未分组”将归入未分组。`,
 	} {
 		if !strings.Contains(form, snippet) {
-			t.Fatalf("项目表单缺少分组输入框或提示：%s", snippet)
+			t.Fatalf("项目表单缺少分组组合框或提示：%s", snippet)
+		}
+	}
+	if strings.Contains(form, "<datalist") || strings.Contains(form, `list="`) {
+		t.Fatalf("项目表单不应继续使用原生 datalist 下拉框")
+	}
+
+	serverFormRaw, err := fs.ReadFile(templateFiles, "templates/server_form.html")
+	if err != nil {
+		t.Fatalf("读取服务器表单模板失败：%v", err)
+	}
+	serverForm := string(serverFormRaw)
+	for _, snippet := range []string{
+		`id="server-group"`,
+		`name="group"`,
+		`data-group-combobox`,
+		`id="server-group-options"`,
+		`data-group-option="{{.}}"`,
+		`可选，留空或填写“未分组”将归入未分组。`,
+	} {
+		if !strings.Contains(serverForm, snippet) {
+			t.Fatalf("服务器表单缺少分组组合框或提示：%s", snippet)
 		}
 	}
 
@@ -72,6 +97,13 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		"syncProjectGroupNav();",
 		"window.localStorage.getItem(projectSortStorageKey)",
 		"window.localStorage.setItem(projectSortStorageKey, value)",
+		"function initGroupComboboxes()",
+		"initGroupComboboxes();",
+		"document.querySelectorAll('[data-group-combobox]')",
+		"data-group-option",
+		"event.key === 'ArrowDown'",
+		"event.key === 'ArrowUp'",
+		"event.key === 'Escape'",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("项目分组脚本缺少逻辑：%s", snippet)
@@ -93,6 +125,11 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		"margin-left: 0;",
 		".project-sort-control {",
 		".project-sort-select {",
+		".group-combobox {",
+		".group-combobox-toggle {",
+		".group-combobox-menu {",
+		".group-combobox-option {",
+		".group-combobox-option[hidden] {",
 		"body:has(.fab-stack .server-fab-nav) .page {",
 	} {
 		if !strings.Contains(css, snippet) {

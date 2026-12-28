@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -238,15 +239,18 @@ func TestProjectGroupRenameAndForm(t *testing.T) {
 		t.Fatalf("编辑表单应回填项目分组：%d %s", resp.StatusCode, string(editBody))
 	}
 	for _, snippet := range []string{
-		`list="project-group-suggestions"`,
-		`<datalist id="project-group-suggestions">`,
-		`<option value="生产"></option>`,
+		`data-group-combobox`,
+		`data-group-input`,
+		`data-group-toggle`,
+		`data-group-menu`,
+		`id="project-group-options"`,
+		`data-group-option="生产"`,
 	} {
 		if !strings.Contains(string(editBody), snippet) {
-			t.Fatalf("项目表单缺少分组候选：%s", snippet)
+			t.Fatalf("项目表单缺少分组候选控件结构：%s", snippet)
 		}
 	}
-	if strings.Contains(string(editBody), `<option value="未分组"></option>`) {
+	if strings.Contains(string(editBody), `data-group-option="未分组"`) {
 		t.Fatalf("项目表单候选分组不应包含未分组")
 	}
 	resp, body = env.do(t, env.adminClient, env.adminSession, http.MethodPost, "/projects/"+env.projects["alpha"].ID, url.Values{
@@ -291,6 +295,59 @@ func TestProjectGroupRenameAndForm(t *testing.T) {
 	})
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "分组名称不能超过 64 个字符") {
 		t.Fatalf("非法分组应返回 422 中文提示：%d %s", resp.StatusCode, string(body))
+	}
+}
+
+// TestServerGroupComboboxSuggestions 验证服务器表单会提供当前项目已有分组并排除未分组。
+func TestServerGroupComboboxSuggestions(t *testing.T) {
+	env := newProjectGroupTestEnv(t)
+	project := env.projects["production"]
+	var groupedServer *config.Server
+	for index, group := range []string{"生产", " 生产 ", "测试", "未分组", ""} {
+		server, err := env.store.CreateServer(project.ID, config.ServerInput{
+			Name:  fmt.Sprintf("节点%d", index+1),
+			Group: group,
+			Host:  fmt.Sprintf("192.0.2.%d", index+1),
+			Port:  22,
+		}, config.ServerAccountInput{
+			Username: "root",
+			AuthType: config.AuthPassword,
+			Password: "secret",
+		})
+		if err != nil {
+			t.Fatalf("创建分组测试服务器失败：%v", err)
+		}
+		if index == 0 {
+			groupedServer = server
+		}
+	}
+
+	resp, body := env.do(t, env.adminClient, env.adminSession, http.MethodGet, "/projects/"+project.ID+"/servers/new", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("获取新增服务器表单失败：%d %s", resp.StatusCode, string(body))
+	}
+	for _, snippet := range []string{
+		`id="server-group"`,
+		`data-group-combobox`,
+		`id="server-group-options"`,
+		`data-group-option="生产"`,
+		`data-group-option="测试"`,
+		`可选，留空或填写“未分组”将归入未分组。`,
+	} {
+		if !strings.Contains(string(body), snippet) {
+			t.Fatalf("服务器表单缺少分组候选结构：%s", snippet)
+		}
+	}
+	if strings.Count(string(body), `data-group-option="生产"`) != 1 {
+		t.Fatalf("服务器分组候选应去重后只出现一次：%s", string(body))
+	}
+	if strings.Contains(string(body), `data-group-option="未分组"`) {
+		t.Fatalf("服务器分组候选不应包含未分组")
+	}
+
+	resp, editBody := env.do(t, env.adminClient, env.adminSession, http.MethodGet, "/projects/"+project.ID+"/servers/"+groupedServer.ID+"/edit", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(editBody), `id="server-group" name="group" value="生产"`) {
+		t.Fatalf("编辑服务器表单应回填原分组：%d %s", resp.StatusCode, string(editBody))
 	}
 }
 

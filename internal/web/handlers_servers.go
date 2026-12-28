@@ -44,6 +44,31 @@ func sortGroupNames(names []string) {
 	})
 }
 
+// normalizeGroupSuggestions 去重、过滤未分组并按分组顺序返回候选名称。
+func normalizeGroupSuggestions(rawNames []string) []string {
+	seen := make(map[string]bool)
+	names := make([]string, 0, len(rawNames))
+	for _, rawName := range rawNames {
+		name := strings.TrimSpace(rawName)
+		if name == "" || name == ungroupedServerGroupName || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	sortGroupNames(names)
+	return names
+}
+
+// serverGroupSuggestions 返回服务器表单中可供选择的分组名称，不含未分组。
+func serverGroupSuggestions(servers []*config.Server) []string {
+	rawNames := make([]string, 0, len(servers))
+	for _, server := range servers {
+		rawNames = append(rawNames, server.Group)
+	}
+	return normalizeGroupSuggestions(rawNames)
+}
+
 // serverGroup 是服务器列表页面按分组归类后的展示数据。
 type serverGroup struct {
 	Name    string
@@ -486,6 +511,7 @@ func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *
 	data.Server = server
 	data.IsEdit = isEdit
 	data.Form = form
+	data.ServerGroupSuggestions = serverGroupSuggestions(project.Servers)
 	data.Error = errorMessage
 	s.renderPage(w, "server_form", "layout", data, status)
 }
