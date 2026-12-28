@@ -137,17 +137,19 @@
   </form>
 </dialog>
 <dialog id="single-connect-dialog" class="modal single-connect-dialog" aria-labelledby="single-connect-title">
-  <div class="modal-body form-stack">
+  <form method="get" id="single-connect-form" target="_blank" class="modal-body form-stack">
     <div class="modal-head">
       <h2 id="single-connect-title">选择登录账号</h2>
       <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
     </div>
-    <p class="hint">选择连接 <strong id="single-connect-server"></strong> 使用的登录账号。</p>
-    <div class="single-connect-accounts" id="single-connect-accounts"></div>
+    <p class="hint">选择连接 <strong id="single-connect-server"></strong> 使用的登录账号，默认选中该服务器的默认账号。</p>
+    <div class="single-connect-picker" id="single-connect-picker"></div>
+    <input type="hidden" name="account" id="single-connect-account-input">
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">打开终端</button>
     </div>
-  </div>
+  </form>
 </dialog>
 <dialog id="rename-group-dialog" class="modal rename-group-dialog" aria-labelledby="rename-group-title">
   <form method="post" action="/projects/{{.Project.ID}}/groups/rename" id="rename-group-form" class="modal-body form-stack">

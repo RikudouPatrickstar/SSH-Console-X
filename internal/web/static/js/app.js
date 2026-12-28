@@ -1199,66 +1199,52 @@
       });
     }
 
-    // 单个多账号服务器：点击“连接”后选择要使用的登录账号
+    // 单个多账号服务器：点击“连接”后用下拉框选择登录账号
     var singleConnectDialog = document.getElementById('single-connect-dialog');
-    var singleConnectAccounts = document.getElementById('single-connect-accounts');
+    var singleConnectForm = document.getElementById('single-connect-form');
+    var singleConnectPicker = document.getElementById('single-connect-picker');
     var singleConnectServer = document.getElementById('single-connect-server');
+    var singleConnectAccountInput = document.getElementById('single-connect-account-input');
     var serverConnectButtons = Array.prototype.slice.call(document.querySelectorAll('.server-connect-button'));
-    if (singleConnectDialog && singleConnectAccounts && serverConnectButtons.length) {
+    if (singleConnectDialog && singleConnectForm && singleConnectPicker && serverConnectButtons.length) {
+      var singleConnectBaseUrl = '';
       serverConnectButtons.forEach(function (button) {
         button.addEventListener('click', function () {
           var row = button.closest('tr.server-row');
           var accounts = readServerAccountOptions(row);
-          var baseUrl = button.getAttribute('data-terminal-base') || '';
-          singleConnectAccounts.textContent = '';
+          var serverName = button.getAttribute('data-server-name') || '';
+          var serverCheckbox = row ? row.querySelector('.server-select') : null;
+          var serverId = serverCheckbox ? serverCheckbox.value : '';
+          var defaultAccountId = row ? row.getAttribute('data-default-account-id') || '' : '';
+          singleConnectBaseUrl = button.getAttribute('data-terminal-base') || '';
+          singleConnectPicker.textContent = '';
           if (singleConnectServer) {
-            singleConnectServer.textContent = button.getAttribute('data-server-name') || '';
+            singleConnectServer.textContent = serverName;
           }
-          accounts.forEach(function (account) {
-            var link = document.createElement('a');
-            link.className = 'single-connect-account';
-            link.href = baseUrl + '?account=' + encodeURIComponent(account.id);
-            link.target = '_blank';
-            link.rel = 'noopener';
-            var mainEl = document.createElement('span');
-            mainEl.className = 'single-connect-account-main';
-            var nameEl = document.createElement('span');
-            nameEl.className = 'single-connect-account-name mono';
-            var usernameEl = document.createElement('span');
-            usernameEl.className = 'single-connect-account-username';
-            usernameEl.textContent = account.username;
-            nameEl.appendChild(usernameEl);
-            if (account.isDefault) {
-              var defaultBadge = document.createElement('span');
-              defaultBadge.className = 'account-default-badge';
-              defaultBadge.textContent = '默认';
-              nameEl.appendChild(defaultBadge);
-            }
-            mainEl.appendChild(nameEl);
-            if (account.description) {
-              var descEl = document.createElement('span');
-              descEl.className = 'single-connect-account-desc';
-              descEl.textContent = account.description;
-              mainEl.appendChild(descEl);
-            }
-            var arrowEl = document.createElement('span');
-            arrowEl.className = 'single-connect-account-arrow';
-            arrowEl.setAttribute('aria-hidden', 'true');
-            arrowEl.textContent = '→';
-            link.appendChild(mainEl);
-            link.appendChild(arrowEl);
-            link.addEventListener('click', function () {
-              if (singleConnectDialog.open) {
-                singleConnectDialog.close();
-              }
-            });
-            singleConnectAccounts.appendChild(link);
-          });
+          singleConnectPicker.appendChild(createAccountPicker(serverId, serverName, accounts, defaultAccountId));
           if (typeof singleConnectDialog.showModal === 'function') {
             singleConnectDialog.showModal();
           }
         });
       });
+      singleConnectForm.addEventListener('submit', function (event) {
+        var picker = singleConnectPicker.querySelector('.account-picker');
+        var accountId = picker ? picker.getAttribute('data-value') || '' : '';
+        if (!singleConnectBaseUrl || !accountId) {
+          event.preventDefault();
+          showAlert('请选择登录账号。');
+          return;
+        }
+        singleConnectForm.action = singleConnectBaseUrl;
+        if (singleConnectAccountInput) {
+          singleConnectAccountInput.value = accountId;
+        }
+        closeAllAccountPickers();
+        if (singleConnectDialog.open) {
+          singleConnectDialog.close();
+        }
+      });
+      singleConnectDialog.addEventListener('close', closeAllAccountPickers);
     }
 
     // 批量导出服务器：管理员勾选服务器后选择目标项目并复制配置

@@ -2573,7 +2573,10 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 		t.Fatalf("多账号服务器应展示账号选择连接按钮：%d %s", resp.StatusCode, body)
 	}
 	if !strings.Contains(body, `value="`+current.DefaultAccountID+`"`) || !strings.Contains(body, `value="`+deployAccount.ID+`"`) ||
-		!strings.Contains(body, `id="single-connect-dialog"`) || !strings.Contains(body, "选择登录账号") {
+		!strings.Contains(body, `id="single-connect-dialog"`) || !strings.Contains(body, "选择登录账号") ||
+		!strings.Contains(body, `id="single-connect-form"`) || !strings.Contains(body, `id="single-connect-picker"`) ||
+		!strings.Contains(body, `name="account" id="single-connect-account-input"`) ||
+		!strings.Contains(body, "打开终端") {
 		t.Fatalf("多账号服务器应包含全部账号选项与账号选择弹窗：%s", body)
 	}
 	if !strings.Contains(body, "/clone") {

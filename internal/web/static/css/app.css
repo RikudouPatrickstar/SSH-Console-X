@@ -4387,81 +4387,11 @@ body.terminal-body .modal .modal-close:focus-visible {
   width: min(460px, calc(100vw - 32px));
 }
 
-.single-connect-accounts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.single-connect-account {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-  text-decoration: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.single-connect-account:hover {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-}
-
-.single-connect-account:focus-visible {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
-}
-
-.single-connect-account-main {
+.single-connect-dialog .account-picker {
   flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
-
-.single-connect-account-name {
-  display: flex;
-  align-items: center;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.single-connect-account-username {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.single-connect-account-name .account-default-badge {
-  flex-shrink: 0;
-}
-
-.single-connect-account-desc {
-  color: var(--muted);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.single-connect-account-arrow {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.single-connect-account:hover .single-connect-account-arrow {
-  color: var(--primary);
 }
 
 @media (max-width: 640px) {
