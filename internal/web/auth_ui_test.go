@@ -155,6 +155,12 @@ func TestAuthErrorsRenderAsToastAndErrorPageStaysInline(t *testing.T) {
 	}
 	// 登录失败应通过悬浮提示展示，不改变登录卡片布局。
 	_, loginPage := get("/login")
+	if !strings.Contains(inputTagByID(t, loginPage, "login-username"), " autofocus") {
+		t.Fatalf("首次打开登录页时用户名输入框应自动聚焦：%s", loginPage)
+	}
+	if strings.Contains(inputTagByID(t, loginPage, "login-password"), " autofocus") {
+		t.Fatalf("首次打开登录页时密码输入框不应自动聚焦：%s", loginPage)
+	}
 	loginCSRF := extractCSRF(t, []byte(loginPage))
 	resp, loginErrorBody := post("/login", url.Values{
 		"_csrf":    {loginCSRF},
@@ -169,6 +175,12 @@ func TestAuthErrorsRenderAsToastAndErrorPageStaysInline(t *testing.T) {
 		strings.Contains(loginErrorBody, `class="alert alert-error"`) {
 		t.Fatalf("登录错误应渲染为悬浮提示：%s", loginErrorBody)
 	}
+	if strings.Contains(inputTagByID(t, loginErrorBody, "login-username"), " autofocus") {
+		t.Fatalf("登录失败回填用户名后，用户名输入框不应抢占焦点：%s", loginErrorBody)
+	}
+	if !strings.Contains(inputTagByID(t, loginErrorBody, "login-password"), " autofocus") {
+		t.Fatalf("登录失败回填用户名后，密码输入框应自动聚焦：%s", loginErrorBody)
+	}
 
 	// 独立错误页仍将错误正文渲染在页面卡片中，不额外弹出 toast。
 	resp, notFoundBody := get("/not-exist-page")
@@ -179,4 +191,23 @@ func TestAuthErrorsRenderAsToastAndErrorPageStaysInline(t *testing.T) {
 		strings.Contains(notFoundBody, `class="page-toast page-toast-error"`) {
 		t.Fatalf("独立错误页应保持卡片内错误正文且不弹出 toast：%s", notFoundBody)
 	}
+}
+
+// inputTagByID 返回页面中指定 ID 的 input 标签源码，用于校验属性渲染结果。
+func inputTagByID(t *testing.T, body, id string) string {
+	t.Helper()
+	marker := `id="` + id + `"`
+	markerIndex := strings.Index(body, marker)
+	if markerIndex < 0 {
+		t.Fatalf("页面缺少 ID 为 %s 的输入框：%s", id, body)
+	}
+	start := strings.LastIndex(body[:markerIndex], "<input")
+	if start < 0 {
+		t.Fatalf("ID 为 %s 的输入框标签不完整：%s", id, body)
+	}
+	endOffset := strings.Index(body[start:], ">")
+	if endOffset < 0 {
+		t.Fatalf("ID 为 %s 的输入框缺少结束符：%s", id, body)
+	}
+	return body[start : start+endOffset+1]
 }
