@@ -202,11 +202,14 @@ func TestProjectGroupHeadSticky(t *testing.T) {
 	}
 	css := string(cssRaw)
 	for _, snippet := range []string{
-		".project-group-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  position: sticky;",
+		".project-group-head {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  max-width: 100%;\n  position: sticky;",
 		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
 		"z-index: 9;",
-		"background: var(--bg);",
-		"box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);",
+		"background: var(--surface-muted);",
+		"border: 1px solid var(--border);",
+		"border-radius: 999px;",
+		"box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 12px -8px rgba(15, 23, 42, 0.28);",
+		".project-group-name {\n  margin: 0;\n  color: var(--text-secondary);\n  font-size: 14px;\n  font-weight: 700;\n  line-height: 1.4;\n  min-width: 0;",
 		"html:has(.project-command-bar) {",
 		"var(--project-group-head-height, 40px)",
 	} {
