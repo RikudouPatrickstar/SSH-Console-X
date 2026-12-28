@@ -131,13 +131,15 @@ func TestProjectGroupPageLayoutSearchAndNavigation(t *testing.T) {
 		t.Fatalf("未分组应合并空值和字面量“未分组”并保持创建时间顺序")
 	}
 	for _, snippet := range []string{
-		`id="project-sort"`,
-		`value="created_asc"`,
-		`value="created_desc"`,
-		`value="name_asc"`,
-		`value="name_desc"`,
-		`value="servers_desc"`,
-		`value="servers_asc"`,
+		`data-project-sort`,
+		`id="project-sort-button"`,
+		`id="project-sort-menu"`,
+		`data-sort-value="created_asc"`,
+		`data-sort-value="created_desc"`,
+		`data-sort-value="name_asc"`,
+		`data-sort-value="name_desc"`,
+		`data-sort-value="servers_desc"`,
+		`data-sort-value="servers_asc"`,
 		`project-group-rename-button`,
 		`/projects/groups/rename`,
 		`id="project-group-nav"`,

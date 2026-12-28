@@ -14,17 +14,25 @@
       <input type="search" id="project-search" placeholder="搜索项目名称或描述…" autocomplete="off" aria-label="搜索项目">
     </div>
     <span class="list-count-pill" id="project-count" aria-live="polite">{{len .Projects}} 个项目</span>
-    <label class="project-sort-control" for="project-sort">
-      <span class="project-sort-label">组内排序</span>
-      <select id="project-sort" class="project-sort-select" aria-label="组内排序">
-        <option value="created_asc">创建时间：最早优先</option>
-        <option value="created_desc">创建时间：最新优先</option>
-        <option value="name_asc">名称：A → Z</option>
-        <option value="name_desc">名称：Z → A</option>
-        <option value="servers_desc">服务器数量：多 → 少</option>
-        <option value="servers_asc">服务器数量：少 → 多</option>
-      </select>
-    </label>
+    <div class="project-sort" data-project-sort>
+      <button type="button" class="project-sort-button" id="project-sort-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="project-sort-menu" aria-label="组内排序：最早创建">
+        <svg class="project-sort-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 4v12M3 13l3 3 3-3M14 16V4M11 7l3-3 3 3"></path>
+        </svg>
+        <span class="project-sort-value" id="project-sort-value">最早创建</span>
+        <svg class="project-sort-chevron" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 7.5 10 12.5 15 7.5"></path>
+        </svg>
+      </button>
+      <div class="project-sort-menu" id="project-sort-menu" role="listbox" aria-label="组内排序" hidden>
+        <button type="button" class="project-sort-option" role="option" data-sort-value="created_asc" aria-selected="true">最早创建</button>
+        <button type="button" class="project-sort-option" role="option" data-sort-value="created_desc" aria-selected="false">最新创建</button>
+        <button type="button" class="project-sort-option" role="option" data-sort-value="name_asc" aria-selected="false">名称 A→Z</button>
+        <button type="button" class="project-sort-option" role="option" data-sort-value="name_desc" aria-selected="false">名称 Z→A</button>
+        <button type="button" class="project-sort-option" role="option" data-sort-value="servers_desc" aria-selected="false">服务器最多</button>
+        <button type="button" class="project-sort-option" role="option" data-sort-value="servers_asc" aria-selected="false">服务器最少</button>
+      </div>
+    </div>
   </div>
   {{if .User.IsAdmin}}
   <div class="page-actions list-command-actions">

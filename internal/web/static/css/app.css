@@ -1306,31 +1306,118 @@ html:has(.list-command-bar) {
 }
 
 /* ===== 项目列表 ===== */
-.project-sort-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.project-sort {
+  position: relative;
   flex-shrink: 0;
-  color: var(--muted);
-  font-size: 12.5px;
-  white-space: nowrap;
 }
 
-.project-sort-select {
-  max-width: 190px;
-  padding: 6px 10px;
+.project-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 11px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: #ffffff;
-  color: var(--text);
+  color: var(--text-secondary);
   font-family: inherit;
   font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
-.project-sort-select:focus {
+.project-sort-button:hover {
+  border-color: #94a3b8;
+  color: var(--text);
+}
+
+.project-sort-button:focus-visible {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.project-sort-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.project-sort-value {
+  line-height: 1.4;
+}
+
+.project-sort-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.project-sort.is-open .project-sort-chevron {
+  transform: rotate(180deg);
+}
+
+.project-sort-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: max-content;
+  min-width: 160px;
+  max-width: min(240px, calc(100vw - 36px));
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 18px 36px -18px rgba(15, 23, 42, 0.45);
+}
+
+.project-sort-menu[hidden] {
+  display: none;
+}
+
+.project-sort-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.project-sort-option::after {
+  content: "✓";
+  flex-shrink: 0;
+  color: var(--primary);
+  font-weight: 700;
+  opacity: 0;
+}
+
+.project-sort-option:hover,
+.project-sort-option.is-active {
+  background: var(--primary-soft);
+  color: #1d4ed8;
+}
+
+.project-sort-option[aria-selected="true"] {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.project-sort-option[aria-selected="true"]::after {
+  opacity: 1;
 }
 
 .project-groups {
@@ -4221,13 +4308,8 @@ body.terminal-body .modal .modal-close:focus-visible {
     max-width: none;
   }
 
-  .project-sort-control {
-    flex: 1 1 100%;
-  }
-
-  .project-sort-select {
-    flex: 1;
-    max-width: none;
+  .project-sort {
+    flex: 0 0 auto;
   }
 
   .server-command-actions,

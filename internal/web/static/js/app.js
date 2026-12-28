@@ -1891,10 +1891,21 @@
     });
 
     // 项目组内排序：只调整各分组内部卡片顺序，不改变分组顺序，偏好仅保存在当前浏览器。
-    var projectSortSelect = document.getElementById('project-sort');
-    if (projectSortSelect) {
+    var projectSortRoot = document.querySelector('[data-project-sort]');
+    var projectSortButton = document.getElementById('project-sort-button');
+    var projectSortValue = document.getElementById('project-sort-value');
+    var projectSortMenu = document.getElementById('project-sort-menu');
+    if (projectSortRoot && projectSortButton && projectSortValue && projectSortMenu) {
       var projectSortStorageKey = 'ssh-console-x.project-sort';
       var projectSortDefault = 'created_asc';
+      var projectSortLabels = {
+        created_asc: '最早创建',
+        created_desc: '最新创建',
+        name_asc: '名称 A→Z',
+        name_desc: '名称 Z→A',
+        servers_desc: '服务器最多',
+        servers_asc: '服务器最少'
+      };
       var projectSortModes = {
         created_asc: true,
         created_desc: true,
@@ -2019,21 +2030,142 @@
           });
         });
       };
-      var initialProjectSort = readStoredProjectSort();
-      projectSortSelect.value = initialProjectSort;
-      if (!projectSortSelect.value) {
-        projectSortSelect.value = projectSortDefault;
-      }
-      applyProjectSort(projectSortSelect.value);
-      projectSortSelect.addEventListener('change', function () {
-        var mode = projectSortSelect.value;
+      var projectSortOptions = Array.prototype.slice.call(projectSortMenu.querySelectorAll('[data-sort-value]'));
+      var projectSortActiveIndex = -1;
+      var projectSortOpen = false;
+      projectSortOptions.forEach(function (option, index) {
+        option.tabIndex = -1;
+        if (!option.id) {
+          option.id = 'project-sort-option-' + index;
+        }
+        option.setAttribute('aria-selected', 'false');
+      });
+      var applyProjectSortSelection = function (mode) {
         if (!Object.prototype.hasOwnProperty.call(projectSortModes, mode)) {
           mode = projectSortDefault;
-          projectSortSelect.value = mode;
+        }
+        var label = projectSortLabels[mode] || projectSortLabels[projectSortDefault];
+        projectSortValue.textContent = label;
+        projectSortButton.setAttribute('aria-label', '组内排序：' + label);
+        projectSortButton.title = '组内排序：' + label;
+        projectSortOptions.forEach(function (option) {
+          var selected = option.getAttribute('data-sort-value') === mode;
+          option.setAttribute('aria-selected', selected ? 'true' : 'false');
+        });
+        applyProjectSort(mode);
+      };
+      var setProjectSortActive = function (index) {
+        projectSortActiveIndex = index;
+        projectSortOptions.forEach(function (option, optionIndex) {
+          option.classList.toggle('is-active', optionIndex === index);
+        });
+        var activeOption = index >= 0 ? projectSortOptions[index] : null;
+        if (activeOption) {
+          projectSortButton.setAttribute('aria-activedescendant', activeOption.id);
+          if (typeof activeOption.scrollIntoView === 'function') {
+            activeOption.scrollIntoView({ block: 'nearest' });
+          }
+        } else {
+          projectSortButton.removeAttribute('aria-activedescendant');
+        }
+      };
+      var closeProjectSortMenu = function () {
+        projectSortOpen = false;
+        projectSortMenu.hidden = true;
+        projectSortRoot.classList.remove('is-open');
+        projectSortButton.setAttribute('aria-expanded', 'false');
+        setProjectSortActive(-1);
+      };
+      var openProjectSortMenu = function () {
+        projectSortOpen = true;
+        projectSortMenu.hidden = false;
+        projectSortRoot.classList.add('is-open');
+        projectSortButton.setAttribute('aria-expanded', 'true');
+        var selectedIndex = -1;
+        projectSortOptions.forEach(function (option, index) {
+          if (option.getAttribute('aria-selected') === 'true') {
+            selectedIndex = index;
+          }
+        });
+        setProjectSortActive(selectedIndex);
+      };
+      var moveProjectSortActive = function (delta) {
+        var count = projectSortOptions.length;
+        if (!count) {
+          return;
+        }
+        var nextIndex = projectSortActiveIndex;
+        if (nextIndex < 0) {
+          nextIndex = delta > 0 ? 0 : count - 1;
+        } else {
+          nextIndex = (nextIndex + delta + count) % count;
+        }
+        setProjectSortActive(nextIndex);
+      };
+      var selectProjectSortOption = function (option) {
+        if (!option) {
+          return;
+        }
+        var mode = option.getAttribute('data-sort-value') || '';
+        if (!Object.prototype.hasOwnProperty.call(projectSortModes, mode)) {
+          return;
         }
         saveProjectSort(mode);
-        applyProjectSort(mode);
+        applyProjectSortSelection(mode);
+        closeProjectSortMenu();
+        projectSortButton.focus({ preventScroll: true });
+      };
+      projectSortButton.addEventListener('click', function () {
+        if (projectSortOpen) {
+          closeProjectSortMenu();
+        } else {
+          openProjectSortMenu();
+        }
       });
+      projectSortButton.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          if (!projectSortOpen) {
+            openProjectSortMenu();
+          }
+          moveProjectSortActive(1);
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          if (!projectSortOpen) {
+            openProjectSortMenu();
+          }
+          moveProjectSortActive(-1);
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          if (projectSortOpen && projectSortActiveIndex >= 0) {
+            event.preventDefault();
+            selectProjectSortOption(projectSortOptions[projectSortActiveIndex]);
+          }
+        } else if (event.key === 'Escape' && projectSortOpen) {
+          event.preventDefault();
+          closeProjectSortMenu();
+        } else if (event.key === 'Tab') {
+          closeProjectSortMenu();
+        }
+      });
+      projectSortMenu.addEventListener('mousedown', function (event) {
+        event.preventDefault();
+      });
+      projectSortOptions.forEach(function (option) {
+        option.addEventListener('click', function () {
+          selectProjectSortOption(option);
+        });
+      });
+      projectSortRoot.addEventListener('focusout', function (event) {
+        if (!projectSortRoot.contains(event.relatedTarget)) {
+          closeProjectSortMenu();
+        }
+      });
+      document.addEventListener('click', function (event) {
+        if (!projectSortRoot.contains(event.target)) {
+          closeProjectSortMenu();
+        }
+      });
+      applyProjectSortSelection(readStoredProjectSort());
     }
 
     // 列表页前端即时搜索，计数胶囊使用简洁格式：全部时“N 单位”，过滤时“x / N 单位”
