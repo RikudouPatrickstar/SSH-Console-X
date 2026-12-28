@@ -1158,13 +1158,16 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 
   /* 卡片改为 overflow: visible 后底部不再自动裁剪，补上末行首尾单元格圆角，
-     避免悬浮背景盖住卡片下方圆角。 */
+     避免悬浮背景盖住卡片下方圆角。搜索过滤后由脚本标记最后一个可见分组及末行，
+     避免 :last-of-type 落到已隐藏的分组上。 */
   .server-table-card #server-table tbody:last-of-type > tr:last-child > td:first-child,
+  .server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:first-child,
   .users-table-card #users-table tbody:last-of-type > tr:last-child > td:first-child {
     border-bottom-left-radius: calc(var(--radius) - 1px);
   }
 
   .server-table-card #server-table tbody:last-of-type > tr:last-child > td:last-child,
+  .server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:last-child,
   .users-table-card #users-table tbody:last-of-type > tr:last-child > td:last-child {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
@@ -5221,6 +5224,11 @@ body.terminal-body .modal .modal-close:focus-visible {
     margin-top: 8px;
   }
 
+  /* 首个可见分组前不应出现间距，避免搜索过滤隐藏前序分组后顶部多出空白。 */
+  #server-table tbody.server-group.is-first-visible {
+    margin-top: 0;
+  }
+
   #server-table .server-group-row {
     display: block;
   }
@@ -5256,13 +5264,16 @@ body.terminal-body .modal .modal-close:focus-visible {
     box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);
   }
 
-  /* 卡片放开通栏后手动补齐首尾行圆角，避免直角盖住卡片圆角。 */
-  #server-table tbody.server-group:first-of-type tr.server-group-row td {
+  /* 卡片放开通栏后手动补齐首尾行圆角，避免直角盖住卡片圆角。
+     搜索过滤后首尾可见分组由脚本显式标记 class，避免圆角作用在被隐藏的分组上。 */
+  #server-table tbody.server-group:first-of-type tr.server-group-row td,
+  #server-table tbody.server-group.is-first-visible tr.server-group-row td {
     border-top-left-radius: calc(var(--radius) - 1px);
     border-top-right-radius: calc(var(--radius) - 1px);
   }
 
-  #server-table tbody.server-group:last-of-type tr.server-row:last-child {
+  #server-table tbody.server-group:last-of-type tr.server-row:last-child,
+  #server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible {
     border-bottom-left-radius: calc(var(--radius) - 1px);
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }

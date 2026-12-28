@@ -2602,20 +2602,59 @@
       };
       searchInput.addEventListener('input', applyFilter);
     };
-    bindCardSearch('server-search', '#server-table tbody tr.server-row', 'server-empty-search', null, '台服务器', function () {
-      // 分组内的服务器全部被搜索过滤时隐藏该分组标题。
-      document.querySelectorAll('#server-table tbody.server-group').forEach(function (group) {
+    // 同步服务器分组在搜索过滤后的可见性，并标记首尾可见分组与末行，
+    // 供窄屏卡片圆角与分组间距使用，避免隐藏分组仍被 :first-of-type / :last-of-type 命中。
+    var syncServerGroupVisibility = function () {
+      var groups = Array.prototype.slice.call(document.querySelectorAll('#server-table tbody.server-group'));
+      var firstVisibleGroup = null;
+      var lastVisibleGroup = null;
+      var lastVisibleRow = null;
+      groups.forEach(function (group) {
         var header = group.querySelector('tr.server-group-row');
-        if (!header) {
+        var rows = Array.prototype.slice.call(group.querySelectorAll('tr.server-row'));
+        var visibleRows = rows.filter(function (row) {
+          return !row.hidden;
+        });
+        var hasVisibleRow = visibleRows.length > 0 && !group.hidden;
+        group.classList.remove('is-first-visible');
+        group.classList.remove('is-last-visible');
+        rows.forEach(function (row) {
+          row.classList.remove('is-last-visible');
+        });
+        if (header) {
+          header.hidden = !hasVisibleRow;
+        }
+        if (!hasVisibleRow) {
           return;
         }
-        header.hidden = !group.querySelector('tr.server-row:not([hidden])');
+        if (!firstVisibleGroup) {
+          firstVisibleGroup = group;
+        }
+        lastVisibleGroup = group;
+        lastVisibleRow = visibleRows[visibleRows.length - 1];
       });
+      if (firstVisibleGroup) {
+        firstVisibleGroup.classList.add('is-first-visible');
+      }
+      if (lastVisibleGroup) {
+        lastVisibleGroup.classList.add('is-last-visible');
+      }
+      if (lastVisibleRow) {
+        lastVisibleRow.classList.add('is-last-visible');
+      }
+    };
+    bindCardSearch('server-search', '#server-table tbody tr.server-row', 'server-empty-search', null, '台服务器', function () {
+      // 搜索过滤后同步隐藏无可见服务器的分组容器与标题。
+      document.querySelectorAll('#server-table tbody.server-group').forEach(function (group) {
+        group.hidden = !group.querySelector('tr.server-row:not([hidden])');
+      });
+      syncServerGroupVisibility();
       // 搜索过滤后取消隐藏服务器的勾选，确保批量连接只作用于当前搜索结果。
       uncheckHiddenServers();
       updateBatchSelection();
       syncServerGroupNav();
     });
+    syncServerGroupVisibility();
     bindCardSearch('project-search', '#project-groups .project-card', 'project-empty-search', 'project-count', '个项目', function () {
       // 分组内的项目全部被搜索过滤时隐藏整个分组及其悬浮导航条目。
       document.querySelectorAll('#project-groups .project-group').forEach(function (group) {

@@ -156,11 +156,51 @@ func TestServerGroupStickyMobile(t *testing.T) {
 		".server-table-card.table-card {\n    overflow: visible;",
 		"#server-table tbody.server-group tr.server-group-row {\n    position: sticky;\n    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));\n    z-index: 9;",
 		"#server-table tbody.server-group tr.server-group-row td {\n    background: #eef2f7;\n    border-top: none;\n    box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);",
-		"#server-table tbody.server-group:first-of-type tr.server-group-row td {\n    border-top-left-radius: calc(var(--radius) - 1px);",
-		"#server-table tbody.server-group:last-of-type tr.server-row:last-child {\n    border-bottom-left-radius: calc(var(--radius) - 1px);",
+		"#server-table tbody.server-group.is-first-visible tr.server-group-row td {\n    border-top-left-radius: calc(var(--radius) - 1px);",
+		"#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible {\n    border-bottom-left-radius: calc(var(--radius) - 1px);",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("窄屏服务器列表分组标题吸顶样式缺少规则：%s", snippet)
+		}
+	}
+}
+
+// TestServerGroupSearchFilterLayout 验证服务器搜索过滤后隐藏空分组，
+// 并通过显式 class 为首尾可见分组应用圆角与间距，桌面端同样不回归。
+func TestServerGroupSearchFilterLayout(t *testing.T) {
+	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
+	if err != nil {
+		t.Fatalf("读取样式失败：%v", err)
+	}
+	css := string(cssRaw)
+	for _, snippet := range []string{
+		"#server-table tbody.server-group.is-first-visible {\n    margin-top: 0;",
+		"#server-table tbody.server-group.is-first-visible tr.server-group-row td {\n    border-top-left-radius: calc(var(--radius) - 1px);\n    border-top-right-radius: calc(var(--radius) - 1px);",
+		"#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible {\n    border-bottom-left-radius: calc(var(--radius) - 1px);\n    border-bottom-right-radius: calc(var(--radius) - 1px);",
+		".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:first-child",
+		".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:last-child",
+	} {
+		if !strings.Contains(css, snippet) {
+			t.Fatalf("服务器搜索过滤后的分组圆角或间距样式缺少规则：%s", snippet)
+		}
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"var syncServerGroupVisibility = function ()",
+		"group.hidden = !group.querySelector('tr.server-row:not([hidden])');",
+		"header.hidden = !hasVisibleRow;",
+		"firstVisibleGroup.classList.add('is-first-visible');",
+		"lastVisibleGroup.classList.add('is-last-visible');",
+		"lastVisibleRow.classList.add('is-last-visible');",
+		"syncServerGroupVisibility();",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("服务器搜索过滤后的分组可见性同步脚本缺少逻辑：%s", snippet)
 		}
 	}
 }
