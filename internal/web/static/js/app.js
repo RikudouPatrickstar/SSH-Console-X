@@ -2526,6 +2526,37 @@
       applyProjectSortSelection(readStoredProjectSort());
     }
 
+    // 搜索框使用统一的清除按钮，替代浏览器原生清除图标
+    document.querySelectorAll('.search-box').forEach(function (searchBox) {
+      var input = searchBox.querySelector('input[type="search"]');
+      if (!input) {
+        return;
+      }
+      var clearButton = document.createElement('button');
+      clearButton.type = 'button';
+      clearButton.className = 'search-clear-button';
+      clearButton.setAttribute('aria-label', '清空搜索');
+      clearButton.title = '清空搜索';
+      clearButton.textContent = '×';
+      clearButton.hidden = true;
+      searchBox.appendChild(clearButton);
+      var syncClearButton = function () {
+        clearButton.hidden = input.value.length === 0;
+      };
+      clearButton.addEventListener('click', function () {
+        if (!input.value) {
+          return;
+        }
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      });
+      input.addEventListener('input', syncClearButton);
+      input.addEventListener('search', syncClearButton);
+      input.addEventListener('change', syncClearButton);
+      syncClearButton();
+    });
+
     // 列表页前端即时搜索，计数胶囊使用简洁格式：全部时“N 单位”，过滤时“x / N 单位”
     var bindCardSearch = function (inputId, itemSelector, emptyId, countId, unitLabel, afterFilter) {
       var searchInput = document.getElementById(inputId);

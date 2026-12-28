@@ -645,7 +645,7 @@ h3 {
 
 .search-box input {
   width: 100%;
-  padding: 9px 12px 9px 36px;
+  padding: 9px 36px 9px 36px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: #ffffff;
@@ -658,6 +658,52 @@ h3 {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+/* 隐藏浏览器原生搜索框清除按钮和外观差异，统一由自定义清除按钮接管 */
+input[type="search"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.search-clear-button {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.search-clear-button:hover {
+  background: #e9eef6;
+  color: var(--text);
+}
+
+.search-clear-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 .count-label {
@@ -2023,6 +2069,18 @@ html:has(.list-command-bar) {
   max-width: 180px;
 }
 
+/* 隐藏数字输入框的原生微调箭头，保留数字键盘与 min/max 校验 */
+.field input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.field input[type="number"]::-webkit-inner-spin-button,
+.field input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* 统一复选框与单选框外观：保留原生控件语义，用 CSS 绘制统一的边框、勾选和圆点。 */
 .data-table input[type="checkbox"],
 .data-table input[type="radio"],
@@ -2416,6 +2474,12 @@ label .hint,
 
 .password-wrap input {
   padding-right: 58px !important;
+}
+
+/* 隐藏 Edge 自带的密码显示图标，避免与自定义“显示/隐藏”按钮重叠 */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }
 
 .password-wrap input.export-password-input {

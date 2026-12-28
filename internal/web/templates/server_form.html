@@ -151,7 +151,10 @@
         <textarea id="server-private-key" name="private_key" class="mono textarea-key" rows="7" spellcheck="false" autocomplete="off" required placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}}></textarea>
         <div class="sub-field">
           <label for="server-passphrase">私钥口令 <small class="hint">私钥未加密时留空</small></label>
-          <input id="server-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}} placeholder="可选">
+          <div class="password-wrap">
+            <input id="server-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" {{if ne (.FormValue "auth_type") "key"}}disabled{{end}} placeholder="可选">
+            <button type="button" class="password-toggle" data-toggle-password>显示</button>
+          </div>
         </div>
       </div>
 
