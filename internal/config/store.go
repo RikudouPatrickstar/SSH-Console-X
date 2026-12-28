@@ -35,6 +35,7 @@ var (
 	ErrDeleteDefaultAccount  = errors.New("不能删除当前默认账号，请先将其他账号设为默认并保存")
 	ErrAccountUsernameExists = errors.New("该服务器下已存在相同 SSH 用户名的账号")
 	ErrServerGroupNotFound   = errors.New("分组不存在或没有服务器")
+	ErrProjectGroupNotFound  = errors.New("分组不存在或没有项目")
 	ErrLastAdmin             = errors.New("系统中至少需要保留一名管理员")
 )
 
@@ -684,12 +685,21 @@ func (s *Store) AddProject(name, description string) (*Project, error) {
 
 // AddProjectWithAccess 新增项目并设置允许访问的普通成员用户 ID。
 func (s *Store) AddProjectWithAccess(name, description string, allowedUserIDs []string) (*Project, error) {
+	return s.AddProjectWithAccessAndGroup(name, description, "", allowedUserIDs)
+}
+
+// AddProjectWithAccessAndGroup 新增项目并设置分组名称与允许访问的普通成员用户 ID。
+func (s *Store) AddProjectWithAccessAndGroup(name, description, group string, allowedUserIDs []string) (*Project, error) {
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
+	group = strings.TrimSpace(group)
 	if err := validateProjectName(name); err != nil {
 		return nil, err
 	}
 	if err := validateProjectDescription(description); err != nil {
+		return nil, err
+	}
+	if err := validateGroupName(group); err != nil {
 		return nil, err
 	}
 
@@ -708,6 +718,7 @@ func (s *Store) AddProjectWithAccess(name, description string, allowedUserIDs []
 			ID:           newID(),
 			Name:         name,
 			Description:  description,
+			Group:        group,
 			AllowedUsers: allowedUsers,
 			CreatedAt:    time.Now().UTC(),
 			Servers:      []*Server{},
@@ -724,17 +735,31 @@ func (s *Store) AddProjectWithAccess(name, description string, allowedUserIDs []
 	return &result, nil
 }
 
-// UpdateProject 修改指定项目的名称与描述，并保持原有访问授权不变。
+// UpdateProject 修改指定项目的名称与描述，并保持原有分组与访问授权不变。
 func (s *Store) UpdateProject(projectID, name, description string) error {
 	project, err := s.GetProject(projectID)
 	if err != nil {
 		return err
 	}
-	return s.UpdateProjectWithAccess(projectID, name, description, project.AllowedUsers)
+	return s.updateProject(projectID, name, description, nil, project.AllowedUsers)
 }
 
-// UpdateProjectWithAccess 修改项目名称、描述与允许访问的普通成员用户 ID。
+// UpdateProjectWithAccess 修改项目名称、描述与允许访问的普通成员用户 ID，并保持原有分组不变。
 func (s *Store) UpdateProjectWithAccess(projectID, name, description string, allowedUserIDs []string) error {
+	return s.updateProject(projectID, name, description, nil, allowedUserIDs)
+}
+
+// UpdateProjectWithAccessAndGroup 修改项目名称、描述、分组与允许访问的普通成员用户 ID。
+func (s *Store) UpdateProjectWithAccessAndGroup(projectID, name, description, group string, allowedUserIDs []string) error {
+	group = strings.TrimSpace(group)
+	if err := validateGroupName(group); err != nil {
+		return err
+	}
+	return s.updateProject(projectID, name, description, &group, allowedUserIDs)
+}
+
+// updateProject 在一次存储更新内修改项目信息；group 为 nil 时保持原分组不变。
+func (s *Store) updateProject(projectID, name, description string, group *string, allowedUserIDs []string) error {
 	name = strings.TrimSpace(name)
 	description = strings.TrimSpace(description)
 	if err := validateProjectName(name); err != nil {
@@ -759,6 +784,9 @@ func (s *Store) UpdateProjectWithAccess(projectID, name, description string, all
 		}
 		target.Name = name
 		target.Description = description
+		if group != nil {
+			target.Group = *group
+		}
 		target.AllowedUsers = allowedUsers
 		return nil
 	})
@@ -796,6 +824,7 @@ func (s *Store) CloneProject(projectID string) (*Project, error) {
 			ID:          newID(),
 			Name:        uniqueClonedProjectName(c.Projects, source.Name),
 			Description: source.Description,
+			Group:       source.Group,
 			CreatedAt:   now,
 		}
 		if source.AllowedUsers != nil {
@@ -1334,11 +1363,8 @@ func (s *Store) RenameServerGroup(projectID, oldGroup, newGroup string) (int, er
 	if oldGroup == newGroup || (oldGroup == ungroupedServerGroupName && newGroup == "") {
 		return 0, errors.New("新分组名称与原分组相同")
 	}
-	if len([]rune(newGroup)) > 64 {
-		return 0, errors.New("分组名称不能超过 64 个字符")
-	}
-	if containsControlRune(newGroup) {
-		return 0, errors.New("分组名称不能包含控制字符")
+	if err := validateGroupName(newGroup); err != nil {
+		return 0, err
 	}
 	updated := 0
 	err := s.update(func(c *Config) error {
@@ -1348,7 +1374,7 @@ func (s *Store) RenameServerGroup(projectID, oldGroup, newGroup string) (int, er
 		}
 		now := time.Now().UTC()
 		for _, server := range project.Servers {
-			if !serverBelongsToGroup(server, oldGroup) {
+			if !belongsToDisplayGroup(server.Group, oldGroup) {
 				continue
 			}
 			server.Group = newGroup
@@ -1366,12 +1392,44 @@ func (s *Store) RenameServerGroup(projectID, oldGroup, newGroup string) (int, er
 	return updated, nil
 }
 
-// serverBelongsToGroup 判断服务器是否属于指定展示分组。
-func serverBelongsToGroup(server *Server, group string) bool {
-	if server == nil {
-		return false
+// RenameProjectGroup 将全部项目中指定分组的项目修改为新的分组名称。
+// oldGroup 为界面展示的分组名；当其为“未分组”时同时匹配 Group 为空和显式分组为“未分组”的项目。
+// newGroup 为空表示将项目移入未分组。
+func (s *Store) RenameProjectGroup(oldGroup, newGroup string) (int, error) {
+	oldGroup = strings.TrimSpace(oldGroup)
+	newGroup = strings.TrimSpace(newGroup)
+	if oldGroup == "" {
+		return 0, errors.New("原分组名称不能为空")
 	}
-	current := strings.TrimSpace(server.Group)
+	if oldGroup == newGroup || (oldGroup == ungroupedServerGroupName && newGroup == "") {
+		return 0, errors.New("新分组名称与原分组相同")
+	}
+	if err := validateGroupName(newGroup); err != nil {
+		return 0, err
+	}
+	updated := 0
+	err := s.update(func(c *Config) error {
+		for _, project := range c.Projects {
+			if !belongsToDisplayGroup(project.Group, oldGroup) {
+				continue
+			}
+			project.Group = newGroup
+			updated++
+		}
+		if updated == 0 {
+			return ErrProjectGroupNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return updated, nil
+}
+
+// belongsToDisplayGroup 判断分组字段值是否属于指定展示分组。
+func belongsToDisplayGroup(rawGroup, group string) bool {
+	current := strings.TrimSpace(rawGroup)
 	if group == ungroupedServerGroupName {
 		return current == "" || current == ungroupedServerGroupName
 	}
@@ -1916,11 +1974,8 @@ func normalizeServerInput(input ServerInput) (ServerInput, error) {
 	if containsControlRune(input.Name) {
 		return input, errors.New("服务器名称不能包含控制字符")
 	}
-	if len([]rune(input.Group)) > 64 {
-		return input, errors.New("分组名称不能超过 64 个字符")
-	}
-	if containsControlRune(input.Group) {
-		return input, errors.New("分组名称不能包含控制字符")
+	if err := validateGroupName(input.Group); err != nil {
+		return input, err
 	}
 	if input.Host == "" {
 		return input, errors.New("主机地址不能为空")
@@ -2089,6 +2144,17 @@ func validateProjectName(name string) error {
 	}
 	if containsControlRune(name) {
 		return errors.New("项目名称不能包含控制字符")
+	}
+	return nil
+}
+
+// validateGroupName 校验服务器或项目分组名称长度与字符范围。
+func validateGroupName(group string) error {
+	if len([]rune(group)) > 64 {
+		return errors.New("分组名称不能超过 64 个字符")
+	}
+	if containsControlRune(group) {
+		return errors.New("分组名称不能包含控制字符")
 	}
 	return nil
 }

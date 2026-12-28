@@ -360,6 +360,8 @@ type Project struct {
 	ID          string `yaml:"id"`
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
+	// Group 是可选的分组名称，分组本身不单独保存，空值展示为“未分组”。
+	Group string `yaml:"group,omitempty"`
 	// AllowedUsers 保存允许访问该项目的普通成员用户 ID；管理员始终可以访问全部项目。
 	AllowedUsers []string  `yaml:"allowed_users,omitempty"`
 	CreatedAt    time.Time `yaml:"created_at"`

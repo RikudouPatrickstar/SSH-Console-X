@@ -14,6 +14,17 @@
       <input type="search" id="project-search" placeholder="搜索项目名称或描述…" autocomplete="off" aria-label="搜索项目">
     </div>
     <span class="list-count-pill" id="project-count" aria-live="polite">{{len .Projects}} 个项目</span>
+    <label class="project-sort-control" for="project-sort">
+      <span class="project-sort-label">组内排序</span>
+      <select id="project-sort" class="project-sort-select" aria-label="组内排序">
+        <option value="created_asc">创建时间：最早优先</option>
+        <option value="created_desc">创建时间：最新优先</option>
+        <option value="name_asc">名称：A → Z</option>
+        <option value="name_desc">名称：Z → A</option>
+        <option value="servers_desc">服务器数量：多 → 少</option>
+        <option value="servers_asc">服务器数量：少 → 多</option>
+      </select>
+    </label>
   </div>
   {{if .User.IsAdmin}}
   <div class="page-actions list-command-actions">
@@ -22,36 +33,53 @@
   </div>
   {{end}}
 </div>
-<div class="project-grid" id="project-grid">
-  {{range .Projects}}
-  <article class="card project-card" data-search="{{.Name}} {{.Description}} {{.ID}}">
-    <div class="project-card-head">
-      <span class="project-icon" aria-hidden="true">{{initial .Name}}</span>
-      <div class="project-heading">
-        <h2><a href="/projects/{{.ID}}">{{.Name}}</a></h2>
-        <span class="project-meta">创建于 {{formatTime .CreatedAt}}</span>
-      </div>
-      <span class="project-count-pill" title="该项目下的服务器数量"><strong>{{len .Servers}}</strong> 台服务器</span>
-    </div>
-    <p class="project-desc">{{if .Description}}{{.Description}}{{else}}<span class="project-desc-empty">暂无项目描述</span>{{end}}</p>
-    <div class="project-card-foot">
-      <a class="project-enter" href="/projects/{{.ID}}">进入项目 <span class="project-enter-arrow" aria-hidden="true">→</span></a>
+<div class="project-groups" id="project-groups">
+  {{range $groupIndex, $group := .ProjectGroups}}
+  <section class="project-group" data-project-group="{{$group.Name}}" data-project-group-target="{{$groupIndex}}">
+    <div class="project-group-head">
+      <h2 class="project-group-name">{{$group.Name}}</h2>
       {{if $.User.IsAdmin}}
-      <div class="project-admin-actions">
-        <a class="btn btn-sm btn-secondary" href="/projects/{{.ID}}/edit">编辑</a>
-        <form method="post" action="/projects/{{.ID}}/clone" class="inline-form">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <button type="submit" class="btn btn-sm btn-secondary" title="克隆项目及其全部服务器配置">克隆</button>
-        </form>
-        <button type="button" class="btn btn-sm btn-secondary" data-export-project data-project-name="{{.Name}}" data-export-action="/projects/{{.ID}}/export">导出</button>
-        <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="删除项目“{{.Name}}”？其下 {{len .Servers}} 台服务器将一并删除，不可恢复。" data-confirm-title="删除项目" data-confirm-ok="删除" data-confirm-danger>
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
-        </form>
-      </div>
+      <button type="button" class="server-group-rename-button project-group-rename-button" data-group="{{$group.Name}}" aria-label="重命名分组 {{$group.Name}}" title="重命名分组">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 16h3.2L15.8 7.4a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L4 12.8V16Z"></path>
+          <path d="M11.2 5.8 14.8 9.4"></path>
+        </svg>
+      </button>
       {{end}}
     </div>
-  </article>
+    <div class="project-grid">
+      {{range $group.Projects}}
+      <article class="card project-card" data-search="{{.Name}} {{.Description}} {{.ID}}" data-project-name="{{.Name}}" data-project-created-at="{{.CreatedAt.UnixMilli}}" data-project-server-count="{{len .Servers}}">
+        <div class="project-card-head">
+          <span class="project-icon" aria-hidden="true">{{initial .Name}}</span>
+          <div class="project-heading">
+            <h2><a href="/projects/{{.ID}}">{{.Name}}</a></h2>
+            <span class="project-meta">创建于 {{formatTime .CreatedAt}}</span>
+          </div>
+          <span class="project-count-pill" title="该项目下的服务器数量"><strong>{{len .Servers}}</strong> 台服务器</span>
+        </div>
+        <p class="project-desc">{{if .Description}}{{.Description}}{{else}}<span class="project-desc-empty">暂无项目描述</span>{{end}}</p>
+        <div class="project-card-foot">
+          <a class="project-enter" href="/projects/{{.ID}}">进入项目 <span class="project-enter-arrow" aria-hidden="true">→</span></a>
+          {{if $.User.IsAdmin}}
+          <div class="project-admin-actions">
+            <a class="btn btn-sm btn-secondary" href="/projects/{{.ID}}/edit">编辑</a>
+            <form method="post" action="/projects/{{.ID}}/clone" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+              <button type="submit" class="btn btn-sm btn-secondary" title="克隆项目及其全部服务器配置">克隆</button>
+            </form>
+            <button type="button" class="btn btn-sm btn-secondary" data-export-project data-project-name="{{.Name}}" data-export-action="/projects/{{.ID}}/export">导出</button>
+            <form method="post" action="/projects/{{.ID}}/delete" class="inline-form" data-confirm="删除项目“{{.Name}}”？其下 {{len .Servers}} 台服务器将一并删除，不可恢复。" data-confirm-title="删除项目" data-confirm-ok="删除" data-confirm-danger>
+              <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+              <button type="submit" class="btn btn-sm btn-danger-ghost">删除</button>
+            </form>
+          </div>
+          {{end}}
+        </div>
+      </article>
+      {{end}}
+    </div>
+  </section>
   {{end}}
 </div>
 <div class="empty-state card list-empty-search" id="project-empty-search" hidden>
@@ -76,14 +104,60 @@
 {{end}}
 
 <div class="fab-stack">
+  {{if .HasNamedProjectGroups}}
+  <button type="button" class="server-fab server-fab-nav" id="project-group-nav-toggle" title="分组导航" aria-label="分组导航" aria-controls="project-group-nav-panel" aria-expanded="false">
+    <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 6h1M8 6h8M4 10h1M8 10h8M4 14h1M8 14h8"></path>
+    </svg>
+  </button>
+  {{end}}
   <button type="button" class="fab fab-top" id="back-to-top-button" title="回到顶部" aria-label="回到顶部" hidden>
     <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M10 16V5M5 10l5-5 5 5"></path>
     </svg>
   </button>
 </div>
+{{if .HasNamedProjectGroups}}
+<nav class="server-group-nav" id="project-group-nav" aria-label="分组导航">
+  <ul class="server-group-nav-list" id="project-group-nav-panel">
+    {{range $groupIndex, $group := .ProjectGroups}}
+    <li class="server-group-nav-entry">
+      <button type="button" class="server-group-nav-item" data-group-target="{{$groupIndex}}" data-group-name="{{$group.Name}}" title="{{$group.Name}}">
+        <span class="server-group-nav-dot" aria-hidden="true"></span>
+        <span class="server-group-nav-name">{{$group.Name}}</span>
+        <span class="server-group-nav-count">{{len $group.Projects}}</span>
+      </button>
+    </li>
+    {{end}}
+  </ul>
+</nav>
+{{end}}
 
 {{if .User.IsAdmin}}
+<dialog id="rename-group-dialog" class="modal rename-group-dialog" aria-labelledby="rename-group-title">
+  <form method="post" action="/projects/groups/rename" id="rename-group-form" class="modal-body">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="hidden" name="old_group" id="rename-group-old">
+    <div class="modal-top">
+      <div class="modal-head">
+        <h2 id="rename-group-title">重命名分组</h2>
+        <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+      </div>
+      <p class="hint">将重命名分组“<strong id="rename-group-current"></strong>”内的所有项目。</p>
+    </div>
+    <div class="modal-content">
+      <div class="field">
+        <label for="rename-group-input">新分组名称</label>
+        <input id="rename-group-input" name="new_group" maxlength="64" autocomplete="off" placeholder="例如：生产环境">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog class="modal" id="project-export-dialog" aria-labelledby="project-export-title">
   <form method="post" id="project-export-form" action="" class="modal-body" autocomplete="off">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">

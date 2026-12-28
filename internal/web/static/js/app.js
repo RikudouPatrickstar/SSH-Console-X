@@ -1386,18 +1386,18 @@
       updateBackToTopVisibility();
     }
 
-    // 服务器分组导航：桌面列表布局（>900px）默认展开，仅由右下角悬浮按钮切换。
-    // 移动端卡片布局（<=900px）默认收起，点击外部区域、分组项或按 Esc 后收起。
-    // 全部未分组时由服务端不渲染导航。
-    var syncServerGroupNav = function () {};
-    var serverGroupNav = document.getElementById('server-group-nav');
-    var serverGroupNavToggle = document.getElementById('server-group-nav-toggle');
-    if (serverGroupNav && serverGroupNavToggle) {
-      var groupNavTable = document.getElementById('server-table');
-      var groupNavRows = groupNavTable
-        ? Array.prototype.slice.call(groupNavTable.querySelectorAll('tbody.server-group'))
-        : [];
-      var groupNavItems = Array.prototype.slice.call(serverGroupNav.querySelectorAll('.server-group-nav-item'));
+    // 分组导航：服务器列表与项目列表共用同一套右下角悬浮菜单交互。
+    // 桌面布局（>900px）默认展开，仅由右下角悬浮按钮切换。
+    // 移动端布局（<=900px）默认收起，点击外部区域、分组项或按 Esc 后收起。
+    // 全部未分组时由服务端不渲染导航，搜索后没有可见命名分组时隐藏导航。
+    var initGroupNav = function (options) {
+      var groupNav = document.getElementById(options.navId);
+      var groupNavToggle = document.getElementById(options.toggleId);
+      if (!groupNav || !groupNavToggle) {
+        return function () {};
+      }
+      var groupElements = Array.prototype.slice.call(document.querySelectorAll(options.groupSelector));
+      var groupNavItems = Array.prototype.slice.call(groupNav.querySelectorAll('.server-group-nav-item'));
       var groupNavEntries = groupNavItems.map(function (item) {
         return item.closest('li');
       });
@@ -1412,24 +1412,45 @@
       // 同一模式内窗口缩放则保留用户通过悬浮按钮切换后的状态。
       var groupNavMobileMode = isMobileGroupNav();
       var groupNavUserToggled = false;
-      var groupRowForNavItem = function (item) {
+      var groupForNavItem = function (item) {
         var index = parseInt(item.getAttribute('data-group-target') || '', 10);
-        if (isNaN(index) || index < 0 || index >= groupNavRows.length) {
+        if (isNaN(index) || index < 0 || index >= groupElements.length) {
           return null;
         }
-        return groupNavRows[index].querySelector('tr.server-group-row');
+        return groupElements[index];
+      };
+      var groupTargetForNavItem = function (item) {
+        var group = groupForNavItem(item);
+        if (!group) {
+          return null;
+        }
+        if (options.getTarget) {
+          return options.getTarget(group);
+        }
+        return group;
       };
       var isGroupNavItemVisible = function (item) {
-        var row = groupRowForNavItem(item);
-        return Boolean(row && !row.hidden);
+        var group = groupForNavItem(item);
+        if (!group) {
+          return false;
+        }
+        if (options.isGroupVisible) {
+          return options.isGroupVisible(group);
+        }
+        return !group.hidden;
       };
       var isNamedGroupNavItem = function (item) {
         return item.getAttribute('data-group-name') !== '未分组';
       };
       var getGroupStickyOffset = function () {
         var header = document.querySelector('.app-header');
-        var commandBar = document.getElementById('server-command-bar');
-        var tableHead = groupNavTable ? groupNavTable.querySelector('thead') : null;
+        var commandBar = options.commandBarSelector
+          ? document.querySelector(options.commandBarSelector)
+          : null;
+        var table = options.tableSelector
+          ? document.querySelector(options.tableSelector)
+          : null;
+        var tableHead = table ? table.querySelector('thead') : null;
         var offset = 0;
         if (header) {
           offset += header.getBoundingClientRect().height;
@@ -1452,7 +1473,7 @@
       };
       var positionGroupNav = function () {
         // 按右下角悬浮按钮组的实际高度定位面板，保证“回到顶部”按钮显隐时面板始终只隔一个按钮间距。
-        var fabStack = document.querySelector('.server-fab-stack');
+        var fabStack = document.querySelector(options.fabStackSelector);
         if (!fabStack) {
           return;
         }
@@ -1465,14 +1486,14 @@
         var bottomOffset = viewportHeight - stackRect.top + gap;
         var availableHeight = stackRect.top - gap - 12;
         var maxHeight = Math.max(80, Math.min(viewportHeight * 0.5, availableHeight));
-        serverGroupNav.style.setProperty('--server-group-nav-bottom', Math.round(bottomOffset) + 'px');
-        serverGroupNav.style.setProperty('--server-group-nav-max-height', Math.round(maxHeight) + 'px');
+        groupNav.style.setProperty('--server-group-nav-bottom', Math.round(bottomOffset) + 'px');
+        groupNav.style.setProperty('--server-group-nav-max-height', Math.round(maxHeight) + 'px');
 
         // 仅在面板展开且实际可见时测量自适应宽度，隐藏时跳过，避免把 0 当作可用宽度。
-        if (!serverGroupNav.classList.contains('is-open') || serverGroupNav.hidden) {
+        if (!groupNav.classList.contains('is-open') || groupNav.hidden) {
           return;
         }
-        var panelWidth = serverGroupNav.getBoundingClientRect().width;
+        var panelWidth = groupNav.getBoundingClientRect().width;
         if (panelWidth <= 0) {
           return;
         }
@@ -1489,12 +1510,12 @@
         // 按钮组已贴视口右侧时，该位置自然与按钮组右边缘对齐。
         var alignedLeft = Math.min(stackRect.left, maxLeft);
         alignedLeft = Math.max(safeLeft, alignedLeft);
-        serverGroupNav.style.setProperty('--server-group-nav-left', Math.round(alignedLeft) + 'px');
-        serverGroupNav.classList.add('is-horizontally-positioned');
+        groupNav.style.setProperty('--server-group-nav-left', Math.round(alignedLeft) + 'px');
+        groupNav.classList.add('is-horizontally-positioned');
       };
       var setGroupNavOpen = function (open) {
-        serverGroupNav.classList.toggle('is-open', open);
-        serverGroupNavToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        groupNav.classList.toggle('is-open', open);
+        groupNavToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         if (open) {
           positionGroupNav();
         }
@@ -1507,8 +1528,8 @@
       };
       var updateActiveGroup = function () {
         var visibleItems = groupNavItems.filter(isGroupNavItemVisible);
-        var visibleRows = visibleItems.map(groupRowForNavItem);
-        if (!visibleRows.length) {
+        var visibleTargets = visibleItems.map(groupTargetForNavItem);
+        if (!visibleTargets.length) {
           return;
         }
         var activeIndex = 0;
@@ -1517,11 +1538,11 @@
         var pageScrollable = document.documentElement.scrollHeight > viewportHeight + 2;
         var atPageBottom = pageScrollable && scrollTop + viewportHeight >= document.documentElement.scrollHeight - 2;
         if (atPageBottom) {
-          activeIndex = visibleRows.length - 1;
+          activeIndex = visibleTargets.length - 1;
         } else {
           var stickyOffset = getGroupStickyOffset();
-          visibleRows.forEach(function (row, index) {
-            if (row.getBoundingClientRect().top <= stickyOffset + 1) {
+          visibleTargets.forEach(function (target, index) {
+            if (target && target.getBoundingClientRect().top <= stickyOffset + 1) {
               activeIndex = index;
             }
           });
@@ -1537,7 +1558,7 @@
           }
         });
       };
-      syncServerGroupNav = function () {
+      var syncGroupNav = function () {
         var visibleNamedCount = 0;
         groupNavItems.forEach(function (item, index) {
           var visible = isGroupNavItemVisible(item);
@@ -1550,26 +1571,26 @@
         });
         // 只要还有可见的命名分组就保留导航，搜索后只剩未分组或没有结果时暂时隐藏。
         var shouldShow = visibleNamedCount > 0;
-        serverGroupNav.hidden = !shouldShow;
-        serverGroupNavToggle.hidden = !shouldShow;
+        groupNav.hidden = !shouldShow;
+        groupNavToggle.hidden = !shouldShow;
         updateActiveGroup();
         // 可见分组变化会改变面板自适应宽度，需要同步重算横向位置。
         positionGroupNav();
       };
       var scrollToGroup = function (item) {
-        var row = groupRowForNavItem(item);
-        if (!row) {
+        var target = groupTargetForNavItem(item);
+        if (!target) {
           return;
         }
         var currentScrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
-        var targetTop = row.getBoundingClientRect().top + currentScrollTop - getGroupStickyOffset();
+        var targetTop = target.getBoundingClientRect().top + currentScrollTop - getGroupStickyOffset();
         var prefersReducedMotion = window.matchMedia
           && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.scrollTo({ top: Math.max(0, targetTop), behavior: prefersReducedMotion ? 'auto' : 'smooth' });
         // 桌面布局定位后保持展开。移动端定位后收起并把焦点交还悬浮按钮。
         if (isMobileGroupNav()) {
           setGroupNavOpen(false);
-          serverGroupNavToggle.focus();
+          groupNavToggle.focus();
         }
         updateActiveGroup();
       };
@@ -1578,9 +1599,9 @@
           scrollToGroup(item);
         });
       });
-      serverGroupNavToggle.addEventListener('click', function (event) {
+      groupNavToggle.addEventListener('click', function (event) {
         event.stopPropagation();
-        var willOpen = !serverGroupNav.classList.contains('is-open');
+        var willOpen = !groupNav.classList.contains('is-open');
         groupNavUserToggled = true;
         setGroupNavOpen(willOpen);
         if (willOpen) {
@@ -1589,10 +1610,10 @@
       });
       document.addEventListener('click', function (event) {
         // 仅移动端布局支持点击外部收起。桌面布局只能由悬浮按钮切换。
-        if (!isMobileGroupNav() || !serverGroupNav.classList.contains('is-open')) {
+        if (!isMobileGroupNav() || !groupNav.classList.contains('is-open')) {
           return;
         }
-        if (serverGroupNav.contains(event.target) || serverGroupNavToggle.contains(event.target)) {
+        if (groupNav.contains(event.target) || groupNavToggle.contains(event.target)) {
           return;
         }
         groupNavUserToggled = true;
@@ -1600,12 +1621,12 @@
       });
       document.addEventListener('keydown', function (event) {
         // 桌面布局要求只有悬浮按钮能收起面板，Escape 关闭仅保留在移动端。
-        if (!isMobileGroupNav() || event.key !== 'Escape' || !serverGroupNav.classList.contains('is-open')) {
+        if (!isMobileGroupNav() || event.key !== 'Escape' || !groupNav.classList.contains('is-open')) {
           return;
         }
         groupNavUserToggled = true;
         setGroupNavOpen(false);
-        serverGroupNavToggle.focus();
+        groupNavToggle.focus();
       });
       var syncGroupNavScrollTick = false;
       window.addEventListener('scroll', function () {
@@ -1628,7 +1649,7 @@
           groupNavUserToggled = false;
         }
         applyGroupNavDefault();
-        syncServerGroupNav();
+        syncGroupNav();
         positionGroupNav();
       };
       window.addEventListener('resize', handleGroupNavResize);
@@ -1644,16 +1665,187 @@
       // 悬浮按钮组高度可能因“回到顶部”按钮显隐而变化，分组过滤或字体加载也可能改变面板自适应宽度，
       // 监听两者尺寸变化，保证面板紧跟按钮组并同步重算横向位置。
       if (typeof ResizeObserver === 'function') {
-        var groupNavStack = document.querySelector('.server-fab-stack');
+        var groupNavStack = document.querySelector(options.fabStackSelector);
         var groupNavPositionObserver = new ResizeObserver(positionGroupNav);
         if (groupNavStack) {
           groupNavPositionObserver.observe(groupNavStack);
         }
-        groupNavPositionObserver.observe(serverGroupNav);
+        groupNavPositionObserver.observe(groupNav);
       }
       applyGroupNavDefault();
-      syncServerGroupNav();
+      syncGroupNav();
       positionGroupNav();
+      return syncGroupNav;
+    };
+
+    var syncServerGroupNav = initGroupNav({
+      navId: 'server-group-nav',
+      toggleId: 'server-group-nav-toggle',
+      groupSelector: '#server-table tbody.server-group',
+      fabStackSelector: '.server-fab-stack',
+      commandBarSelector: '#server-command-bar',
+      tableSelector: '#server-table',
+      isGroupVisible: function (group) {
+        var header = group.querySelector('tr.server-group-row');
+        return Boolean(header && !header.hidden);
+      },
+      getTarget: function (group) {
+        return group.querySelector('tr.server-group-row');
+      }
+    });
+
+    var syncProjectGroupNav = initGroupNav({
+      navId: 'project-group-nav',
+      toggleId: 'project-group-nav-toggle',
+      groupSelector: '#project-groups .project-group',
+      fabStackSelector: '.fab-stack',
+      commandBarSelector: '#project-command-bar'
+    });
+
+    // 项目组内排序：只调整各分组内部卡片顺序，不改变分组顺序，偏好仅保存在当前浏览器。
+    var projectSortSelect = document.getElementById('project-sort');
+    if (projectSortSelect) {
+      var projectSortStorageKey = 'ssh-console-x.project-sort';
+      var projectSortDefault = 'created_asc';
+      var projectSortModes = {
+        created_asc: true,
+        created_desc: true,
+        name_asc: true,
+        name_desc: true,
+        servers_desc: true,
+        servers_asc: true
+      };
+      var projectNameCollator = null;
+      try {
+        if (typeof Intl === 'object' && typeof Intl.Collator === 'function') {
+          projectNameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'variant' });
+        }
+      } catch (error) {
+        projectNameCollator = null;
+      }
+      var compareProjectName = function (left, right) {
+        if (projectNameCollator) {
+          var collated = projectNameCollator.compare(left, right);
+          if (collated !== 0) {
+            return collated;
+          }
+        }
+        if (left === right) {
+          return 0;
+        }
+        return left < right ? -1 : 1;
+      };
+      var compareProjectNameThenTime = function (left, right) {
+        var nameResult = compareProjectName(left.name, right.name);
+        if (nameResult !== 0) {
+          return nameResult;
+        }
+        if (left.createdAt !== right.createdAt) {
+          return left.createdAt - right.createdAt;
+        }
+        return left.index - right.index;
+      };
+      var projectSortComparators = {
+        created_asc: function (left, right) {
+          if (left.createdAt !== right.createdAt) {
+            return left.createdAt - right.createdAt;
+          }
+          return compareProjectNameThenTime(left, right);
+        },
+        created_desc: function (left, right) {
+          if (left.createdAt !== right.createdAt) {
+            return right.createdAt - left.createdAt;
+          }
+          return compareProjectNameThenTime(left, right);
+        },
+        name_asc: function (left, right) {
+          var nameResult = compareProjectName(left.name, right.name);
+          if (nameResult !== 0) {
+            return nameResult;
+          }
+          if (left.createdAt !== right.createdAt) {
+            return left.createdAt - right.createdAt;
+          }
+          return left.index - right.index;
+        },
+        name_desc: function (left, right) {
+          var nameResult = compareProjectName(left.name, right.name);
+          if (nameResult !== 0) {
+            return -nameResult;
+          }
+          if (left.createdAt !== right.createdAt) {
+            return left.createdAt - right.createdAt;
+          }
+          return left.index - right.index;
+        },
+        servers_desc: function (left, right) {
+          if (left.serverCount !== right.serverCount) {
+            return right.serverCount - left.serverCount;
+          }
+          return compareProjectNameThenTime(left, right);
+        },
+        servers_asc: function (left, right) {
+          if (left.serverCount !== right.serverCount) {
+            return left.serverCount - right.serverCount;
+          }
+          return compareProjectNameThenTime(left, right);
+        }
+      };
+      var readStoredProjectSort = function () {
+        try {
+          var stored = window.localStorage.getItem(projectSortStorageKey);
+          if (stored && Object.prototype.hasOwnProperty.call(projectSortModes, stored)) {
+            return stored;
+          }
+          if (stored) {
+            window.localStorage.removeItem(projectSortStorageKey);
+          }
+        } catch (error) {
+          // 隐私模式或本地存储被禁用时回退到默认排序。
+        }
+        return projectSortDefault;
+      };
+      var saveProjectSort = function (value) {
+        try {
+          window.localStorage.setItem(projectSortStorageKey, value);
+        } catch (error) {
+          // 无法持久化时仍在当前页面应用本次排序。
+        }
+      };
+      var applyProjectSort = function (mode) {
+        var comparator = projectSortComparators[mode] || projectSortComparators[projectSortDefault];
+        Array.prototype.slice.call(document.querySelectorAll('#project-groups .project-group .project-grid')).forEach(function (grid) {
+          var cards = Array.prototype.slice.call(grid.querySelectorAll(':scope > .project-card'));
+          var entries = cards.map(function (card, index) {
+            return {
+              card: card,
+              name: card.getAttribute('data-project-name') || '',
+              createdAt: Number(card.getAttribute('data-project-created-at')) || 0,
+              serverCount: Number(card.getAttribute('data-project-server-count')) || 0,
+              index: index
+            };
+          });
+          entries.sort(comparator);
+          entries.forEach(function (entry) {
+            grid.appendChild(entry.card);
+          });
+        });
+      };
+      var initialProjectSort = readStoredProjectSort();
+      projectSortSelect.value = initialProjectSort;
+      if (!projectSortSelect.value) {
+        projectSortSelect.value = projectSortDefault;
+      }
+      applyProjectSort(projectSortSelect.value);
+      projectSortSelect.addEventListener('change', function () {
+        var mode = projectSortSelect.value;
+        if (!Object.prototype.hasOwnProperty.call(projectSortModes, mode)) {
+          mode = projectSortDefault;
+          projectSortSelect.value = mode;
+        }
+        saveProjectSort(mode);
+        applyProjectSort(mode);
+      });
     }
 
     // 列表页前端即时搜索，计数胶囊使用简洁格式：全部时“N 单位”，过滤时“x / N 单位”
@@ -1706,7 +1898,13 @@
       updateBatchSelection();
       syncServerGroupNav();
     });
-    bindCardSearch('project-search', '#project-grid .project-card', 'project-empty-search', 'project-count', '个项目');
+    bindCardSearch('project-search', '#project-groups .project-card', 'project-empty-search', 'project-count', '个项目', function () {
+      // 分组内的项目全部被搜索过滤时隐藏整个分组及其悬浮导航条目。
+      document.querySelectorAll('#project-groups .project-group').forEach(function (group) {
+        group.hidden = !group.querySelector('.project-card:not([hidden])');
+      });
+      syncProjectGroupNav();
+    });
     bindCardSearch('user-search', '#users-table tbody tr', 'user-empty-search', 'user-count', '位成员');
 
     // 项目导入文件选择：隐藏原生文件控件，支持点击选择与拖拽放入 .scx-proj 文件

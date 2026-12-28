@@ -48,7 +48,7 @@ func TestModalKeepsHeaderAndActionsOutsideScrollArea(t *testing.T) {
 
 	expectedDialogs := map[string]int{
 		"templates/index.html":    4,
-		"templates/projects.html": 2,
+		"templates/projects.html": 3,
 		"templates/terminal.html": 1,
 	}
 	dialogPattern := regexp.MustCompile(`(?s)<dialog\b[^>]*>(.*?)</dialog>`)

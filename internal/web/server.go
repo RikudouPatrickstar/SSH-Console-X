@@ -88,23 +88,26 @@ type pageData struct {
 	Error    string
 	// ErrorAsToast 标记登录或初始化表单错误需通过页面悬浮提示展示；
 	// 独立错误页仍将错误内容渲染在页面卡片中。
-	ErrorAsToast         bool
-	Code                 int
-	Form                 map[string]string
-	AllowedUsers         map[string]bool
-	Servers              []*config.Server
-	ServerGroups         []serverGroup
-	HasNamedServerGroups bool
-	Server               *config.Server
-	ServerAccount        *config.ServerAccount
-	Users                []*config.User
-	Target               *config.User
-	IsEdit               bool
-	IsSelf               bool
-	TerminalSession      string
-	TerminalTabs         []terminalTab
-	MaxTerminalTabs      int
-	MaxUploadSizeMB      int
+	ErrorAsToast            bool
+	Code                    int
+	Form                    map[string]string
+	AllowedUsers            map[string]bool
+	Servers                 []*config.Server
+	ServerGroups            []serverGroup
+	HasNamedServerGroups    bool
+	ProjectGroups           []projectGroup
+	HasNamedProjectGroups   bool
+	ProjectGroupSuggestions []string
+	Server                  *config.Server
+	ServerAccount           *config.ServerAccount
+	Users                   []*config.User
+	Target                  *config.User
+	IsEdit                  bool
+	IsSelf                  bool
+	TerminalSession         string
+	TerminalTabs            []terminalTab
+	MaxTerminalTabs         int
+	MaxUploadSizeMB         int
 	// ProjectCount 是当前用户可访问的项目数量，用于决定服务器页是否显示项目列表入口。
 	ProjectCount int
 	// ProjectPackageMaxMB 是当前配置允许导入的项目迁移包最大大小（MiB）。
@@ -343,6 +346,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /projects", s.wrapAuthed(s.handleProjectsPage))
 	mux.HandleFunc("GET /projects/new", s.wrapAdmin(s.handleProjectNew))
 	mux.HandleFunc("POST /projects", s.wrapAdminPost(s.handleProjectCreate))
+	mux.HandleFunc("POST /projects/groups/rename", s.wrapAdminPost(s.handleProjectGroupRename))
 	mux.HandleFunc("POST /projects/import", s.wrapAdminPostMultipart(s.handleProjectImport))
 	mux.HandleFunc("GET /projects/{id}", s.wrapAuthed(s.handleDashboard))
 	mux.HandleFunc("GET /projects/{id}/edit", s.wrapAdmin(s.handleProjectEdit))

@@ -21,6 +21,15 @@
         <textarea id="project-description" name="description" rows="4" maxlength="500" placeholder="可选，简短说明项目用途">{{.FormValue "description"}}</textarea>
       </div>
       <div class="field">
+        <label for="project-group">分组</label>
+        <input id="project-group" name="group" value="{{.FormValue "group"}}" maxlength="64" list="project-group-suggestions" placeholder="可选，例如：生产环境">
+        <datalist id="project-group-suggestions">
+          {{range .ProjectGroupSuggestions}}<option value="{{.}}"></option>
+          {{end}}
+        </datalist>
+        <p class="hint">可选，留空或填写“未分组”将归入未分组。</p>
+      </div>
+      <div class="field">
         <label>允许访问的普通成员</label>
         {{if .Users}}
         <div class="permission-list">

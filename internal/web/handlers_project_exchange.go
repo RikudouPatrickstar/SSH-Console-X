@@ -59,6 +59,7 @@ func (s *Server) handleProjectExport(w http.ResponseWriter, r *http.Request, ses
 	payload := projectexchange.Project{
 		Name:        project.Name,
 		Description: project.Description,
+		Group:       project.Group,
 		Servers:     make([]projectexchange.Server, 0, len(project.Servers)),
 	}
 	for _, server := range project.Servers {
@@ -205,6 +206,7 @@ func importedProjectFromDocument(document *projectexchange.Document) config.Impo
 	return config.ImportedProject{
 		Name:        document.Project.Name,
 		Description: document.Project.Description,
+		Group:       document.Project.Group,
 		Servers:     servers,
 	}
 }

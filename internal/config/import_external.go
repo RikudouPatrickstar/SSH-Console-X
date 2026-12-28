@@ -72,7 +72,7 @@ func (s *Store) ImportExternalProject(items []ImportedServer) (*Project, error) 
 		if err != nil {
 			return err
 		}
-		project := buildImportedProject(name, "", servers, now.UTC())
+		project := buildImportedProject(name, "", "", servers, now.UTC())
 		c.Projects = append(c.Projects, project)
 		created = project
 		return nil
@@ -114,7 +114,7 @@ func (s *Store) InitializeWithImportedProject(items []ImportedServer, adminUsern
 		if err != nil {
 			return err
 		}
-		project := buildImportedProject(name, "", servers, now.UTC())
+		project := buildImportedProject(name, "", "", servers, now.UTC())
 		c.Users = []*User{{
 			ID:           newID(),
 			Username:     adminUsername,

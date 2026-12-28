@@ -77,6 +77,7 @@ type Document struct {
 type Project struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
+	Group       string   `yaml:"group,omitempty"`
 	Servers     []Server `yaml:"servers"`
 }
 

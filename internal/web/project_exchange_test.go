@@ -95,8 +95,8 @@ func TestProjectExportImportWeb(t *testing.T) {
 	if err != nil {
 		t.Fatalf("新增源服务成员失败：%v", err)
 	}
-	if err := sourceStore.UpdateProjectWithAccess(sourceProject.ID, sourceProject.Name, sourceProject.Description, []string{sourceMember.ID}); err != nil {
-		t.Fatalf("设置源项目授权失败：%v", err)
+	if err := sourceStore.UpdateProjectWithAccessAndGroup(sourceProject.ID, sourceProject.Name, sourceProject.Description, "生产项目", []string{sourceMember.ID}); err != nil {
+		t.Fatalf("设置源项目授权与分组失败：%v", err)
 	}
 	passwordServer, err := sourceStore.CreateServer(sourceProject.ID, config.ServerInput{
 		Name:        "导出密码节点",
@@ -302,6 +302,9 @@ func TestProjectExportImportWeb(t *testing.T) {
 	}
 	if len(imported.AllowedUsers) != 0 {
 		t.Fatalf("导入项目不应继承源服务用户授权：%+v", imported.AllowedUsers)
+	}
+	if imported.Group != "生产项目" {
+		t.Fatalf("导入项目应携带原分组，实际：%q", imported.Group)
 	}
 	if len(imported.Servers) != 2 {
 		t.Fatalf("导入项目应包含 2 台服务器，实际：%d", len(imported.Servers))

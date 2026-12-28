@@ -1292,6 +1292,10 @@ body:has(.fab-stack) .page {
   padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 78px);
 }
 
+body:has(.fab-stack .server-fab-nav) .page {
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 134px);
+}
+
 /* 键盘聚焦或锚点跳转时，避免目标被吸顶栏遮挡 */
 html:has(.server-command-bar) {
   scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px) + var(--server-group-row-height, 48px) + 12px);
@@ -1302,6 +1306,62 @@ html:has(.list-command-bar) {
 }
 
 /* ===== 项目列表 ===== */
+.project-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.project-sort-select {
+  max-width: 190px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.project-sort-select:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.project-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+
+.project-group[hidden] {
+  display: none;
+}
+
+.project-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.project-group-name {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.project-group .server-group-rename-button {
+  margin-left: 0;
+}
+
 .project-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -4056,6 +4116,15 @@ body.terminal-body .modal .modal-close:focus-visible {
   .list-command-controls .search-box {
     flex: 1 1 180px;
     min-width: 150px;
+    max-width: none;
+  }
+
+  .project-sort-control {
+    flex: 1 1 100%;
+  }
+
+  .project-sort-select {
+    flex: 1;
     max-width: none;
   }
 

@@ -66,6 +66,7 @@ type projectDraft struct {
 	ID           string         `yaml:"id"`
 	Name         string         `yaml:"name"`
 	Description  string         `yaml:"description"`
+	Group        string         `yaml:"group,omitempty"`
 	AllowedUsers []string       `yaml:"allowed_users,omitempty"`
 	CreatedAt    time.Time      `yaml:"created_at"`
 	Servers      []*serverDraft `yaml:"servers"`
@@ -392,6 +393,7 @@ func parseDataDraftStrict(raw []byte, key []byte) ([]*User, []*Project, error) {
 			ID:          projectDraft.ID,
 			Name:        projectDraft.Name,
 			Description: projectDraft.Description,
+			Group:       projectDraft.Group,
 			CreatedAt:   projectDraft.CreatedAt,
 			Servers:     []*Server{},
 		}
@@ -611,6 +613,9 @@ func validateReloadSnapshot(c *Config) error {
 		if err := validateProjectDescription(project.Description); err != nil {
 			return fmt.Errorf("项目“%s”描述不合法：%w", project.Name, err)
 		}
+		if err := validateGroupName(project.Group); err != nil {
+			return fmt.Errorf("项目“%s”分组不合法：%w", project.Name, err)
+		}
 		for _, userID := range project.AllowedUsers {
 			if strings.TrimSpace(userID) == "" {
 				return fmt.Errorf("项目“%s”的 allowed_users 包含空的用户 ID", project.Name)
@@ -698,11 +703,8 @@ func validateReloadServerFields(server *Server) error {
 	if containsControlRune(server.Name) {
 		return errors.New("服务器名称不能包含控制字符")
 	}
-	if len([]rune(server.Group)) > 64 {
-		return errors.New("分组名称不能超过 64 个字符")
-	}
-	if containsControlRune(server.Group) {
-		return errors.New("分组名称不能包含控制字符")
+	if err := validateGroupName(server.Group); err != nil {
+		return err
 	}
 	if strings.TrimSpace(server.Host) == "" {
 		return errors.New("主机地址不能为空")

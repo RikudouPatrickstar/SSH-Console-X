@@ -15,30 +15,20 @@ import (
 	"ssh-console-x/internal/config"
 )
 
-// ungroupedServerGroupName 是未填写分组时服务器列表中展示的默认分组名称。
+// ungroupedServerGroupName 是未填写分组时服务器或项目列表中展示的默认分组名称。
 const ungroupedServerGroupName = "未分组"
 
-// serverGroup 是服务器列表页面按分组归类后的展示数据。
-type serverGroup struct {
-	Name    string
-	Servers []*config.Server
+// displayGroupName 返回分组字段用于展示和归类的名称。
+func displayGroupName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return ungroupedServerGroupName
+	}
+	return name
 }
 
-// groupServers 将服务器按分组归类，分组按名称排序，未分组始终排在最后。
-// 传入的服务器列表本身已按服务器名称排序，归类后保持组内顺序不变。
-func groupServers(servers []*config.Server) []serverGroup {
-	byName := make(map[string][]*config.Server)
-	names := make([]string, 0)
-	for _, server := range servers {
-		name := strings.TrimSpace(server.Group)
-		if name == "" {
-			name = ungroupedServerGroupName
-		}
-		if _, exists := byName[name]; !exists {
-			names = append(names, name)
-		}
-		byName[name] = append(byName[name], server)
-	}
+// sortGroupNames 按名称排序分组名称，忽略大小写后按字符顺序比较，未分组始终排在最后。
+func sortGroupNames(names []string) {
 	sort.Slice(names, func(i, j int) bool {
 		if names[i] == ungroupedServerGroupName {
 			return false
@@ -52,6 +42,27 @@ func groupServers(servers []*config.Server) []serverGroup {
 		}
 		return left < right
 	})
+}
+
+// serverGroup 是服务器列表页面按分组归类后的展示数据。
+type serverGroup struct {
+	Name    string
+	Servers []*config.Server
+}
+
+// groupServers 将服务器按分组归类，分组按名称排序，未分组始终排在最后。
+// 传入的服务器列表本身已按服务器名称排序，归类后保持组内顺序不变。
+func groupServers(servers []*config.Server) []serverGroup {
+	byName := make(map[string][]*config.Server)
+	names := make([]string, 0)
+	for _, server := range servers {
+		name := displayGroupName(server.Group)
+		if _, exists := byName[name]; !exists {
+			names = append(names, name)
+		}
+		byName[name] = append(byName[name], server)
+	}
+	sortGroupNames(names)
 	groups := make([]serverGroup, 0, len(names))
 	for _, name := range names {
 		groups = append(groups, serverGroup{Name: name, Servers: byName[name]})

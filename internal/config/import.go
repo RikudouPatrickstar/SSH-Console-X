@@ -13,6 +13,7 @@ const maxImportedProjectNameRunes = 64
 type ImportedProject struct {
 	Name        string
 	Description string
+	Group       string
 	Servers     []ImportedServer
 }
 
@@ -32,10 +33,14 @@ type ImportedServer struct {
 func (s *Store) ImportProject(input ImportedProject) (*Project, error) {
 	name := strings.TrimSpace(input.Name)
 	description := strings.TrimSpace(input.Description)
+	group := strings.TrimSpace(input.Group)
 	if err := validateProjectName(name); err != nil {
 		return nil, err
 	}
 	if err := validateProjectDescription(description); err != nil {
+		return nil, err
+	}
+	if err := validateGroupName(group); err != nil {
 		return nil, err
 	}
 	servers, err := prepareImportedServers(input.Servers)
@@ -46,7 +51,7 @@ func (s *Store) ImportProject(input ImportedProject) (*Project, error) {
 	var created *Project
 	err = s.update(func(c *Config) error {
 		now := time.Now().UTC()
-		project := buildImportedProject(uniqueImportedProjectName(c.Projects, name), description, servers, now)
+		project := buildImportedProject(uniqueImportedProjectName(c.Projects, name), description, group, servers, now)
 		c.Projects = append(c.Projects, project)
 		created = project
 		return nil
@@ -112,11 +117,12 @@ func prepareImportedServers(items []ImportedServer) ([]preparedImportedServer, e
 
 // buildImportedProject 根据已校验服务器创建项目及服务器、账号实体。
 // 凭据此时保持明文，写入磁盘时由 saveData 统一使用当前服务的密钥加密。
-func buildImportedProject(name, description string, servers []preparedImportedServer, now time.Time) *Project {
+func buildImportedProject(name, description, group string, servers []preparedImportedServer, now time.Time) *Project {
 	project := &Project{
 		ID:          newID(),
 		Name:        name,
 		Description: description,
+		Group:       group,
 		CreatedAt:   now,
 		Servers:     make([]*Server, 0, len(servers)),
 	}

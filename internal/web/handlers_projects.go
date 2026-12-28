@@ -49,21 +49,75 @@ func (s *Server) renderProjectsPageWithState(w http.ResponseWriter, r *http.Requ
 	}
 	data.Active = "projects"
 	data.Projects = projects
+	data.ProjectGroups = groupProjects(projects)
+	data.HasNamedProjectGroups = hasNamedProjectGroups(data.ProjectGroups)
 	data.ProjectPackageMaxMB = s.projectExchangeLimitMB()
 	data.Error = errorMessage
 	s.renderPage(w, "projects", "layout", data, status)
 }
 
+// projectGroup 是项目列表页面按分组归类后的展示数据。
+type projectGroup struct {
+	Name     string
+	Projects []*config.Project
+}
+
+// groupProjects 将项目按分组归类，分组按服务器列表相同的规则排序，未分组始终排在最后。
+// 传入的项目列表本身按创建时间排序，归类后保持组内顺序不变。
+func groupProjects(projects []*config.Project) []projectGroup {
+	byName := make(map[string][]*config.Project)
+	names := make([]string, 0)
+	for _, project := range projects {
+		name := displayGroupName(project.Group)
+		if _, exists := byName[name]; !exists {
+			names = append(names, name)
+		}
+		byName[name] = append(byName[name], project)
+	}
+	sortGroupNames(names)
+	groups := make([]projectGroup, 0, len(names))
+	for _, name := range names {
+		groups = append(groups, projectGroup{Name: name, Projects: byName[name]})
+	}
+	return groups
+}
+
+// hasNamedProjectGroups 判断项目列表中是否存在至少一个命名分组（排除“未分组”）。
+func hasNamedProjectGroups(groups []projectGroup) bool {
+	for _, group := range groups {
+		if group.Name != ungroupedServerGroupName {
+			return true
+		}
+	}
+	return false
+}
+
+// projectGroupSuggestions 返回项目表单中可供选择的分组名称，不含未分组。
+func projectGroupSuggestions(projects []*config.Project) []string {
+	seen := make(map[string]bool)
+	names := make([]string, 0)
+	for _, project := range projects {
+		name := strings.TrimSpace(project.Group)
+		if name == "" || name == ungroupedServerGroupName || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	sortGroupNames(names)
+	return names
+}
+
 // handleProjectNew 展示新增项目表单，仅管理员可用。
 func (s *Server) handleProjectNew(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
-	form := map[string]string{"name": "", "description": ""}
+	form := map[string]string{"name": "", "description": "", "group": ""}
 	s.renderProjectForm(w, r, sess, user, nil, false, form, nil, "", http.StatusOK)
 }
 
 // handleProjectCreate 保存新增项目，仅管理员可用。
 func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
 	form, allowedUsers := projectFormFromRequest(r)
-	created, err := s.store.AddProjectWithAccess(form["name"], form["description"], allowedUsers)
+	created, err := s.store.AddProjectWithAccessAndGroup(form["name"], form["description"], form["group"], allowedUsers)
 	if err != nil {
 		s.renderProjectForm(w, r, sess, user, nil, false, form, allowedUsers, friendlyProjectError(err), http.StatusUnprocessableEntity)
 		return
@@ -82,6 +136,7 @@ func (s *Server) handleProjectEdit(w http.ResponseWriter, r *http.Request, sess 
 	form := map[string]string{
 		"name":        project.Name,
 		"description": project.Description,
+		"group":       project.Group,
 	}
 	s.renderProjectForm(w, r, sess, user, project, true, form, project.AllowedUsers, "", http.StatusOK)
 }
@@ -95,7 +150,7 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	form, allowedUsers := projectFormFromRequest(r)
-	if err := s.store.UpdateProjectWithAccess(projectID, form["name"], form["description"], allowedUsers); err != nil {
+	if err := s.store.UpdateProjectWithAccessAndGroup(projectID, form["name"], form["description"], form["group"], allowedUsers); err != nil {
 		s.renderProjectForm(w, r, sess, user, project, true, form, allowedUsers, friendlyProjectError(err), http.StatusUnprocessableEntity)
 		return
 	}
@@ -118,6 +173,28 @@ func (s *Server) handleProjectClone(w http.ResponseWriter, r *http.Request, sess
 	}
 	log.Printf("管理员 %s 克隆了项目：%s（新项目 %s，含 %d 台服务器）", user.Username, sanitizeLogField(projectID), sanitizeLogField(cloned.ID), len(cloned.Servers))
 	http.Redirect(w, r, "/projects?msg="+url.QueryEscape("已克隆项目："+cloned.Name), http.StatusSeeOther)
+}
+
+// handleProjectGroupRename 将项目列表中某个分组下的全部项目重命名为新的分组名称，仅管理员可用。
+func (s *Server) handleProjectGroupRename(w http.ResponseWriter, r *http.Request, sess *auth.Session, user *config.User) {
+	oldGroup := strings.TrimSpace(r.PostFormValue("old_group"))
+	newGroup := strings.TrimSpace(r.PostFormValue("new_group"))
+	updated, err := s.store.RenameProjectGroup(oldGroup, newGroup)
+	if err != nil {
+		switch {
+		case errors.Is(err, config.ErrProjectGroupNotFound):
+			s.renderError(w, r, http.StatusNotFound, "分组不存在", "该分组不存在或没有项目。")
+		default:
+			s.renderError(w, r, http.StatusUnprocessableEntity, "重命名失败", err.Error())
+		}
+		return
+	}
+	log.Printf("管理员 %s 将项目分组 %s 重命名为 %s（%d 个项目）", user.Username, sanitizeLogField(oldGroup), sanitizeLogField(newGroup), updated)
+	message := "已重命名分组：“" + oldGroup + "” → “" + newGroup + "”"
+	if newGroup == "" {
+		message = "已将分组“" + oldGroup + "”移入未分组"
+	}
+	http.Redirect(w, r, "/projects?msg="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
 // handleProjectDelete 删除项目及其服务器配置，仅管理员可用。
@@ -152,6 +229,7 @@ func (s *Server) renderProjectForm(w http.ResponseWriter, r *http.Request, sess 
 	data.Project = project
 	data.IsEdit = isEdit
 	data.Form = form
+	data.ProjectGroupSuggestions = projectGroupSuggestions(s.store.ListProjects())
 	data.Users = s.memberUsers()
 	data.AllowedUsers = make(map[string]bool, len(allowedUserIDs))
 	for _, id := range allowedUserIDs {
@@ -178,6 +256,7 @@ func projectFormFromRequest(r *http.Request) (map[string]string, []string) {
 	form := map[string]string{
 		"name":        strings.TrimSpace(r.PostFormValue("name")),
 		"description": strings.TrimSpace(r.PostFormValue("description")),
+		"group":       strings.TrimSpace(r.PostFormValue("group")),
 	}
 	allowed := make([]string, 0, len(r.PostForm["allowed_users"]))
 	seen := make(map[string]struct{}, len(r.PostForm["allowed_users"]))
