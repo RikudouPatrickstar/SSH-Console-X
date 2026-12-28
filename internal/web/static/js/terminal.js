@@ -570,6 +570,7 @@
         height: nextHeight,
         fittedHeight: 0,
         userScrolled: false,
+        userScrollTop: 0,
         userScrollTimer: null,
         settleTimer: null
       };
@@ -578,16 +579,36 @@
     viewportTransition.height = nextHeight;
   }
 
-  // 标记用户真实手势正在滚动终端，用于区分布局夹紧产生的 scroll 事件。
+  // 记录用户滚动意图并启动短时清理计时器。这里只保存当前 scrollTop 基线，
+  // 不直接改写底部锚点；触摸滑动、滚轮已到边界等未实际滚动的情况会随计时器自动失效。
   function markViewportUserScroll() {
-    if (!viewportTransition) {
+    if (!viewportTransition || !app.activeTab || viewportTransition.tab !== app.activeTab) {
       return;
     }
-    viewportTransition.userScrolled = true;
+    var transition = viewportTransition;
+    var tab = transition.tab;
+    var viewport = tab && tab.paneEl ? tab.paneEl.querySelector('.xterm-viewport') : null;
+    if (!viewport) {
+      return;
+    }
+    if (!transition.userScrolled) {
+      transition.userScrolled = true;
+      transition.userScrollTop = viewport.scrollTop;
+    }
+    if (transition.userScrollTimer !== null) {
+      window.clearTimeout(transition.userScrollTimer);
+    }
+    transition.userScrollTimer = window.setTimeout(function () {
+      if (viewportTransition !== transition) {
+        return;
+      }
+      transition.userScrollTimer = null;
+      transition.userScrolled = false;
+    }, 200);
   }
 
-  // 用户手势滚动 .xterm-viewport 后，按 xterm 更新后的逻辑位置刷新底部锚点，
-  // 避免键盘收起时把正在浏览历史的用户强行拉回底部。
+  // 用户手势滚动 .xterm-viewport 后，仅在 scrollTop 确实变化时按 xterm 更新后的逻辑位置
+  // 刷新底部锚点，避免浏览器夹紧 scrollTop 产生的滚动事件被误判为用户浏览历史。
   function handleTerminalViewportScroll(event) {
     var transition = viewportTransition;
     if (!transition || !transition.userScrolled || !app.activeTab || transition.tab !== app.activeTab) {
@@ -597,6 +618,11 @@
     if (!target || !target.classList || !target.classList.contains('xterm-viewport')) {
       return;
     }
+    var scrollTop = target.scrollTop;
+    if (typeof scrollTop !== 'number' || scrollTop === transition.userScrollTop) {
+      return;
+    }
+    transition.userScrollTop = scrollTop;
     var tab = transition.tab;
     // 等 xterm 自己的 scroll 监听处理完 viewportY 后再读取逻辑位置。
     window.setTimeout(function () {
@@ -2677,12 +2703,6 @@
       markViewportUserScroll();
     }, { passive: true });
     els.panesEl.addEventListener('wheel', markViewportUserScroll, { passive: true });
-    els.panesEl.addEventListener('pointerdown', function (event) {
-      var target = event.target;
-      if (event.pointerType === 'mouse' && target && target.classList && target.classList.contains('xterm-viewport')) {
-        markViewportUserScroll();
-      }
-    }, { passive: true });
     els.panesEl.addEventListener('scroll', handleTerminalViewportScroll, true);
     els.panesEl.addEventListener('touchend', finishTerminalTouchScroll, { passive: true });
     els.panesEl.addEventListener('touchcancel', finishTerminalTouchScroll, { passive: true });
