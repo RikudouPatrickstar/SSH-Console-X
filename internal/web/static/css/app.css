@@ -835,20 +835,6 @@ h3 {
   padding-left: 18px !important;
 }
 
-.data-table input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  vertical-align: middle;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
-
-.data-table input[type="checkbox"]:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
 .cell-title {
   min-width: 0;
   font-weight: 600;
@@ -2037,6 +2023,75 @@ html:has(.list-command-bar) {
   max-width: 180px;
 }
 
+/* 统一复选框与单选框外观：保留原生控件语义，用 CSS 绘制统一的边框、勾选和圆点。 */
+.data-table input[type="checkbox"],
+.data-table input[type="radio"],
+.permission-option input[type="checkbox"],
+.auth-option input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid #94a3b8;
+  border-radius: 5px;
+  background-color: #ffffff;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.data-table input[type="radio"],
+.auth-option input[type="radio"] {
+  border-radius: 50%;
+}
+
+.data-table input[type="checkbox"]:not(:disabled):hover,
+.data-table input[type="radio"]:not(:disabled):hover,
+.permission-option input[type="checkbox"]:not(:disabled):hover,
+.auth-option input[type="radio"]:not(:disabled):hover {
+  border-color: var(--primary);
+}
+
+.data-table input[type="checkbox"]:focus-visible,
+.data-table input[type="radio"]:focus-visible,
+.permission-option input[type="checkbox"]:focus-visible,
+.auth-option input[type="radio"]:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+.data-table input[type="checkbox"]:checked,
+.data-table input[type="radio"]:checked,
+.permission-option input[type="checkbox"]:checked,
+.auth-option input[type="radio"]:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.data-table input[type="checkbox"]:checked,
+.permission-option input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.2 6.6 11.3 12.5 5' fill='none' stroke='%23ffffff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.data-table input[type="radio"]:checked,
+.auth-option input[type="radio"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='4' fill='%23ffffff'/%3E%3C/svg%3E");
+}
+
+.data-table input[type="checkbox"]:disabled,
+.data-table input[type="radio"]:disabled,
+.permission-option input[type="checkbox"]:disabled,
+.auth-option input[type="radio"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 /* 自定义下拉：由脚本渐进增强原生 select，按钮与候选面板沿用页面输入框和浮层风格。 */
 .custom-select {
   position: relative;
@@ -2326,14 +2381,18 @@ label .hint,
   font-size: 13.5px !important;
   font-weight: 500 !important;
   cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
-.permission-option input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--primary);
-  cursor: pointer;
+.permission-option:has(input:checked) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: #1d4ed8 !important;
+}
+
+.permission-option:has(input:focus-visible) {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
 }
 
 .permission-name {
@@ -2408,11 +2467,6 @@ label .hint,
   color: var(--text-secondary);
   background: #ffffff;
   transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.auth-option input {
-  accent-color: var(--primary);
-  margin: 0;
 }
 
 .auth-option:has(input:checked) {
@@ -4659,15 +4713,6 @@ body.terminal-body .modal .modal-close:focus-visible {
 .cell-default {
   width: 56px;
   text-align: center !important;
-}
-
-.data-table input[type="radio"] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  vertical-align: middle;
-  accent-color: var(--primary);
-  cursor: pointer;
 }
 
 .form-error {
