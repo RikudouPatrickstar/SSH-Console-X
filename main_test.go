@@ -74,6 +74,12 @@ func TestStartupAccess(t *testing.T) {
 		{"显式主机名返回完整 URL", "localhost:2335", "http://localhost:2335", "2335"},
 		{"裸 IPv6 回环地址补方括号", "::1", "http://[::1]", ""},
 		{"展开的裸 IPv6 地址规范化并补方括号", "0:0:0:0:0:0:0:1", "http://[::1]", ""},
+		{"裸 IPv4-mapped IPv6 地址按 IPv4 输出", "::ffff:127.0.0.1", "http://127.0.0.1", ""},
+		{"裸十六进制 IPv4-mapped IPv6 地址按 IPv4 输出", "::ffff:7f00:1", "http://127.0.0.1", ""},
+		{"带端口的 IPv4-mapped IPv6 地址按 IPv4 输出", "[::ffff:127.0.0.1]:2335", "http://127.0.0.1:2335", "2335"},
+		{"带端口的十六进制 IPv4-mapped IPv6 地址按 IPv4 输出", "[::ffff:7f00:1]:2335", "http://127.0.0.1:2335", "2335"},
+		{"裸 IPv6 带 zone 地址补方括号并转义 zone", "fe80::1%eth0", "http://[fe80::1%25eth0]", ""},
+		{"带端口的 IPv6 带 zone 地址转义 zone", "[fe80::1%eth0]:2335", "http://[fe80::1%25eth0]:2335", "2335"},
 		{"裸 IPv4 地址生成访问地址", "127.0.0.1", "http://127.0.0.1", ""},
 		{"非法地址不生成访问地址", "not a valid address", "", ""},
 	}
@@ -84,6 +90,21 @@ func TestStartupAccess(t *testing.T) {
 				t.Fatalf("startupAccess(%q) = (%q, %q)，期望 (%q, %q)", tc.addr, gotURL, gotPort, tc.wantURL, tc.wantListenPort)
 			}
 		})
+	}
+}
+
+func TestListenerPortFallback(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("获取测试监听器失败：%v", err)
+	}
+	defer listener.Close()
+	want := fmt.Sprintf("%d", listener.Addr().(*net.TCPAddr).Port)
+	if got := listenerPort(listener); got != want {
+		t.Fatalf("listenerPort = %q，期望 %q", got, want)
+	}
+	if got := listenerPort(nil); got != "" {
+		t.Fatalf("空监听器端口应为空，实际 %q", got)
 	}
 }
 

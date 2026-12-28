@@ -9,9 +9,12 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -123,6 +126,10 @@ func main() {
 	sighupCh := notifyReloadSignal()
 
 	accessURL, listenPort := startupAccess(listenAddr)
+	if listenPort == "" {
+		// 无法从展示监听地址解析出端口时，回退为监听器实际绑定的端口，避免日志打印空端口。
+		listenPort = listenerPort(listener)
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("配置文件：%s", store.ConfigPath())
@@ -251,27 +258,67 @@ func resolveLogDir(dataDir, configured string) string {
 	return filepath.Join(parent, dir)
 }
 
+// normalizeAccessHost 解析主机地址并归一化 IPv4-mapped IPv6 为 IPv4。
+// 支持带 zone 的 IPv6 地址，无法解析时返回 false。
+func normalizeAccessHost(host string) (netip.Addr, bool) {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	if ip.Is4In6() {
+		ip = ip.Unmap()
+	}
+	return ip, true
+}
+
+// buildAccessURL 根据规范化主机与端口拼接访问 URL。
+// IPv4 与主机名不加方括号，IPv6 使用方括号，带 zone 的主机由 url.URL 转义百分号。
+func buildAccessURL(host, port string) string {
+	hostPart := host
+	if port != "" {
+		hostPart = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		hostPart = "[" + host + "]"
+	}
+	return (&url.URL{Scheme: "http", Host: hostPart}).String()
+}
+
 // startupAccess 解析启动日志使用的访问地址与监听端口。
 // 显式绑定主机时返回可直接访问的 URL；监听通配地址时不生成 URL，仅返回端口供日志提示。
+// 无法识别的输入不生成 URL 也不返回端口，由调用方回退为监听器实际绑定的端口。
 func startupAccess(addr string) (accessURL, port string) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		// 无法按 host:port 拆分时，只识别合法的裸 IP 地址生成访问地址：
-		// 裸 IPv6（含冒号）补上方括号，避免拼出 http://::1 这类非法 URL；
-		// 其余无法识别的输入不生成 URL，交由调用方仅展示监听端口。
-		if ip := net.ParseIP(addr); ip != nil {
-			if strings.Contains(addr, ":") {
-				return "http://[" + ip.String() + "]", ""
-			}
-			return "http://" + ip.String(), ""
+		// IPv4 与 IPv4-mapped IPv6 按 IPv4 输出，其余 IPv6 补方括号，避免拼出非法 URL。
+		if ip, ok := normalizeAccessHost(addr); ok {
+			return buildAccessURL(ip.String(), ""), ""
 		}
 		return "", ""
 	}
 	if host == "" {
 		return "", port
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-		return "", port
+	if ip, ok := normalizeAccessHost(host); ok {
+		if ip.IsUnspecified() {
+			return "", port
+		}
+		return buildAccessURL(ip.String(), port), port
 	}
-	return "http://" + addr, port
+	return buildAccessURL(host, port), port
+}
+
+// listenerPort 返回监听器实际绑定的端口号，供启动日志在地址解析失败时兜底展示。
+func listenerPort(listener net.Listener) string {
+	if listener == nil {
+		return ""
+	}
+	if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+		return strconv.Itoa(tcpAddr.Port)
+	}
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		return ""
+	}
+	return port
 }
