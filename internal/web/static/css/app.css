@@ -1598,41 +1598,72 @@ html:has(.project-command-bar) {
   display: none;
 }
 
-/* 项目分组标题吸顶：分组名与重命名按钮组成紧凑小胶囊，宽度随内容收缩，
-   吸附在顶栏与命令栏下方，直到该分组卡片全部滚出视口。
-   胶囊使用不透明浅色底与细边框，与页面 pill/badge 风格一致，仅覆盖自身内容区域，
-   滚过卡片时露出胶囊两侧内容。命令栏在窄屏换行会变高，top 偏移依赖
-   syncStickyHeights 写入的 --list-bar-height 保持正确。 */
+/* 项目分组标题吸顶：吸顶容器自身透明，只负责定位与对齐，分组名做成小巧的浅蓝
+   胶囊，重命名按钮放在胶囊外侧右侧。吸附在顶栏与命令栏下方，直到该分组卡片全部
+   滚出视口。胶囊不透明，滚过卡片时露出两侧内容。命令栏在窄屏换行会变高，top 偏移
+   依赖 syncStickyHeights 写入的 --list-bar-height 保持正确。 */
 .project-group-head {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   max-width: 100%;
   position: sticky;
   top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
   z-index: 9;
   margin: 0 0 12px;
-  padding: 5px 12px;
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 12px -8px rgba(15, 23, 42, 0.28);
 }
 
+/* 分组名胶囊：小巧精致，浅蓝底 + 淡蓝细边框，与页面 pill/badge 主色协调，
+   宽度随内容收缩，名称过长时省略号截断。 */
 .project-group-name {
   margin: 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 700;
+  padding: 3px 10px;
+  color: #1d4ed8;
+  font-size: 12.5px;
+  font-weight: 600;
   line-height: 1.4;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  background: var(--primary-soft);
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 999px;
 }
 
-.project-group .server-group-rename-button {
+/* “未分组”使用中性灰胶囊，与命名分组区分。 */
+.project-group[data-project-group="未分组"] .project-group-name {
+  color: var(--text-secondary);
+  background: #f1f5f9;
+  border-color: var(--border);
+}
+
+/* 项目页重命名按钮：放在胶囊外侧，做成小巧圆形幽灵按钮，仅覆盖项目页样式，
+   不影响服务器页的 .server-group-rename-button。 */
+.project-group-rename-button {
+  width: 26px;
+  height: 26px;
   margin-left: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  color: var(--muted);
+}
+
+.project-group-rename-button:hover {
+  background: var(--primary-soft);
+  border-color: rgba(37, 99, 235, 0.32);
+  color: var(--primary);
+}
+
+.project-group-rename-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  background: var(--primary-soft);
+  border-color: rgba(37, 99, 235, 0.32);
+  color: var(--primary);
 }
 
 .project-grid {

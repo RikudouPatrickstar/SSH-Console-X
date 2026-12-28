@@ -145,7 +145,7 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		".project-group[hidden] {",
 		".project-group-head {",
 		".project-group-name {",
-		".project-group .server-group-rename-button {",
+		".project-group-rename-button {",
 		"margin-left: 0;",
 		".project-sort {",
 		".project-sort-button {",
@@ -202,14 +202,15 @@ func TestProjectGroupHeadSticky(t *testing.T) {
 	}
 	css := string(cssRaw)
 	for _, snippet := range []string{
-		".project-group-head {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  max-width: 100%;\n  position: sticky;",
+		".project-group-head {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  max-width: 100%;\n  position: sticky;",
 		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
 		"z-index: 9;",
-		"background: var(--surface-muted);",
-		"border: 1px solid var(--border);",
+		".project-group-name {\n  margin: 0;\n  padding: 3px 10px;\n  color: #1d4ed8;\n  font-size: 12.5px;\n  font-weight: 600;\n  line-height: 1.4;\n  min-width: 0;",
+		"background: var(--primary-soft);",
+		"border: 1px solid rgba(37, 99, 235, 0.18);",
 		"border-radius: 999px;",
-		"box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 12px -8px rgba(15, 23, 42, 0.28);",
-		".project-group-name {\n  margin: 0;\n  color: var(--text-secondary);\n  font-size: 14px;\n  font-weight: 700;\n  line-height: 1.4;\n  min-width: 0;",
+		".project-group[data-project-group=\"未分组\"] .project-group-name {",
+		".project-group-rename-button {",
 		"html:has(.project-command-bar) {",
 		"var(--project-group-head-height, 40px)",
 	} {
