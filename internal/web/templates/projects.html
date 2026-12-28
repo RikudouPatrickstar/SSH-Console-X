@@ -146,7 +146,7 @@
 </div>
 {{if .HasNamedProjectGroups}}
 <nav class="server-group-nav" id="project-group-nav" aria-label="分组导航">
-  <ul class="server-group-nav-list" id="project-group-nav-panel">
+  <ul class="server-group-nav-list">
     {{range $groupIndex, $group := .ProjectGroups}}
     <li class="server-group-nav-entry">
       <button type="button" class="server-group-nav-item" data-group-target="{{$groupIndex}}" data-group-name="{{$group.Name}}" title="{{$group.Name}}">

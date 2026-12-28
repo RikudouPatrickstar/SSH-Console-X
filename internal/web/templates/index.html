@@ -229,7 +229,7 @@
 </div>
 {{if .HasNamedServerGroups}}
 <nav class="server-group-nav" id="server-group-nav" aria-label="分组导航">
-  <ul class="server-group-nav-list" id="server-group-nav-panel">
+  <ul class="server-group-nav-list">
     {{range $index, $group := .ServerGroups}}
     <li class="server-group-nav-entry">
       <button type="button" class="server-group-nav-item" data-group-target="{{$index}}" data-group-name="{{.Name}}" title="{{.Name}}">
