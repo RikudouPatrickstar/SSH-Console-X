@@ -420,12 +420,12 @@ func TestTerminalMobileKeyboardViewportBottomAnchor(t *testing.T) {
 	for _, snippet := range []string{
 		"var appliedViewportHeight = 0;",
 		"var viewportTransition = null;",
-		"function captureViewportTransition(nextHeight)",
+		"function captureViewportTransition()",
 		"function clearViewportTransition()",
 		"function markViewportUserScroll()",
 		"function handleTerminalViewportScroll(event)",
 		"function scheduleViewportSettle(tab, transition)",
-		"captureViewportTransition(nextHeight);",
+		"captureViewportTransition();",
 		"var wasAtBottom = transition ? transition.atBottom : terminalIsAtBottom(tab);",
 		"transition.fittedHeight = appliedViewportHeight;",
 		"scheduleViewportSettle(tab, transition);",
@@ -452,7 +452,7 @@ func TestTerminalMobileKeyboardViewportBottomAnchor(t *testing.T) {
 		t.Fatal("视口高度同步函数结构异常")
 	}
 	updateBody := script[updateStart : updateStart+updateEnd]
-	captureIndex := strings.Index(updateBody, "captureViewportTransition(nextHeight);")
+	captureIndex := strings.Index(updateBody, "captureViewportTransition();")
 	applyIndex := strings.Index(updateBody, "appliedViewportHeight = nextHeight;")
 	setIndex := strings.Index(updateBody, "style.setProperty('--terminal-viewport-height', nextHeight + 'px')")
 	if captureIndex < 0 || applyIndex < 0 || setIndex < 0 || captureIndex > applyIndex || applyIndex > setIndex {
@@ -470,6 +470,12 @@ func TestTerminalMobileKeyboardViewportBottomAnchor(t *testing.T) {
 	fitBody := script[fitStart : fitStart+fitEnd]
 	if strings.Contains(fitBody, "var wasAtBottom = terminalIsAtBottom(tab);") {
 		t.Fatalf("视口过渡期间 fit 不应重新读取可能已被夹紧的 viewportY")
+	}
+	if strings.Contains(script, "viewportTransition.height") || strings.Contains(script, "height: nextHeight") {
+		t.Fatalf("视口过渡状态不应保留未被读取的目标高度字段")
+	}
+	if !strings.Contains(fitBody, "clearViewportTransition();") {
+		t.Fatalf("fit 失败或提前返回时应清理视口过渡状态")
 	}
 	anchorIndex := strings.Index(fitBody, "transition ? transition.atBottom : terminalIsAtBottom(tab)")
 	fitCallIndex := strings.Index(fitBody, "tab.fitAddon.fit();")

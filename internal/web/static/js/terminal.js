@@ -53,7 +53,7 @@
       return false;
     }
     if (previousHeight > 0) {
-      captureViewportTransition(nextHeight);
+      captureViewportTransition();
     }
     appliedViewportHeight = nextHeight;
     document.documentElement.style.setProperty('--terminal-viewport-height', nextHeight + 'px');
@@ -553,9 +553,9 @@
   }
 
   // 在写入新的视口高度前记录当前终端是否位于底部。
-  // 同一次键盘弹起/收起会连续触发多个 resize/scroll 事件，已有过渡只更新目标高度，
+  // 同一次键盘弹起/收起会连续触发多个 resize/scroll 事件，已有过渡沿用已捕获的底部锚点，
   // 不重新读取可能已被浏览器 scrollTop 夹紧污染的 viewportY。
-  function captureViewportTransition(nextHeight) {
+  function captureViewportTransition() {
     if (!app || !app.activeTab || app.activeTab.closed) {
       return;
     }
@@ -567,16 +567,13 @@
       viewportTransition = {
         tab: tab,
         atBottom: terminalIsAtBottom(tab),
-        height: nextHeight,
         fittedHeight: 0,
         userScrolled: false,
         userScrollTop: 0,
         userScrollTimer: null,
         settleTimer: null
       };
-      return;
     }
-    viewportTransition.height = nextHeight;
   }
 
   // 记录用户滚动意图并启动短时清理计时器。这里只保存当前 scrollTop 基线，
@@ -746,6 +743,10 @@
 
   function fitAndResize(tab) {
     if (!tab || tab.closed || tab !== app.activeTab || tab.paneEl.hidden) {
+      // 提前返回时清理属于该标签的过渡状态，避免定时器与锚点长期残留。
+      if (tab && viewportTransition && viewportTransition.tab === tab) {
+        clearViewportTransition();
+      }
       return;
     }
     // 视口高度过渡期间使用变化前捕获的底部锚点，避免浏览器夹紧 scrollTop 产生的滚动事件让判断失效。
@@ -753,10 +754,14 @@
     var wasAtBottom = transition ? transition.atBottom : terminalIsAtBottom(tab);
     try {
       tab.fitAddon.fit();
+      clampTerminalToHost(tab);
     } catch (error) {
+      // fit 或尺寸校正异常时收敛过渡状态，防止后续延迟校正反复触发或锚点残留。
+      if (transition) {
+        clearViewportTransition();
+      }
       return;
     }
-    clampTerminalToHost(tab);
     if (wasAtBottom) {
       restoreTerminalBottom(tab);
     }
