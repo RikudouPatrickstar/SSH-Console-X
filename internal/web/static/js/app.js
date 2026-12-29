@@ -2724,25 +2724,18 @@
       };
       searchInput.addEventListener('input', applyFilter);
     };
-    // 同步服务器分组在搜索过滤后的可见性，并标记首尾可见分组与末行，
-    // 供窄屏卡片圆角与分组间距使用，避免隐藏分组仍被 :first-of-type / :last-of-type 命中。
+    // 同步服务器分组在搜索过滤后的可见性，并标记首个可见分组，
+    // 供窄屏卡片分组间距使用，避免隐藏分组仍被 :first-of-type 命中。
     var syncServerGroupVisibility = function () {
       var groups = Array.prototype.slice.call(document.querySelectorAll('#server-table tbody.server-group'));
       var firstVisibleGroup = null;
-      var lastVisibleGroup = null;
-      var lastVisibleRow = null;
       groups.forEach(function (group) {
         var header = group.querySelector('tr.server-group-row');
-        var rows = Array.prototype.slice.call(group.querySelectorAll('tr.server-row'));
-        var visibleRows = rows.filter(function (row) {
+        var visibleRows = Array.prototype.slice.call(group.querySelectorAll('tr.server-row')).filter(function (row) {
           return !row.hidden;
         });
         var hasVisibleRow = visibleRows.length > 0 && !group.hidden;
         group.classList.remove('is-first-visible');
-        group.classList.remove('is-last-visible');
-        rows.forEach(function (row) {
-          row.classList.remove('is-last-visible');
-        });
         if (header) {
           header.hidden = !hasVisibleRow;
         }
@@ -2752,17 +2745,9 @@
         if (!firstVisibleGroup) {
           firstVisibleGroup = group;
         }
-        lastVisibleGroup = group;
-        lastVisibleRow = visibleRows[visibleRows.length - 1];
       });
       if (firstVisibleGroup) {
         firstVisibleGroup.classList.add('is-first-visible');
-      }
-      if (lastVisibleGroup) {
-        lastVisibleGroup.classList.add('is-last-visible');
-      }
-      if (lastVisibleRow) {
-        lastVisibleRow.classList.add('is-last-visible');
       }
     };
     bindCardSearch('server-search', '#server-table tbody tr.server-row', 'server-empty-search', null, '台服务器', function () {

@@ -1242,11 +1242,14 @@ input[type="search"]::-webkit-search-results-decoration {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
     z-index: 10;
-    box-shadow: 0 1px 0 var(--border), 0 6px 12px -10px rgba(15, 23, 42, 0.28);
   }
 
   .server-table-card #server-table thead th {
     box-shadow: 0 1px 0 var(--border), 0 6px 12px -10px rgba(15, 23, 42, 0.2);
+  }
+
+  .users-table-card #users-table thead th {
+    box-shadow: 0 1px 0 var(--border), 0 6px 12px -10px rgba(15, 23, 42, 0.28);
   }
 
   .server-table-card #server-table thead th:first-child {
@@ -5318,7 +5321,19 @@ body.terminal-body .modal .modal-close:focus-visible {
 
   #server-table .server-group-row td {
     display: block;
-    padding: 4px 14px 0;
+    /* 左侧与下方条目卡片内的复选框对齐（卡片 10px 外边距 + 1px 边框 + 14px 内边距）。 */
+    padding: 4px 14px 0 25px;
+  }
+
+  /* 重命名按钮保持 26px 视觉尺寸，用伪元素把移动端点击热区扩大到 34px。 */
+  .server-group-rename-button {
+    position: relative;
+  }
+
+  .server-group-rename-button::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
   }
 
   /* 卡片改为 overflow: visible 后不再被外层裁剪，移动端条目直接落在页面底色上。 */

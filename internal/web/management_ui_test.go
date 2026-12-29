@@ -208,6 +208,16 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 	if strings.Contains(css, ".project-group .project-group-rename-button") {
 		t.Fatalf("项目页重命名按钮应直接复用 .server-group-rename-button 样式，不再保留重复覆盖规则")
 	}
+	// 移动端分组标题左侧与条目卡片内复选框对齐，重命名笔保留 26px 视觉但用伪元素扩大热区。
+	requireCSSRule(t, css, "#server-table .server-group-row td",
+		"display: block;",
+		"padding: 4px 14px 0 25px;",
+	)
+	requireCSSRule(t, css, ".server-group-rename-button::after",
+		"content: \"\";",
+		"position: absolute;",
+		"inset: -4px;",
+	)
 	// 未标记 .is-stuck 的分组标题不能吸顶，否则所有滚过的分组标题都会堆在顶部重叠。
 	for _, selector := range []string{
 		"#server-table tbody.server-group tr.server-group-row",
@@ -304,15 +314,15 @@ func TestServerGroupSearchFilterLayout(t *testing.T) {
 	for _, snippet := range []string{
 		"header.hidden = !hasVisibleRow;",
 		"group.classList.remove('is-first-visible');",
-		"group.classList.remove('is-last-visible');",
-		"row.classList.remove('is-last-visible');",
 		"firstVisibleGroup.classList.add('is-first-visible');",
-		"lastVisibleGroup.classList.add('is-last-visible');",
-		"lastVisibleRow.classList.add('is-last-visible');",
 	} {
 		if !strings.Contains(syncBody, snippet) {
 			t.Fatalf("服务器搜索过滤后的分组可见性同步逻辑缺失：%s", snippet)
 		}
+	}
+	// 条目圆角改由每行独立卡片承担后，不再需要维护末组/末行的 is-last-visible。
+	if strings.Contains(script, "is-last-visible") {
+		t.Fatalf("不再使用 is-last-visible 标记，应已清理")
 	}
 }
 
