@@ -4831,6 +4831,7 @@ body.terminal-body .modal .modal-close:focus-visible {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    margin-left: 14px;
     min-height: 32px;
     color: var(--text-secondary);
     font-size: 13px;
