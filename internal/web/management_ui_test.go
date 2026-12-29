@@ -249,13 +249,12 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"--safe-area-right: max(18px, env(safe-area-inset-right, 0px));",
 		"scrollbar-width: none;",
 		"overscroll-behavior: contain;",
-		".server-group-nav::-webkit-scrollbar {",
-		"display: none;",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("分组导航样式缺少自适应宽度或动态定位规则：%s", snippet)
 		}
 	}
+	requireCSSRule(t, css, ".server-group-nav::-webkit-scrollbar", "display: none;")
 
 	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
 	if err != nil {
@@ -279,8 +278,9 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"if (!isMobileGroupNav() || !groupNav.classList.contains('is-open'))",
 		"!isMobileGroupNav() || event.key !== 'Escape'",
 		"if (nowMobile !== groupNavMobileMode)",
-		"new ResizeObserver(positionGroupNav)",
+		"var groupNavPositionObserver = new ResizeObserver(function ()",
 		"var keepActiveItemVisible = function (item)",
+		"if (activeChanged) {",
 		"keepActiveItemVisible(activeItem);",
 		"if (target && target.getBoundingClientRect().top <= stickyOffset + 1)",
 		"navId: 'project-group-nav'",
@@ -288,12 +288,16 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"groupSelector: '#project-groups .project-group'",
 		"fabStackSelector: '.fab-stack'",
 		"commandBarSelector: '#project-command-bar'",
-		"var keepActiveItemVisible = function (item)",
-		"keepActiveItemVisible(activeItem);",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("分组导航脚本缺少布局或定位逻辑：%s", snippet)
 		}
+	}
+	if strings.Contains(script, "atPageBottom") {
+		t.Fatalf("分组导航不应在页面底部强行高亮最后一个分组")
+	}
+	if strings.Contains(script, "group-nav-tail-space") || strings.Contains(css, "group-nav-tail-space") {
+		t.Fatalf("分组导航不应通过增加页面底部留白让末尾分组滚到吸顶线")
 	}
 	if strings.Contains(script, "(min-width: 1600px)") {
 		t.Fatalf("分组导航不应再按 1600px 宽屏断点控制默认展开")

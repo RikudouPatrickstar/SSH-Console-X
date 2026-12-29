@@ -1965,6 +1965,7 @@
         groupNavToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         if (open) {
           positionGroupNav();
+          keepActiveItemVisible(groupNav.querySelector('.server-group-nav-item.is-active'));
           // 同一页面上的悬浮面板互斥：通知其他面板收起，避免同时展开重叠。
           document.dispatchEvent(new CustomEvent('floating-panel-open', { detail: { source: options.navId } }));
         }
@@ -2020,8 +2021,12 @@
           }
         });
         var activeItem = visibleItems[activeIndex];
+        var activeChanged = false;
         groupNavItems.forEach(function (item) {
           var active = item === activeItem;
+          if (item.classList.contains('is-active') !== active) {
+            activeChanged = true;
+          }
           item.classList.toggle('is-active', active);
           if (active) {
             item.setAttribute('aria-current', 'true');
@@ -2029,7 +2034,11 @@
             item.removeAttribute('aria-current');
           }
         });
-        keepActiveItemVisible(activeItem);
+        // 仅在高亮分组变化时重算面板滚动位置，避免页面滚动每帧强制回流，
+        // 也避免用户手动滚动面板后轻微滚动页面就被立刻拉回高亮项。
+        if (activeChanged) {
+          keepActiveItemVisible(activeItem);
+        }
       };
       var syncGroupNav = function () {
         var visibleNamedCount = 0;
@@ -2046,9 +2055,9 @@
         var shouldShow = visibleNamedCount > 0;
         groupNav.hidden = !shouldShow;
         groupNavToggle.hidden = !shouldShow;
-        updateActiveGroup();
-        // 可见分组变化会改变面板自适应宽度，需要同步重算横向位置。
+        // 先按当前可见项更新面板尺寸与位置，再同步高亮并居中。
         positionGroupNav();
+        updateActiveGroup();
       };
       var scrollToGroup = function (item) {
         var target = groupTargetForNavItem(item);
@@ -2109,9 +2118,9 @@
         syncGroupNavScrollTick = true;
         window.requestAnimationFrame(function () {
           syncGroupNavScrollTick = false;
-          updateActiveGroup();
-          // “回到顶部”按钮在滚动中显隐会改变按钮组高度，需要同步面板位置。
+          // 先更新面板位置与可用高度，再按新尺寸计算高亮并居中。
           positionGroupNav();
+          updateActiveGroup();
         });
       }, { passive: true });
       var handleGroupNavResize = function () {
@@ -2123,7 +2132,7 @@
         }
         applyGroupNavDefault();
         syncGroupNav();
-        positionGroupNav();
+        keepActiveItemVisible(groupNav.querySelector('.server-group-nav-item.is-active'));
       };
       window.addEventListener('resize', handleGroupNavResize);
       // 悬浮按钮横纵偏移变化后立即重算面板位置，避免按钮已经移动而面板仍停在原处。
@@ -2139,7 +2148,10 @@
       // 监听两者尺寸变化，保证面板紧跟按钮组并同步重算横向位置。
       if (typeof ResizeObserver === 'function') {
         var groupNavStack = document.querySelector(options.fabStackSelector);
-        var groupNavPositionObserver = new ResizeObserver(positionGroupNav);
+        var groupNavPositionObserver = new ResizeObserver(function () {
+          positionGroupNav();
+          keepActiveItemVisible(groupNav.querySelector('.server-group-nav-item.is-active'));
+        });
         if (groupNavStack) {
           groupNavPositionObserver.observe(groupNavStack);
         }
