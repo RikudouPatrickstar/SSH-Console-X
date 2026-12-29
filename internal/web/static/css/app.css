@@ -933,7 +933,7 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 }
 
-/* 悬浮底色绘制在单元格上，便于桌面端表格底部的圆角单元格裁剪背景。 */
+/* 悬浮底色绘制在单元格上，便于桌面端行级圆角卡片完整显示悬浮底色。 */
 .data-table tbody tr:not(.server-group-row):hover > td {
   background: #fafcff;
 }
@@ -999,7 +999,7 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 /* 分组标题胶囊：沿用项目页分组胶囊的浅蓝底与深蓝字，宽度随分组名收缩，
-   名称过长时省略号截断；数量改为胶囊内的小计数点。 */
+   名称过长时省略号截断，数量显示为胶囊内的小计数点。 */
 .server-group-pill {
   display: inline-flex;
   align-items: center;
@@ -1276,8 +1276,8 @@ input[type="search"]::-webkit-search-results-decoration {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
-  /* 仅当前分组标题由脚本标记 .is-stuck 后吸顶，背景透明无遮罩；条目从标题后方
-     自然穿过（与项目页分组一致），透明标题行不拦截下方条目的点击。 */
+  /* 仅当前分组标题由脚本标记 .is-stuck 后吸顶，背景透明无遮罩，条目从标题后方
+     自然穿过，透明标题行不拦截下方条目的点击。 */
   .server-table-card #server-table tbody.server-group tr.server-group-row.is-stuck td {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
@@ -5321,11 +5321,11 @@ body.terminal-body .modal .modal-close:focus-visible {
 
   #server-table .server-group-row td {
     display: block;
-    /* 左侧与下方条目卡片内的复选框对齐（卡片 10px 外边距 + 1px 边框 + 14px 内边距）。 */
+    /* 左侧与下方条目卡片内的复选框对齐（卡片 10px 外边距 + 1px 边框 + 14px 内边距） */
     padding: 4px 14px 0 25px;
   }
 
-  /* 重命名按钮保持 26px 视觉尺寸，用伪元素把移动端点击热区扩大到 34px。 */
+  /* 重命名按钮保持 26px 视觉尺寸，用伪元素把移动端点击热区扩大到 34px */
   .server-group-rename-button {
     position: relative;
   }
@@ -5341,7 +5341,7 @@ body.terminal-body .modal .modal-close:focus-visible {
     overflow: visible;
   }
 
-  /* 移动端仅当前分组标题在 .is-stuck 时吸顶且无遮罩，吸附在顶栏与命令栏下方；
+  /* 移动端仅当前分组标题在 .is-stuck 时吸顶且无遮罩，吸附在顶栏与命令栏下方，
      透明标题行不拦截下方条目的点击。 */
   #server-table tbody.server-group tr.server-group-row.is-stuck {
     position: sticky;

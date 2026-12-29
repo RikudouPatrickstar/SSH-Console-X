@@ -2109,8 +2109,8 @@
         }
         var stickyOffset = getGroupStickyOffset();
         var activeIndex = 0;
-        // 高亮只跟随真正滚动到吸顶线以下的分组；末尾分组即使因页面底部留白滚不到吸顶线，
-        // 也不强行跳到最后一个，避免滚动到底部时高亮跳项。点击这些分组仍可正常跳转。
+        // 高亮只跟随滚到吸顶线以下的分组，末尾滚不到吸顶线的分组不强行跳到最后一个，
+        // 避免滚动到底时高亮跳项，点击这些分组仍可正常跳转。
         visibleTargets.forEach(function (target, index) {
           if (target && target.getBoundingClientRect().top <= stickyOffset + 1) {
             activeIndex = index;

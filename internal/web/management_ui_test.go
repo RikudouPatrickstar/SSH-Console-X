@@ -270,7 +270,7 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 }
 
 // TestServerGroupSearchFilterLayout 验证服务器搜索过滤后隐藏空分组，
-// 并通过显式 class 为首尾可见分组应用圆角与间距，桌面端同样不回归。
+// 并为首个可见分组标记间距 class，避免隐藏分组影响间距。
 func TestServerGroupSearchFilterLayout(t *testing.T) {
 	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
 	if err != nil {
