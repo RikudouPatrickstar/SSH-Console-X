@@ -15,8 +15,10 @@
       <span class="search-icon" aria-hidden="true">⌕</span>
       <input type="search" id="server-search" placeholder="搜索名称、分组、地址、账号或备注…" autocomplete="off" aria-label="搜索服务器">
     </div>
+    <label class="mobile-select-all"><input type="checkbox" id="server-select-all-mobile" aria-label="全选当前搜索结果"><span>全选</span></label>
     <span class="count-label selection-count" id="server-selection-count" aria-live="polite">已选 0 / {{len .Servers}}</span>
     <button type="button" class="selection-clear-button" id="clear-server-selection" title="清空已选服务器" hidden>清空选择</button>
+    <button type="button" class="mobile-metrics-refresh-button" id="mobile-metrics-refresh-button" aria-label="刷新资源使用率" title="立即重新检测异常服务器与失败磁盘"><svg class="metrics-refresh-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"></path><path d="M13.5 2.8v2.6h-2.6"></path></svg><span>刷新资源</span></button>
   </div>
   <div class="page-actions server-command-actions">
     {{if and .User.IsAdmin .Projects}}<button type="button" id="batch-export-button" class="btn btn-secondary" disabled>批量导出</button>{{end}}

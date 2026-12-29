@@ -378,7 +378,12 @@
     if (!projectID) {
       return;
     }
-    var refreshButton = document.getElementById('metrics-refresh-button');
+    var refreshButtons = [
+      document.getElementById('metrics-refresh-button'),
+      document.getElementById('mobile-metrics-refresh-button')
+    ].filter(function (button) {
+      return button !== null;
+    });
     var endpoint = '/api/projects/' + encodeURIComponent(projectID) + '/metrics';
     var timer = null;
     var inFlight = false;
@@ -434,10 +439,10 @@
         timer = null;
       }
       inFlight = true;
-      if (refreshButton) {
-        refreshButton.disabled = true;
-        refreshButton.classList.add('is-loading');
-      }
+      refreshButtons.forEach(function (button) {
+        button.disabled = true;
+        button.classList.add('is-loading');
+      });
       var url = endpoint + (force ? '?refresh=1' : '');
       fetch(url, {
         method: 'GET',
@@ -464,10 +469,10 @@
       }).then(function () {
         var finish = function () {
           inFlight = false;
-          if (refreshButton) {
-            refreshButton.disabled = false;
-            refreshButton.classList.remove('is-loading');
-          }
+          refreshButtons.forEach(function (button) {
+            button.disabled = false;
+            button.classList.remove('is-loading');
+          });
           if (pendingForce && !stopped) {
             pendingForce = false;
             fetchMetrics(true);
@@ -475,7 +480,7 @@
         };
         var reducedMotion = typeof window.matchMedia === 'function' &&
           window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (!refreshButton || reducedMotion) {
+        if (refreshButtons.length === 0 || reducedMotion) {
           finish();
           return;
         }
@@ -491,8 +496,8 @@
       });
     };
 
-    if (refreshButton) {
-      var refreshIcon = refreshButton.querySelector('svg');
+    refreshButtons.forEach(function (button) {
+      var refreshIcon = button.querySelector('svg');
       if (refreshIcon) {
         refreshIcon.addEventListener('animationiteration', function () {
           if (pendingFinish) {
@@ -502,10 +507,10 @@
           }
         });
       }
-      refreshButton.addEventListener('click', function () {
+      button.addEventListener('click', function () {
         fetchMetrics(true);
       });
-    }
+    });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') {
         if (timer) {
@@ -1338,6 +1343,7 @@
     // 服务器批量选择：支持多选、全选当前搜索结果并按配置限制最大终端数
     var batchButton = document.getElementById('batch-open-button');
     var selectAllCheckbox = document.getElementById('server-select-all');
+    var mobileSelectAllCheckbox = document.getElementById('server-select-all-mobile');
     var serverSearchInput = document.getElementById('server-search');
     var selectionCount = document.getElementById('server-selection-count');
     var clearSelectionButton = document.getElementById('clear-server-selection');
@@ -1382,11 +1388,14 @@
       if (clearSelectionButton) {
         clearSelectionButton.hidden = checkedCount === 0;
       }
-      if (selectAllCheckbox) {
-        selectAllCheckbox.checked = visibleCheckboxes.length > 0 && visibleChecked === visibleCheckboxes.length;
-        selectAllCheckbox.indeterminate = visibleChecked > 0 && visibleChecked < visibleCheckboxes.length;
-        selectAllCheckbox.disabled = visibleCheckboxes.length === 0;
-      }
+      [selectAllCheckbox, mobileSelectAllCheckbox].forEach(function (checkbox) {
+        if (!checkbox) {
+          return;
+        }
+        checkbox.checked = visibleCheckboxes.length > 0 && visibleChecked === visibleCheckboxes.length;
+        checkbox.indeterminate = visibleChecked > 0 && visibleChecked < visibleCheckboxes.length;
+        checkbox.disabled = visibleCheckboxes.length === 0;
+      });
       // 同步每个分组标题上的选择框状态，仅统计当前搜索可见的服务器。
       groupCheckboxes.forEach(function (groupCheckbox) {
         var group = groupCheckbox.closest('tbody.server-group');
@@ -1414,13 +1423,21 @@
         updateBatchSelection();
       });
     });
+    var toggleVisibleServers = function (sourceCheckbox) {
+      var visibleCheckboxes = serverCheckboxes.filter(isServerRowVisible);
+      visibleCheckboxes.forEach(function (checkbox) {
+        checkbox.checked = sourceCheckbox.checked;
+      });
+      updateBatchSelection();
+    };
     if (selectAllCheckbox) {
       selectAllCheckbox.addEventListener('change', function () {
-        var visibleCheckboxes = serverCheckboxes.filter(isServerRowVisible);
-        visibleCheckboxes.forEach(function (checkbox) {
-          checkbox.checked = selectAllCheckbox.checked;
-        });
-        updateBatchSelection();
+        toggleVisibleServers(selectAllCheckbox);
+      });
+    }
+    if (mobileSelectAllCheckbox) {
+      mobileSelectAllCheckbox.addEventListener('change', function () {
+        toggleVisibleServers(mobileSelectAllCheckbox);
       });
     }
     groupCheckboxes.forEach(function (groupCheckbox) {
