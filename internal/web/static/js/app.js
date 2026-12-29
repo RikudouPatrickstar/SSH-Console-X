@@ -2010,42 +2010,15 @@
         if (!visibleTargets.length) {
           return;
         }
-        var scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
-        var viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-        var maxScroll = Math.max(0, document.documentElement.scrollHeight - viewportHeight);
         var stickyOffset = getGroupStickyOffset();
         var activeIndex = 0;
-        if (maxScroll > 2) {
-          // 计算每个分组标题吸顶到顶部时对应的页面滚动位置。
-          var thresholds = visibleTargets.map(function (target, index) {
-            if (!target) {
-              return null;
-            }
-            return target.getBoundingClientRect().top + scrollTop - stickyOffset;
-          });
-          // 末尾若干分组受页面底部留白限制，标题永远到不了吸顶线；
-          // 把这些到不了的阈值均匀压缩到最后一段可滚动区间，让末尾分组也能逐项高亮，
-          // 同时不必额外增加页面底部高度。
-          var lastReachableIndex = -1;
-          thresholds.forEach(function (threshold, index) {
-            if (threshold !== null && threshold <= maxScroll) {
-              lastReachableIndex = index;
-            }
-          });
-          var unreachableCount = thresholds.length - 1 - lastReachableIndex;
-          if (unreachableCount > 0) {
-            var baseThreshold = lastReachableIndex >= 0 ? thresholds[lastReachableIndex] : 0;
-            var span = Math.max(0, maxScroll - baseThreshold);
-            for (var step = 1; step <= unreachableCount; step++) {
-              thresholds[lastReachableIndex + step] = baseThreshold + (span * step) / unreachableCount;
-            }
+        // 高亮只跟随真正滚动到吸顶线以下的分组；末尾分组即使因页面底部留白滚不到吸顶线，
+        // 也不强行跳到最后一个，避免滚动到底部时高亮跳项。点击这些分组仍可正常跳转。
+        visibleTargets.forEach(function (target, index) {
+          if (target && target.getBoundingClientRect().top <= stickyOffset + 1) {
+            activeIndex = index;
           }
-          thresholds.forEach(function (threshold, index) {
-            if (threshold !== null && threshold <= scrollTop + 1) {
-              activeIndex = index;
-            }
-          });
-        }
+        });
         var activeItem = visibleItems[activeIndex];
         groupNavItems.forEach(function (item) {
           var active = item === activeItem;
