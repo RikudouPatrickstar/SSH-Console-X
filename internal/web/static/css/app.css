@@ -1270,6 +1270,16 @@ input[type="search"]::-webkit-search-results-decoration {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
+  /* 分组标题吸顶但不铺任何遮罩：只让选框、胶囊和重命名笔悬浮，条目从后方滚过；
+     每个分组为独立 tbody，当前分组滚完后标题自动离开，不会与下一组重叠。 */
+  .server-table-card #server-table tbody.server-group tr.server-group-row td {
+    position: sticky;
+    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
+    z-index: 9;
+    background: transparent;
+    border-top: none;
+    box-shadow: none;
+  }
 }
 
 /* ===== 右下角悬浮按钮 ===== */
@@ -5342,6 +5352,19 @@ body.terminal-body .modal .modal-close:focus-visible {
   /* 卡片改为 overflow: visible 后不再被外层裁剪，移动端条目直接落在页面底色上。 */
   .server-table-card.table-card {
     overflow: visible;
+  }
+
+  /* 移动端分组标题同样吸顶且无遮罩，吸附在顶栏与命令栏下方。 */
+  #server-table tbody.server-group tr.server-group-row {
+    position: sticky;
+    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
+    z-index: 9;
+  }
+
+  #server-table tbody.server-group tr.server-group-row td {
+    background: transparent;
+    border-top: none;
+    box-shadow: none;
   }
 
   #server-table tr.server-row {

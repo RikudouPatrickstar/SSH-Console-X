@@ -144,9 +144,9 @@ func TestServerTableCompactDesktopLayout(t *testing.T) {
 	}
 }
 
-// TestServerGroupHeaderFollowsListFlow 验证服务器分组标题不吸顶、不铺遮罩，
-// 随列表滚动自然消失，避免与下方服务器条目重叠；桌面表头保持白底圆角长条。
-func TestServerGroupHeaderFollowsListFlow(t *testing.T) {
+// TestServerGroupHeaderStickyWithoutMask 验证服务器分组标题吸顶生效且完全无遮罩，
+// 只显示选框、胶囊与重命名笔，滚过的分组自动离开不残留。
+func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
 	if err != nil {
 		t.Fatalf("读取样式失败：%v", err)
@@ -165,6 +165,23 @@ func TestServerGroupHeaderFollowsListFlow(t *testing.T) {
 		"display: inline-flex;",
 		"background: transparent;",
 	)
+	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group tr.server-group-row td",
+		"position: sticky;",
+		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));",
+		"z-index: 9;",
+		"background: transparent;",
+		"box-shadow: none;",
+	)
+	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row",
+		"position: sticky;",
+		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
+		"z-index: 9;",
+	)
+	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row td",
+		"background: transparent;",
+		"border-top: none;",
+		"box-shadow: none;",
+	)
 	requireCSSRule(t, css, ".server-table-card #server-table thead th",
 		"background: var(--surface);",
 		"border-top: 1px solid var(--border);",
@@ -180,17 +197,6 @@ func TestServerGroupHeaderFollowsListFlow(t *testing.T) {
 		"background: var(--primary-soft);",
 		"border-radius: 999px;",
 	)
-	for _, selector := range []string{
-		"#server-table tbody.server-group tr.server-group-row",
-		"#server-table tbody.server-group tr.server-group-row td",
-		".server-table-card #server-table tbody.server-group tr.server-group-row td",
-	} {
-		for _, body := range findCSSRuleBodies(css, selector) {
-			if strings.Contains(body, "position: sticky") {
-				t.Fatalf("服务器分组标题不应吸顶，避免遮挡下方条目：%s => %s", selector, body)
-			}
-		}
-	}
 }
 
 // TestServerGroupSearchFilterLayout 验证服务器搜索过滤后隐藏空分组，
