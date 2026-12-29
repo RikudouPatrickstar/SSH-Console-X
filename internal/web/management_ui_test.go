@@ -159,9 +159,19 @@ func TestServerGroupStickyMobile(t *testing.T) {
 		"z-index: 9;",
 	)
 	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row td",
-		"background: var(--bg);",
+		"background: transparent;",
 		"border-top: none;",
-		"box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.22);",
+		"box-shadow: none;",
+	)
+	requireCSSRule(t, css, ".server-group-head",
+		"display: inline-flex;",
+		"background: var(--bg);",
+		"border-radius: 999px;",
+	)
+	requireCSSRule(t, css, ".server-table-card #server-table thead th",
+		"background: var(--surface);",
+		"border-top: 1px solid var(--border);",
+		"border-bottom: 1px solid var(--border);",
 	)
 	requireCSSRule(t, css, "#server-table tr.server-row",
 		"margin: 0 10px 8px;",

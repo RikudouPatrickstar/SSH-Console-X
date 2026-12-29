@@ -877,6 +877,26 @@ input[type="search"]::-webkit-search-results-decoration {
   box-shadow: none;
 }
 
+/* 服务器列表表头做成白底圆角长条，与搜索栏风格一致。 */
+.server-table-card #server-table thead th {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.server-table-card #server-table thead th:first-child {
+  border-left: 1px solid var(--border);
+  border-top-left-radius: 12px;
+  border-bottom-left-radius: 12px;
+}
+
+.server-table-card #server-table thead th:last-child {
+  border-right: 1px solid var(--border);
+  border-top-right-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
 .data-table th {
   padding: 12px 18px;
   text-align: left;
@@ -959,14 +979,8 @@ input[type="search"]::-webkit-search-results-decoration {
 
 .server-group-row td {
   padding: 4px 18px 0;
-  background: var(--bg);
+  background: transparent;
   border-top: none;
-  border-bottom: none;
-}
-
-/* 服务器列表表头直接落在页面底色上，不再铺一条浅色底板；吸顶时用页面底色遮挡下方条目。 */
-.server-table-card #server-table thead th {
-  background: var(--bg);
   border-bottom: none;
 }
 
@@ -975,10 +989,14 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .server-group-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
+  padding: 4px 10px 4px 4px;
+  background: var(--bg);
+  border-radius: 999px;
 }
 
 /* 分组标题胶囊：沿用项目页分组胶囊的浅蓝底与深蓝字，宽度随分组名收缩，
@@ -1227,17 +1245,21 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 
   .server-table-card #server-table thead th {
-    background: var(--bg);
-    border-bottom: none;
-    box-shadow: 0 8px 10px -12px rgba(15, 23, 42, 0.22);
+    box-shadow: 0 1px 0 var(--border), 0 6px 12px -10px rgba(15, 23, 42, 0.2);
   }
 
-  .server-table-card #server-table thead th:first-child,
+  .server-table-card #server-table thead th:first-child {
+    border-top-left-radius: 12px;
+  }
+
+  .server-table-card #server-table thead th:last-child {
+    border-top-right-radius: 12px;
+  }
+
   .users-table-card #users-table thead th:first-child {
     border-top-left-radius: calc(var(--radius) - 1px);
   }
 
-  .server-table-card #server-table thead th:last-child,
   .users-table-card #users-table thead th:last-child {
     border-top-right-radius: calc(var(--radius) - 1px);
   }
@@ -1256,9 +1278,9 @@ input[type="search"]::-webkit-search-results-decoration {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
     z-index: 9;
-    background: var(--bg);
+    background: transparent;
     border-top: none;
-    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.22);
+    box-shadow: none;
   }
 }
 
@@ -5345,9 +5367,9 @@ body.terminal-body .modal .modal-close:focus-visible {
   }
 
   #server-table tbody.server-group tr.server-group-row td {
-    background: var(--bg);
+    background: transparent;
     border-top: none;
-    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.22);
+    box-shadow: none;
   }
 
   #server-table tr.server-row {
