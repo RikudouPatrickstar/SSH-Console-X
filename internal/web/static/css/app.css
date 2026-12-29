@@ -952,14 +952,10 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .server-group-row td {
-  padding: 9px 18px;
-  background: var(--surface-muted);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-
-.data-table tbody.server-group:first-of-type tr.server-group-row td {
+  padding: 4px 18px 0;
+  background: var(--surface);
   border-top: none;
+  border-bottom: none;
 }
 
 .data-table tbody tr.server-group-row:hover {
@@ -970,30 +966,68 @@ input[type="search"]::-webkit-search-results-decoration {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+/* 分组标题胶囊：沿用项目页分组胶囊的浅蓝底与深蓝字，宽度随分组名收缩，
+   名称过长时省略号截断；数量改为胶囊内的小计数点。 */
+.server-group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(100%, 420px);
+  height: 26px;
+  padding: 3px 10px;
+  color: #1d4ed8;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--primary-soft);
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 999px;
+}
+
+.server-group-pill.is-muted {
+  color: var(--text-secondary);
+  background: #f1f5f9;
+  border-color: var(--border);
 }
 
 .server-group-name {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .server-group-count {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
+.server-group-pill.is-muted .server-group-count {
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--muted);
+}
+
+/* 重命名按钮放在胶囊外侧，保持小尺寸幽灵按钮，不占整行权重。 */
 .server-group-rename-button {
-  margin-left: auto;
+  margin-left: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -1135,6 +1169,43 @@ input[type="search"]::-webkit-search-results-decoration {
     border-spacing: 0;
   }
 
+  /* 服务器列表每条服务器为独立圆角条目，行之间留 8px 间距。 */
+  .server-table-card #server-table {
+    border-spacing: 0 8px;
+  }
+
+  .server-table-card #server-table tbody tr.server-row > td {
+    background: #ffffff;
+    border-top: 1px solid #eef2f7;
+    border-bottom: 1px solid #eef2f7;
+  }
+
+  .server-table-card #server-table tbody tr.server-row > td:first-child {
+    border-left: 1px solid #eef2f7;
+    border-top-left-radius: 12px;
+    border-bottom-left-radius: 12px;
+  }
+
+  .server-table-card #server-table tbody tr.server-row > td:last-child {
+    border-right: 1px solid #eef2f7;
+    border-top-right-radius: 12px;
+    border-bottom-right-radius: 12px;
+  }
+
+  .server-table-card #server-table tbody tr.server-row:hover > td {
+    background: #fbfdff;
+    border-color: #cddcf7;
+  }
+
+  .server-table-card #server-table tbody tr.server-row:has(.server-select:checked) > td {
+    background: #f8fbff;
+    border-color: #bcd2f8;
+  }
+
+  .server-table-card #server-table tbody tr.server-row:has(.server-select:checked) > td:first-child {
+    box-shadow: inset 3px 0 0 #3b82f6;
+  }
+
   .server-table-card #server-table thead th,
   .users-table-card #users-table thead th {
     position: sticky;
@@ -1153,29 +1224,23 @@ input[type="search"]::-webkit-search-results-decoration {
     border-top-right-radius: calc(var(--radius) - 1px);
   }
 
-  /* 卡片改为 overflow: visible 后底部不再自动裁剪，补上末行首尾单元格圆角，
-     避免悬浮背景盖住卡片下方圆角。搜索过滤后由脚本标记最后一个可见分组及末行，
-     避免 :last-of-type 落到已隐藏的分组上。 */
-  .server-table-card #server-table tbody:last-of-type > tr:last-child > td:first-child,
-  .server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:first-child,
   .users-table-card #users-table tbody:last-of-type > tr:last-child > td:first-child {
     border-bottom-left-radius: calc(var(--radius) - 1px);
   }
 
-  .server-table-card #server-table tbody:last-of-type > tr:last-child > td:last-child,
-  .server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:last-child,
   .users-table-card #users-table tbody:last-of-type > tr:last-child > td:last-child {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
-  /* 分组标题栏吸附在表头下方。每个分组为独立 tbody，滚动到下一组时由浏览器自动切换。 */
+  /* 分组标题吸附在表头下方。每个分组为独立 tbody，滚动到下一组时由浏览器自动切换；
+     吸顶底色与卡片一致，只保留胶囊标题与轻微投影，不再铺整行灰底。 */
   .server-table-card #server-table tbody.server-group tr.server-group-row td {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
     z-index: 9;
-    background: #eef2f7;
+    background: var(--surface);
     border-top: none;
-    box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);
+    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.28);
   }
 }
 
@@ -5224,7 +5289,7 @@ body.terminal-body .modal .modal-close:focus-visible {
   }
 
   #server-table tbody.server-group + tbody.server-group {
-    margin-top: 8px;
+    margin-top: 10px;
   }
 
   /* 首个可见分组前不应出现间距，避免搜索过滤隐藏前序分组后顶部多出空白。 */
@@ -5238,7 +5303,7 @@ body.terminal-body .modal .modal-close:focus-visible {
 
   #server-table .server-group-row td {
     display: block;
-    padding: 10px 14px;
+    padding: 4px 14px 0;
   }
 
   .server-group-rename-button {
@@ -5262,23 +5327,9 @@ body.terminal-body .modal .modal-close:focus-visible {
   }
 
   #server-table tbody.server-group tr.server-group-row td {
-    background: #eef2f7;
+    background: var(--surface);
     border-top: none;
-    box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);
-  }
-
-  /* 卡片放开通栏后手动补齐首尾行圆角，避免直角盖住卡片圆角。
-     搜索过滤后首尾可见分组由脚本显式标记 class，避免圆角作用在被隐藏的分组上。 */
-  #server-table tbody.server-group:first-of-type tr.server-group-row td,
-  #server-table tbody.server-group.is-first-visible tr.server-group-row td {
-    border-top-left-radius: calc(var(--radius) - 1px);
-    border-top-right-radius: calc(var(--radius) - 1px);
-  }
-
-  #server-table tbody.server-group:last-of-type tr.server-row:last-child,
-  #server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible {
-    border-bottom-left-radius: calc(var(--radius) - 1px);
-    border-bottom-right-radius: calc(var(--radius) - 1px);
+    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.28);
   }
 
   #server-table tr.server-row {
@@ -5290,16 +5341,29 @@ body.terminal-body .modal .modal-close:focus-visible {
       "actions actions actions";
     gap: 6px 10px;
     padding: 14px 14px 12px;
-    border-bottom: 1px solid #eef2f7;
+    margin: 0 10px 8px;
+    border: 1px solid #eef2f7;
+    border-radius: 12px;
     background: #ffffff;
+  }
+
+  #server-table tbody.server-group:last-of-type {
+    padding-bottom: 10px;
   }
 
   #server-table tr.server-row:last-child {
-    border-bottom: none;
+    margin-bottom: 0;
   }
 
   #server-table tr.server-row:hover {
-    background: #ffffff;
+    background: #fbfdff;
+    border-color: #cddcf7;
+  }
+
+  #server-table tr.server-row:has(.server-select:checked) {
+    background: #f8fbff;
+    border-color: #bcd2f8;
+    box-shadow: inset 3px 0 0 #3b82f6;
   }
 
   #server-table tr.server-row td {

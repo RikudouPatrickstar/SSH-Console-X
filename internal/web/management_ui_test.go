@@ -159,17 +159,19 @@ func TestServerGroupStickyMobile(t *testing.T) {
 		"z-index: 9;",
 	)
 	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row td",
-		"background: #eef2f7;",
+		"background: var(--surface);",
 		"border-top: none;",
-		"box-shadow: 0 1px 0 var(--border), 0 8px 12px -10px rgba(15, 23, 42, 0.32);",
+		"box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.28);",
 	)
-	requireCSSRule(t, css, "#server-table tbody.server-group.is-first-visible tr.server-group-row td",
-		"border-top-left-radius: calc(var(--radius) - 1px);",
-		"border-top-right-radius: calc(var(--radius) - 1px);",
+	requireCSSRule(t, css, "#server-table tr.server-row",
+		"margin: 0 10px 8px;",
+		"border: 1px solid #eef2f7;",
+		"border-radius: 12px;",
 	)
-	requireCSSRule(t, css, "#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible",
-		"border-bottom-left-radius: calc(var(--radius) - 1px);",
-		"border-bottom-right-radius: calc(var(--radius) - 1px);",
+	requireCSSRule(t, css, ".server-group-pill",
+		"height: 26px;",
+		"background: var(--primary-soft);",
+		"border-radius: 999px;",
 	)
 }
 
@@ -183,19 +185,18 @@ func TestServerGroupSearchFilterLayout(t *testing.T) {
 	css := string(cssRaw)
 	requireCSSRule(t, css, "[hidden]", "display: none !important;")
 	requireCSSRule(t, css, "#server-table tbody.server-group.is-first-visible", "margin-top: 0;")
-	requireCSSRule(t, css, "#server-table tbody.server-group.is-first-visible tr.server-group-row td",
-		"border-top-left-radius: calc(var(--radius) - 1px);",
-		"border-top-right-radius: calc(var(--radius) - 1px);",
+	requireCSSRule(t, css, ".server-table-card #server-table", "border-spacing: 0 8px;")
+	requireCSSRule(t, css, ".server-table-card #server-table tbody tr.server-row > td:first-child",
+		"border-top-left-radius: 12px;",
+		"border-bottom-left-radius: 12px;",
 	)
-	requireCSSRule(t, css, "#server-table tbody.server-group.is-last-visible tr.server-row.is-last-visible",
-		"border-bottom-left-radius: calc(var(--radius) - 1px);",
-		"border-bottom-right-radius: calc(var(--radius) - 1px);",
+	requireCSSRule(t, css, ".server-table-card #server-table tbody tr.server-row > td:last-child",
+		"border-top-right-radius: 12px;",
+		"border-bottom-right-radius: 12px;",
 	)
-	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:first-child",
-		"border-bottom-left-radius: calc(var(--radius) - 1px);",
-	)
-	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group.is-last-visible > tr.server-row.is-last-visible > td:last-child",
-		"border-bottom-right-radius: calc(var(--radius) - 1px);",
+	requireCSSRule(t, css, ".server-group-pill",
+		"background: var(--primary-soft);",
+		"border-radius: 999px;",
 	)
 
 	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")

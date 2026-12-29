@@ -1367,6 +1367,9 @@ func TestServerGroupingDisplayAndForm(t *testing.T) {
 	if !strings.Contains(production, `class="server-group-select"`) {
 		t.Fatalf("分组标题应提供全选分组内服务器的复选框：%s", production)
 	}
+	if !strings.Contains(production, `class="server-group-pill"`) || !strings.Contains(production, `title="2 台服务器">2</span>`) {
+		t.Fatalf("分组标题应使用紧凑胶囊并内置数量胶囊：%s", production)
+	}
 	database := groupBodies["数据库"]
 	if !strings.Contains(database, "Core DB") || !strings.Contains(database, "1 台服务器") || strings.Contains(database, "Alpha Web") {
 		t.Fatalf("数据库分组内容不正确：%s", database)
@@ -1374,6 +1377,9 @@ func TestServerGroupingDisplayAndForm(t *testing.T) {
 	ungrouped := groupBodies["未分组"]
 	if !strings.Contains(ungrouped, "Standalone") || !strings.Contains(ungrouped, "未分组") {
 		t.Fatalf("未分组内容不正确：%s", ungrouped)
+	}
+	if !strings.Contains(ungrouped, `class="server-group-pill is-muted"`) {
+		t.Fatalf("未分组标题应使用中性灰胶囊：%s", ungrouped)
 	}
 
 	// 新增服务器表单支持填写分组，保存时去除首尾空白并在编辑页面回填。

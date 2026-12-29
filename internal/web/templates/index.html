@@ -43,8 +43,10 @@
           <td colspan="7">
             <div class="server-group-head">
               <input type="checkbox" class="server-group-select" aria-label="选择分组 {{.Name}} 内全部服务器" title="选择分组内全部服务器">
-              <span class="server-group-name">{{.Name}}</span>
-              <span class="server-group-count">{{len .Servers}} 台服务器</span>
+              <span class="server-group-pill{{if eq .Name "未分组"}} is-muted{{end}}">
+                <span class="server-group-name" title="{{.Name}}">{{.Name}}</span>
+                <span class="server-group-count" title="{{len .Servers}} 台服务器">{{len .Servers}}</span>
+              </span>
               <button type="button" class="server-group-rename-button" data-group="{{.Name}}" aria-label="重命名分组 {{.Name}}" title="重命名分组">
                 <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M4 16h3.2L15.8 7.4a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L4 12.8V16Z"></path>
