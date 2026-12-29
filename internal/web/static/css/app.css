@@ -871,6 +871,12 @@ input[type="search"]::-webkit-search-results-decoration {
   min-width: 760px;
 }
 
+.server-table-card.table-card {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
 .data-table th {
   padding: 12px 18px;
   text-align: left;
@@ -953,8 +959,14 @@ input[type="search"]::-webkit-search-results-decoration {
 
 .server-group-row td {
   padding: 4px 18px 0;
-  background: var(--surface);
+  background: var(--bg);
   border-top: none;
+  border-bottom: none;
+}
+
+/* 服务器列表表头直接落在页面底色上，不再铺一条浅色底板；吸顶时用页面底色遮挡下方条目。 */
+.server-table-card #server-table thead th {
+  background: var(--bg);
   border-bottom: none;
 }
 
@@ -1176,18 +1188,18 @@ input[type="search"]::-webkit-search-results-decoration {
 
   .server-table-card #server-table tbody tr.server-row > td {
     background: #ffffff;
-    border-top: 1px solid #eef2f7;
-    border-bottom: 1px solid #eef2f7;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
   }
 
   .server-table-card #server-table tbody tr.server-row > td:first-child {
-    border-left: 1px solid #eef2f7;
+    border-left: 1px solid var(--border);
     border-top-left-radius: 12px;
     border-bottom-left-radius: 12px;
   }
 
   .server-table-card #server-table tbody tr.server-row > td:last-child {
-    border-right: 1px solid #eef2f7;
+    border-right: 1px solid var(--border);
     border-top-right-radius: 12px;
     border-bottom-right-radius: 12px;
   }
@@ -1214,6 +1226,12 @@ input[type="search"]::-webkit-search-results-decoration {
     box-shadow: 0 1px 0 var(--border), 0 6px 12px -10px rgba(15, 23, 42, 0.28);
   }
 
+  .server-table-card #server-table thead th {
+    background: var(--bg);
+    border-bottom: none;
+    box-shadow: 0 8px 10px -12px rgba(15, 23, 42, 0.22);
+  }
+
   .server-table-card #server-table thead th:first-child,
   .users-table-card #users-table thead th:first-child {
     border-top-left-radius: calc(var(--radius) - 1px);
@@ -1238,9 +1256,9 @@ input[type="search"]::-webkit-search-results-decoration {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
     z-index: 9;
-    background: var(--surface);
+    background: var(--bg);
     border-top: none;
-    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.28);
+    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.22);
   }
 }
 
@@ -5327,9 +5345,9 @@ body.terminal-body .modal .modal-close:focus-visible {
   }
 
   #server-table tbody.server-group tr.server-group-row td {
-    background: var(--surface);
+    background: var(--bg);
     border-top: none;
-    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.28);
+    box-shadow: 0 8px 12px -14px rgba(15, 23, 42, 0.22);
   }
 
   #server-table tr.server-row {
@@ -5342,7 +5360,7 @@ body.terminal-body .modal .modal-close:focus-visible {
     gap: 6px 10px;
     padding: 14px 14px 12px;
     margin: 0 10px 8px;
-    border: 1px solid #eef2f7;
+    border: 1px solid var(--border);
     border-radius: 12px;
     background: #ffffff;
   }
