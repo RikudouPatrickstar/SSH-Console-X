@@ -145,7 +145,6 @@ func TestProjectGroupUIStaticAssets(t *testing.T) {
 		".project-group[hidden] {",
 		".project-group-head {",
 		".project-group-name {",
-		".project-group .project-group-rename-button {",
 		"margin-left: 0;",
 		".project-sort {",
 		".project-sort-button {",
@@ -232,8 +231,9 @@ func TestProjectGroupHeadSticky(t *testing.T) {
 		"background: #f1f5f9;",
 		"border-color: var(--border);",
 	)
-	// 项目页重命名按钮必须保留双类选择器，才能覆盖窄屏通用的 34px 按钮规则。
-	requireCSSRule(t, css, ".project-group .project-group-rename-button",
+	// 项目页与服务器页共用同一个重命名笔按钮样式（透明幽灵按钮、26px、悬浮只变色），
+	// 不再保留项目页专属的双类覆盖规则。
+	requireCSSRule(t, css, ".server-group-rename-button",
 		"width: 26px;",
 		"height: 26px;",
 		"margin-left: 0;",
@@ -244,10 +244,9 @@ func TestProjectGroupHeadSticky(t *testing.T) {
 		"box-shadow: none;",
 		"color: var(--muted);",
 	)
-	requireCSSRule(t, css, ".server-group-rename-button",
-		"width: 34px;",
-		"height: 34px;",
-	)
+	if strings.Contains(css, ".project-group .project-group-rename-button") {
+		t.Fatalf("项目页重命名按钮不应保留专属覆盖规则，应与服务器页统一")
+	}
 	requireCSSRule(t, css, "html:has(.project-command-bar)",
 		"scroll-padding-top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--project-group-head-height, 40px) + 12px);",
 	)

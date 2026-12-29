@@ -548,8 +548,8 @@
     syncMonitorFields();
   }
 
-  // 服务器列表操作按钮：窄桌面按按钮数量均衡分行，宽桌面超过单行容量时同样均衡分行，
-  // 避免出现 3+1 或单个按钮拉满整行。
+  // 服务器分组标题吸顶：与项目页分组标题一致，只让标题里的复选框、胶囊与重命名笔
+  // 悬浮置顶（标题行透明、无背景条），条目自然从标题后方穿过，不做裁剪。
   function initServerGroupStickyHeaders() {
     var table = document.getElementById('server-table');
     if (!table) {
@@ -560,13 +560,6 @@
       return function () {};
     }
     var stickyTick = false;
-    var clippedRows = [];
-    var clearClippedRows = function () {
-      clippedRows.forEach(function (row) {
-        row.style.clipPath = '';
-      });
-      clippedRows = [];
-    };
     var update = function () {
       stickyTick = false;
       var line = 0;
@@ -604,38 +597,6 @@
         var headerRow = group.querySelector('tr.server-group-row');
         if (headerRow) {
           headerRow.classList.toggle('is-stuck', group === activeGroup);
-        }
-      });
-      clearClippedRows();
-      if (!activeGroup) {
-        return;
-      }
-      var activeHeader = activeGroup.querySelector('tr.server-group-row');
-      if (!activeHeader) {
-        return;
-      }
-      var mobileLayout = window.matchMedia
-        && window.matchMedia('(max-width: 900px)').matches;
-      var headerVisual = mobileLayout ? activeHeader : activeHeader.querySelector('td');
-      if (!headerVisual) {
-        return;
-      }
-      var headerRect = headerVisual.getBoundingClientRect();
-      // 标题尚未真正贴到吸顶线时不裁剪条目。
-      if (headerRect.top > line + 2) {
-        return;
-      }
-      var headerBottom = headerRect.bottom;
-      // 把滚到吸顶标题后方的条目顶部裁掉，避免条目内容从透明标题周围透出来造成重叠。
-      Array.prototype.forEach.call(activeGroup.querySelectorAll('tr.server-row'), function (row) {
-        if (row.hidden) {
-          return;
-        }
-        var rowRect = row.getBoundingClientRect();
-        if (rowRect.top < headerBottom && rowRect.bottom > line) {
-          var cut = Math.max(0, Math.min(rowRect.height, headerBottom - rowRect.top));
-          row.style.clipPath = 'inset(' + cut + 'px 0 0 0)';
-          clippedRows.push(row);
         }
       });
     };

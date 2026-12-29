@@ -991,10 +991,11 @@ input[type="search"]::-webkit-search-results-decoration {
 .server-group-head {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
   background: transparent;
+  pointer-events: auto;
 }
 
 /* 分组标题胶囊：沿用项目页分组胶囊的浅蓝底与深蓝字，宽度随分组名收缩，
@@ -1045,7 +1046,7 @@ input[type="search"]::-webkit-search-results-decoration {
   color: var(--muted);
 }
 
-/* 重命名按钮放在胶囊外侧，保持小尺寸幽灵按钮，不占整行权重。 */
+/* 重命名按钮放在胶囊外侧，与项目页分组标题的笔图标一致：透明幽灵按钮，悬浮只变色。 */
 .server-group-rename-button {
   margin-left: 0;
   display: inline-flex;
@@ -1054,9 +1055,10 @@ input[type="search"]::-webkit-search-results-decoration {
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 1px solid transparent;
+  border: none;
   border-radius: 999px;
   background: transparent;
+  box-shadow: none;
   color: var(--muted);
   cursor: pointer;
   flex-shrink: 0;
@@ -1064,9 +1066,10 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .server-group-rename-button:hover {
-  background: #e9eef6;
-  border-color: var(--border);
-  color: var(--text);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--primary);
 }
 
 .server-group-rename-button:focus-visible {
@@ -1270,8 +1273,8 @@ input[type="search"]::-webkit-search-results-decoration {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
-  /* 仅当前分组标题由脚本标记 .is-stuck 后吸顶，背景透明无遮罩；
-     滚过的分组标题回到文档流并消失，不会都堆在顶部互相重叠。 */
+  /* 仅当前分组标题由脚本标记 .is-stuck 后吸顶，背景透明无遮罩；条目从标题后方
+     自然穿过（与项目页分组一致），透明标题行不拦截下方条目的点击。 */
   .server-table-card #server-table tbody.server-group tr.server-group-row.is-stuck td {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
@@ -1279,6 +1282,7 @@ input[type="search"]::-webkit-search-results-decoration {
     background: transparent;
     border-top: none;
     box-shadow: none;
+    pointer-events: none;
   }
 }
 
@@ -1746,33 +1750,6 @@ html:has(.project-command-bar) {
   color: var(--text-secondary);
   background: #f1f5f9;
   border-color: var(--border);
-}
-
-/* 项目页重命名按钮：放在胶囊外侧，只保留一个笔图标，不画圆圈背景，仅覆盖项目页样式，
-   不影响服务器页的 .server-group-rename-button。用 .project-group 前缀提高优先级，
-   避免窄屏通用规则把它放大成 34px 的圆形按钮。 */
-.project-group .project-group-rename-button {
-  width: 26px;
-  height: 26px;
-  margin-left: 0;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-}
-
-.project-group .project-group-rename-button:hover {
-  background: transparent;
-  color: var(--primary);
-}
-
-.project-group .project-group-rename-button:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-  background: transparent;
-  color: var(--primary);
 }
 
 .project-grid {
@@ -5344,21 +5321,18 @@ body.terminal-body .modal .modal-close:focus-visible {
     padding: 4px 14px 0;
   }
 
-  .server-group-rename-button {
-    width: 34px;
-    height: 34px;
-  }
-
   /* 卡片改为 overflow: visible 后不再被外层裁剪，移动端条目直接落在页面底色上。 */
   .server-table-card.table-card {
     overflow: visible;
   }
 
-  /* 移动端仅当前分组标题在 .is-stuck 时吸顶且无遮罩，吸附在顶栏与命令栏下方。 */
+  /* 移动端仅当前分组标题在 .is-stuck 时吸顶且无遮罩，吸附在顶栏与命令栏下方；
+     透明标题行不拦截下方条目的点击。 */
   #server-table tbody.server-group tr.server-group-row.is-stuck {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
     z-index: 9;
+    pointer-events: none;
   }
 
   #server-table tbody.server-group tr.server-group-row.is-stuck td {

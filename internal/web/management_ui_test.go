@@ -163,7 +163,9 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 	)
 	requireCSSRule(t, css, ".server-group-head",
 		"display: inline-flex;",
+		"gap: 6px;",
 		"background: transparent;",
+		"pointer-events: auto;",
 	)
 	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group tr.server-group-row.is-stuck td",
 		"position: sticky;",
@@ -171,17 +173,41 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 		"z-index: 9;",
 		"background: transparent;",
 		"box-shadow: none;",
+		"pointer-events: none;",
 	)
 	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row.is-stuck",
 		"position: sticky;",
 		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
 		"z-index: 9;",
+		"pointer-events: none;",
 	)
 	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row.is-stuck td",
 		"background: transparent;",
 		"border-top: none;",
 		"box-shadow: none;",
 	)
+	// 与项目页分组标题共用同一套重命名笔按钮样式：透明幽灵按钮、悬浮只变色、固定 26px，
+	// 不再有项目页双类覆盖或窄屏 34px 放大规则。
+	requireCSSRule(t, css, ".server-group-rename-button",
+		"width: 26px;",
+		"height: 26px;",
+		"border: none;",
+		"background: transparent;",
+		"box-shadow: none;",
+		"color: var(--muted);",
+	)
+	requireCSSRule(t, css, ".server-group-rename-button:hover",
+		"background: transparent;",
+		"color: var(--primary);",
+	)
+	for _, body := range findCSSRuleBodies(css, ".server-group-rename-button") {
+		if strings.Contains(body, "width: 34px") {
+			t.Fatalf("重命名按钮不应再放大到 34px，应与项目页保持一致：%s", body)
+		}
+	}
+	if strings.Contains(css, ".project-group .project-group-rename-button") {
+		t.Fatalf("项目页重命名按钮应直接复用 .server-group-rename-button 样式，不再保留重复覆盖规则")
+	}
 	// 未标记 .is-stuck 的分组标题不能吸顶，否则所有滚过的分组标题都会堆在顶部重叠。
 	for _, selector := range []string{
 		"#server-table tbody.server-group tr.server-group-row",
@@ -218,13 +244,17 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 	for _, snippet := range []string{
 		"function initServerGroupStickyHeaders()",
 		"headerRow.classList.toggle('is-stuck', group === activeGroup);",
-		"row.style.clipPath = 'inset(' + cut + 'px 0 0 0)';",
-		"clearClippedRows();",
 		"var syncServerGroupSticky = initServerGroupStickyHeaders();",
 		"syncServerGroupSticky();",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("服务器分组标题吸顶脚本缺少单一当前分组逻辑：%s", snippet)
+		}
+	}
+	// 条目应像项目页一样自然从标题后方穿过，不再用 clip-path 整行裁剪。
+	for _, snippet := range []string{"clipPath", "clearClippedRows", "inset("} {
+		if strings.Contains(script, snippet) {
+			t.Fatalf("服务器分组标题吸顶脚本不应再裁剪条目：%s", snippet)
 		}
 	}
 }
