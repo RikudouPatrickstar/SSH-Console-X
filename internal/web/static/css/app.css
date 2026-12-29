@@ -816,33 +816,6 @@ input[type="search"]::-webkit-search-results-decoration {
   font-weight: 600;
 }
 
-.selection-clear-button {
-  flex-shrink: 0;
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--primary);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.selection-clear-button:hover {
-  background: var(--primary-soft);
-  border-color: #bfdbfe;
-  color: var(--primary-hover);
-}
-
-.selection-clear-button:focus-visible {
-  outline: 2px solid #60a5fa;
-  outline-offset: 2px;
-}
-
 .server-command-actions {
   flex-shrink: 0;
 }
@@ -4848,22 +4821,10 @@ body.terminal-body .modal .modal-close:focus-visible {
     max-width: none;
   }
 
-  /* 服务器命令栏：搜索独占首行，次行提供移动端全选、计数、清空与刷新资源入口。 */
+  /* 服务器命令栏：搜索独占首行，次行提供移动端全选、计数与刷新资源入口。 */
   .server-command-bar .server-command-controls .search-box {
     flex: 1 1 100%;
     min-width: 0;
-  }
-
-  .server-command-controls {
-    column-gap: 6px;
-  }
-
-  .server-command-controls .selection-count {
-    padding: 4px 9px;
-  }
-
-  .server-command-controls .selection-clear-button {
-    padding: 4px 8px;
   }
 
   .server-command-controls .mobile-select-all {

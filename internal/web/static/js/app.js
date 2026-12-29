@@ -1346,7 +1346,6 @@
     var mobileSelectAllCheckbox = document.getElementById('server-select-all-mobile');
     var serverSearchInput = document.getElementById('server-search');
     var selectionCount = document.getElementById('server-selection-count');
-    var clearSelectionButton = document.getElementById('clear-server-selection');
     var serverCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-select'));
     var groupCheckboxes = Array.prototype.slice.call(document.querySelectorAll('#server-table .server-group-select'));
     var maxBatchTabs = batchButton ? parseInt(batchButton.getAttribute('data-max-tabs') || '', 10) : 0;
@@ -1384,9 +1383,6 @@
         selectionCount.classList.toggle('has-selection', checkedCount > 0);
         selectionCount.title = '已选 ' + checkedCount + ' 台，共 ' + serverCheckboxes.length + ' 台服务器'
           + (keyword ? '，当前搜索显示 ' + visibleCheckboxes.length + ' 台' : '');
-      }
-      if (clearSelectionButton) {
-        clearSelectionButton.hidden = checkedCount === 0;
       }
       [selectAllCheckbox, mobileSelectAllCheckbox].forEach(function (checkbox) {
         if (!checkbox) {
@@ -1452,18 +1448,6 @@
         updateBatchSelection();
       });
     });
-    if (clearSelectionButton) {
-      clearSelectionButton.addEventListener('click', function () {
-        serverCheckboxes.forEach(function (checkbox) {
-          checkbox.checked = false;
-        });
-        updateBatchSelection();
-        // 清空按钮随之隐藏，把焦点移到搜索框避免键盘操作时焦点丢失。
-        if (serverSearchInput) {
-          serverSearchInput.focus();
-        }
-      });
-    }
     // 读取服务器行内的账号模板，供批量连接与单服务器连接共用
     var readServerAccountOptions = function (row) {
       var optionsTemplate = row ? row.querySelector('template.server-account-options') : null;

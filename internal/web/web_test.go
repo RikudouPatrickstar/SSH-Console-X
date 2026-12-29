@@ -620,7 +620,6 @@ func TestTerminalMultiTabPage(t *testing.T) {
 		`class="mobile-metrics-refresh-button"`,
 		`刷新资源`,
 		`id="server-selection-count"`,
-		`id="clear-server-selection"`,
 		`class="server-fab server-fab-add"`,
 		`href="/projects/` + project.ID + `/servers/new"`,
 		`id="back-to-top-button"`,
