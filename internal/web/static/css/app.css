@@ -1443,27 +1443,25 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 /* 列表页底部留出悬浮按钮空间，避免遮挡最后几行操作按钮。
-   大屏按钮上移时同步增加留白，滚动到底部仍完整露出列表末行与卡片圆角。
-   --group-nav-tail-space 由分组导航脚本在面板需要内部滚动时写入，
-   让最后一组标题也能滚到吸顶位置，避免末尾高亮直接跳到最后一个分组。 */
+   大屏按钮上移时同步增加留白，滚动到底部仍完整露出列表末行与卡片圆角。 */
 body:has(.server-fab-stack) .page {
-  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 86px + var(--group-nav-tail-space, 0px));
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 86px);
 }
 
 body:has(.fab-stack) .page {
-  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 78px + var(--group-nav-tail-space, 0px));
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 78px);
 }
 
 body:has(.fab-stack .server-fab-nav) .page {
-  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 134px + var(--group-nav-tail-space, 0px));
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 134px);
 }
 
 body:has(.fab-stack .fab-add) .page {
-  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 134px + var(--group-nav-tail-space, 0px));
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 134px);
 }
 
 body:has(.fab-stack .fab-add):has(.fab-stack .server-fab-nav) .page {
-  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 190px + var(--group-nav-tail-space, 0px));
+  padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 190px);
 }
 
 /* 键盘聚焦或锚点跳转时，避免目标被吸顶栏遮挡 */
