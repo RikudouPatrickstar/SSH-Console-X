@@ -83,7 +83,6 @@ h3 {
 .group-combobox-menu::-webkit-scrollbar,
 .account-picker-menu::-webkit-scrollbar,
 .custom-select-menu::-webkit-scrollbar,
-.server-group-nav::-webkit-scrollbar,
 .files-list::-webkit-scrollbar,
 .transfer-list::-webkit-scrollbar {
   width: 8px;
@@ -95,7 +94,6 @@ h3 {
 .group-combobox-menu::-webkit-scrollbar-track,
 .account-picker-menu::-webkit-scrollbar-track,
 .custom-select-menu::-webkit-scrollbar-track,
-.server-group-nav::-webkit-scrollbar-track,
 .files-list::-webkit-scrollbar-track,
 .transfer-list::-webkit-scrollbar-track {
   background: transparent;
@@ -106,7 +104,6 @@ h3 {
 .group-combobox-menu::-webkit-scrollbar-thumb,
 .account-picker-menu::-webkit-scrollbar-thumb,
 .custom-select-menu::-webkit-scrollbar-thumb,
-.server-group-nav::-webkit-scrollbar-thumb,
 .files-list::-webkit-scrollbar-thumb,
 .transfer-list::-webkit-scrollbar-thumb {
   border-radius: 999px;
@@ -118,7 +115,6 @@ h3 {
 .group-combobox-menu::-webkit-scrollbar-thumb:hover,
 .account-picker-menu::-webkit-scrollbar-thumb:hover,
 .custom-select-menu::-webkit-scrollbar-thumb:hover,
-.server-group-nav::-webkit-scrollbar-thumb:hover,
 .files-list::-webkit-scrollbar-thumb:hover,
 .transfer-list::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
@@ -1345,8 +1341,15 @@ input[type="search"]::-webkit-search-results-decoration {
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 18px 36px -18px rgba(15, 23, 42, 0.45);
-  scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  /* 分组很多时面板内部仍可滚动，但隐藏滚动条避免破坏浮层圆角外观；
+     滚轮或触控滚到尽头时不把滚动传递给页面。 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior: contain;
+}
+
+.server-group-nav::-webkit-scrollbar {
+  display: none;
 }
 
 /* 脚本计算出横向位置后改用 left 定位，实现宽屏左对齐、中等宽度连续滑动、窄屏右对齐。 */

@@ -1985,6 +1985,24 @@
           setGroupNavOpen(false);
         }
       });
+      // 分组很多时面板内部会出现滚动，把当前高亮分组滚入面板可视区，
+      // 让右侧悬浮菜单的高亮项始终跟得上页面浏览位置。只调整面板自身 scrollTop，不滚动页面。
+      var keepActiveItemVisible = function (item) {
+        if (!item || !groupNav.classList.contains('is-open') || groupNav.hidden) {
+          return;
+        }
+        var padding = 6;
+        var navRect = groupNav.getBoundingClientRect();
+        var itemRect = item.getBoundingClientRect();
+        if (navRect.height <= 0 || itemRect.height <= 0) {
+          return;
+        }
+        if (itemRect.top < navRect.top + padding) {
+          groupNav.scrollTop -= (navRect.top + padding) - itemRect.top;
+        } else if (itemRect.bottom > navRect.bottom - padding) {
+          groupNav.scrollTop += itemRect.bottom - (navRect.bottom - padding);
+        }
+      };
       var updateActiveGroup = function () {
         var visibleItems = groupNavItems.filter(isGroupNavItemVisible);
         var visibleTargets = visibleItems.map(groupTargetForNavItem);
@@ -2016,6 +2034,7 @@
             item.removeAttribute('aria-current');
           }
         });
+        keepActiveItemVisible(activeItem);
       };
       var syncGroupNav = function () {
         var visibleNamedCount = 0;

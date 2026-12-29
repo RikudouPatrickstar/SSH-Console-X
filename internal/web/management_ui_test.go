@@ -247,6 +247,10 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"max-width: min(240px, calc(100vw - 36px));",
 		"--safe-area-left: max(18px, env(safe-area-inset-left, 0px));",
 		"--safe-area-right: max(18px, env(safe-area-inset-right, 0px));",
+		"scrollbar-width: none;",
+		"overscroll-behavior: contain;",
+		".server-group-nav::-webkit-scrollbar {",
+		"display: none;",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("分组导航样式缺少自适应宽度或动态定位规则：%s", snippet)
@@ -281,6 +285,8 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"groupSelector: '#project-groups .project-group'",
 		"fabStackSelector: '.fab-stack'",
 		"commandBarSelector: '#project-command-bar'",
+		"var keepActiveItemVisible = function (item)",
+		"keepActiveItemVisible(activeItem);",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("分组导航脚本缺少布局或定位逻辑：%s", snippet)
