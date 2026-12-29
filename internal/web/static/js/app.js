@@ -550,6 +550,107 @@
 
   // 服务器列表操作按钮：窄桌面按按钮数量均衡分行，宽桌面超过单行容量时同样均衡分行，
   // 避免出现 3+1 或单个按钮拉满整行。
+  function initServerGroupStickyHeaders() {
+    var table = document.getElementById('server-table');
+    if (!table) {
+      return function () {};
+    }
+    var groups = Array.prototype.slice.call(table.querySelectorAll('tbody.server-group'));
+    if (!groups.length) {
+      return function () {};
+    }
+    var stickyTick = false;
+    var clippedRows = [];
+    var clearClippedRows = function () {
+      clippedRows.forEach(function (row) {
+        row.style.clipPath = '';
+      });
+      clippedRows = [];
+    };
+    var update = function () {
+      stickyTick = false;
+      var line = 0;
+      var header = document.querySelector('.app-header');
+      if (header) {
+        line += header.getBoundingClientRect().height;
+      }
+      var commandBar = document.getElementById('server-command-bar');
+      if (commandBar) {
+        line += commandBar.getBoundingClientRect().height;
+      }
+      var tableHead = table.querySelector('thead');
+      if (tableHead) {
+        var tableHeadHeight = tableHead.getBoundingClientRect().height;
+        if (tableHeadHeight > 0) {
+          line += tableHeadHeight;
+        }
+      }
+      // 根据各分组 tbody 的自然位置找出当前应吸顶的分组：tbody 不参与粘附，
+      // 不会像粘附中的标题单元格那样始终停在吸顶线，因此能准确判断分组是否已滚过。
+      var activeGroup = null;
+      groups.forEach(function (group) {
+        if (group.hidden) {
+          return;
+        }
+        var headerRow = group.querySelector('tr.server-group-row');
+        if (!headerRow || headerRow.hidden) {
+          return;
+        }
+        if (group.getBoundingClientRect().top <= line + 1) {
+          activeGroup = group;
+        }
+      });
+      groups.forEach(function (group) {
+        var headerRow = group.querySelector('tr.server-group-row');
+        if (headerRow) {
+          headerRow.classList.toggle('is-stuck', group === activeGroup);
+        }
+      });
+      clearClippedRows();
+      if (!activeGroup) {
+        return;
+      }
+      var activeHeader = activeGroup.querySelector('tr.server-group-row');
+      if (!activeHeader) {
+        return;
+      }
+      var mobileLayout = window.matchMedia
+        && window.matchMedia('(max-width: 900px)').matches;
+      var headerVisual = mobileLayout ? activeHeader : activeHeader.querySelector('td');
+      if (!headerVisual) {
+        return;
+      }
+      var headerRect = headerVisual.getBoundingClientRect();
+      // 标题尚未真正贴到吸顶线时不裁剪条目。
+      if (headerRect.top > line + 2) {
+        return;
+      }
+      var headerBottom = headerRect.bottom;
+      // 把滚到吸顶标题后方的条目顶部裁掉，避免条目内容从透明标题周围透出来造成重叠。
+      Array.prototype.forEach.call(activeGroup.querySelectorAll('tr.server-row'), function (row) {
+        if (row.hidden) {
+          return;
+        }
+        var rowRect = row.getBoundingClientRect();
+        if (rowRect.top < headerBottom && rowRect.bottom > line) {
+          var cut = Math.max(0, Math.min(rowRect.height, headerBottom - rowRect.top));
+          row.style.clipPath = 'inset(' + cut + 'px 0 0 0)';
+          clippedRows.push(row);
+        }
+      });
+    };
+    var schedule = function () {
+      if (stickyTick) {
+        return;
+      }
+      stickyTick = true;
+      window.requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return update;
+  }
+
   function initServerActionLayout() {
     var serverTable = document.getElementById('server-table');
     if (!serverTable) {
@@ -2713,8 +2814,11 @@
       uncheckHiddenServers();
       updateBatchSelection();
       syncServerGroupNav();
+      syncServerGroupSticky();
     });
+    var syncServerGroupSticky = initServerGroupStickyHeaders();
     syncServerGroupVisibility();
+    syncServerGroupSticky();
     bindCardSearch('project-search', '#project-groups .project-card', 'project-empty-search', 'project-count', '个项目', function () {
       // 分组内的项目全部被搜索过滤时隐藏整个分组及其悬浮导航条目。
       document.querySelectorAll('#project-groups .project-group').forEach(function (group) {

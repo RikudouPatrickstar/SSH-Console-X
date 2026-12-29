@@ -1270,9 +1270,9 @@ input[type="search"]::-webkit-search-results-decoration {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
-  /* 分组标题吸顶但不铺任何遮罩：只让选框、胶囊和重命名笔悬浮，条目从后方滚过；
-     每个分组为独立 tbody，当前分组滚完后标题自动离开，不会与下一组重叠。 */
-  .server-table-card #server-table tbody.server-group tr.server-group-row td {
+  /* 仅当前分组标题由脚本标记 .is-stuck 后吸顶，背景透明无遮罩；
+     滚过的分组标题回到文档流并消失，不会都堆在顶部互相重叠。 */
+  .server-table-card #server-table tbody.server-group tr.server-group-row.is-stuck td {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
     z-index: 9;
@@ -5354,14 +5354,14 @@ body.terminal-body .modal .modal-close:focus-visible {
     overflow: visible;
   }
 
-  /* 移动端分组标题同样吸顶且无遮罩，吸附在顶栏与命令栏下方。 */
-  #server-table tbody.server-group tr.server-group-row {
+  /* 移动端仅当前分组标题在 .is-stuck 时吸顶且无遮罩，吸附在顶栏与命令栏下方。 */
+  #server-table tbody.server-group tr.server-group-row.is-stuck {
     position: sticky;
     top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
     z-index: 9;
   }
 
-  #server-table tbody.server-group tr.server-group-row td {
+  #server-table tbody.server-group tr.server-group-row.is-stuck td {
     background: transparent;
     border-top: none;
     box-shadow: none;

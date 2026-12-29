@@ -165,23 +165,35 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 		"display: inline-flex;",
 		"background: transparent;",
 	)
-	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group tr.server-group-row td",
+	requireCSSRule(t, css, ".server-table-card #server-table tbody.server-group tr.server-group-row.is-stuck td",
 		"position: sticky;",
 		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));",
 		"z-index: 9;",
 		"background: transparent;",
 		"box-shadow: none;",
 	)
-	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row",
+	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row.is-stuck",
 		"position: sticky;",
 		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
 		"z-index: 9;",
 	)
-	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row td",
+	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row.is-stuck td",
 		"background: transparent;",
 		"border-top: none;",
 		"box-shadow: none;",
 	)
+	// 未标记 .is-stuck 的分组标题不能吸顶，否则所有滚过的分组标题都会堆在顶部重叠。
+	for _, selector := range []string{
+		"#server-table tbody.server-group tr.server-group-row",
+		"#server-table tbody.server-group tr.server-group-row td",
+		".server-table-card #server-table tbody.server-group tr.server-group-row td",
+	} {
+		for _, body := range findCSSRuleBodies(css, selector) {
+			if strings.Contains(body, "position: sticky") {
+				t.Fatalf("普通分组标题不应默认吸顶，只允许当前分组 .is-stuck 吸顶：%s => %s", selector, body)
+			}
+		}
+	}
 	requireCSSRule(t, css, ".server-table-card #server-table thead th",
 		"background: var(--surface);",
 		"border-top: 1px solid var(--border);",
@@ -197,6 +209,24 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 		"background: var(--primary-soft);",
 		"border-radius: 999px;",
 	)
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("读取脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"function initServerGroupStickyHeaders()",
+		"headerRow.classList.toggle('is-stuck', group === activeGroup);",
+		"row.style.clipPath = 'inset(' + cut + 'px 0 0 0)';",
+		"clearClippedRows();",
+		"var syncServerGroupSticky = initServerGroupStickyHeaders();",
+		"syncServerGroupSticky();",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("服务器分组标题吸顶脚本缺少单一当前分组逻辑：%s", snippet)
+		}
+	}
 }
 
 // TestServerGroupSearchFilterLayout 验证服务器搜索过滤后隐藏空分组，
