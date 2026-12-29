@@ -634,6 +634,16 @@ func TestTerminalMultiTabPage(t *testing.T) {
 			t.Fatalf("项目页缺少批量连接相关元素 %q", want)
 		}
 	}
+	// 已移除的清空选择控件不应再出现在服务器列表页。
+	for _, removed := range []string{
+		`id="clear-server-selection"`,
+		`class="selection-clear-button"`,
+		`清空选择`,
+	} {
+		if strings.Contains(body, removed) {
+			t.Fatalf("服务器列表页不应再包含已移除的清空选择控件：%s", removed)
+		}
+	}
 
 	// 多台服务器与重复目标应去重，并为每个标签生成独立终端会话令牌。
 	query := url.Values{"target": {

@@ -460,4 +460,5 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 		"display: inline-flex;", "margin-left: auto;", "height: 32px;", "padding: 0 9px;")
 	requireCSSRule(t, css, ".server-command-controls .mobile-metrics-refresh-button.is-loading svg",
 		"animation: metrics-refresh-spin 0.9s linear infinite;")
+	requireCSSRule(t, css, ".server-command-controls .mobile-metrics-refresh-button:hover:not(:disabled)", "border-color: #bfdbfe;")
 }
