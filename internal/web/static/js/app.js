@@ -1960,6 +1960,47 @@
         groupNav.style.setProperty('--server-group-nav-left', Math.round(alignedLeft) + 'px');
         groupNav.classList.add('is-horizontally-positioned');
       };
+      // 面板需要内部滚动时，为页面末尾补足可滚动留白，让最后一个分组标题也能滚到吸顶位置。
+      // 这样末尾分组的高亮会随滚动逐项推进，而不是在到达页面底部时被直接跳到最后一个。
+      var updateGroupNavTailSpace = function () {
+        var rootStyle = document.documentElement;
+        var currentTail = parseFloat(rootStyle.style.getPropertyValue('--group-nav-tail-space')) || 0;
+        var resetTail = function () {
+          if (currentTail > 0) {
+            rootStyle.style.setProperty('--group-nav-tail-space', '0px');
+          }
+        };
+        if (groupNav.hidden || !groupNav.classList.contains('is-open')) {
+          resetTail();
+          return;
+        }
+        if (groupNav.scrollHeight <= groupNav.clientHeight + 1) {
+          resetTail();
+          return;
+        }
+        var visibleItems = groupNavItems.filter(isGroupNavItemVisible);
+        if (!visibleItems.length) {
+          resetTail();
+          return;
+        }
+        var lastTarget = groupTargetForNavItem(visibleItems[visibleItems.length - 1]);
+        if (!lastTarget) {
+          resetTail();
+          return;
+        }
+        var scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        var stickyOffset = getGroupStickyOffset();
+        var lastTopAbsolute = lastTarget.getBoundingClientRect().top + scrollTop;
+        // 当前文档高度已包含已有留白，先还原为无留白时的高度，再计算还差多少像素。
+        var baseDocHeight = document.documentElement.scrollHeight - currentTail;
+        var neededTail = lastTopAbsolute - stickyOffset - (baseDocHeight - viewportHeight);
+        var desiredTail = Math.max(0, Math.ceil(neededTail) + 2);
+        if (Math.abs(desiredTail - currentTail) < 2) {
+          return;
+        }
+        rootStyle.style.setProperty('--group-nav-tail-space', desiredTail + 'px');
+      };
       var setGroupNavOpen = function (open) {
         groupNav.classList.toggle('is-open', open);
         groupNavToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -1968,6 +2009,7 @@
           // 同一页面上的悬浮面板互斥：通知其他面板收起，避免同时展开重叠。
           document.dispatchEvent(new CustomEvent('floating-panel-open', { detail: { source: options.navId } }));
         }
+        updateGroupNavTailSpace();
       };
       var applyGroupNavDefault = function () {
         if (groupNavUserToggled) {
@@ -2052,8 +2094,9 @@
         groupNav.hidden = !shouldShow;
         groupNavToggle.hidden = !shouldShow;
         updateActiveGroup();
-        // 可见分组变化会改变面板自适应宽度，需要同步重算横向位置。
+        // 可见分组变化会改变面板自适应宽度与是否溢出，需要同步重算横向位置和末尾留白。
         positionGroupNav();
+        updateGroupNavTailSpace();
       };
       var scrollToGroup = function (item) {
         var target = groupTargetForNavItem(item);
@@ -2144,11 +2187,19 @@
       // 监听两者尺寸变化，保证面板紧跟按钮组并同步重算横向位置。
       if (typeof ResizeObserver === 'function') {
         var groupNavStack = document.querySelector(options.fabStackSelector);
-        var groupNavPositionObserver = new ResizeObserver(positionGroupNav);
+        var groupNavPositionObserver = new ResizeObserver(function () {
+          positionGroupNav();
+          updateGroupNavTailSpace();
+        });
         if (groupNavStack) {
           groupNavPositionObserver.observe(groupNavStack);
         }
         groupNavPositionObserver.observe(groupNav);
+        // 列表行数、卡片高度或字体加载变化会改变末尾分组的可滚动距离，同步刷新留白。
+        var groupNavListParent = groupElements.length ? groupElements[0].parentElement : null;
+        if (groupNavListParent) {
+          groupNavPositionObserver.observe(groupNavListParent);
+        }
       }
       applyGroupNavDefault();
       syncGroupNav();

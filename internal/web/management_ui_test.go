@@ -251,6 +251,7 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"overscroll-behavior: contain;",
 		".server-group-nav::-webkit-scrollbar {",
 		"display: none;",
+		"--group-nav-tail-space, 0px",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("分组导航样式缺少自适应宽度或动态定位规则：%s", snippet)
@@ -279,7 +280,11 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"if (!isMobileGroupNav() || !groupNav.classList.contains('is-open'))",
 		"!isMobileGroupNav() || event.key !== 'Escape'",
 		"if (nowMobile !== groupNavMobileMode)",
-		"new ResizeObserver(positionGroupNav)",
+		"var groupNavPositionObserver = new ResizeObserver(function ()",
+		"groupNavListParent",
+		"var updateGroupNavTailSpace = function ()",
+		"rootStyle.style.setProperty('--group-nav-tail-space'",
+		"updateGroupNavTailSpace();",
 		"navId: 'project-group-nav'",
 		"toggleId: 'project-group-nav-toggle'",
 		"groupSelector: '#project-groups .project-group'",
@@ -355,8 +360,8 @@ func TestFloatingStackLargeScreenVerticalOffset(t *testing.T) {
 	for _, snippet := range []string{
 		"--safe-area-bottom: max(18px, env(safe-area-inset-bottom, 0px));",
 		"bottom: max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px));",
-		"padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 86px);",
-		"padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 78px);",
+		"padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 86px + var(--group-nav-tail-space, 0px));",
+		"padding-bottom: calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 78px + var(--group-nav-tail-space, 0px));",
 		"calc(max(var(--safe-area-bottom), var(--fab-stack-bottom-offset, 0px)) + 168px)",
 	} {
 		if !strings.Contains(css, snippet) {
