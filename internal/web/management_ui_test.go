@@ -270,6 +270,8 @@ func TestServerGroupNavInteractionAndPositioning(t *testing.T) {
 		"groupNav.style.setProperty('--server-group-nav-max-height'",
 		"var readSafeAreaInset = function (property, fallback)",
 		"groupNav.getBoundingClientRect().width",
+		"var getGroupNavTopBoundary = function ()",
+		"var topBoundary = getGroupNavTopBoundary() + 8;",
 		"var maxLeft = viewportWidth - safeRight - panelWidth;",
 		"var alignedLeft = Math.min(stackRect.left, maxLeft);",
 		"groupNav.style.setProperty('--server-group-nav-left'",

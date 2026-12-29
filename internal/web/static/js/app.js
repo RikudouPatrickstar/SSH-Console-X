@@ -1918,6 +1918,38 @@
         var value = parseFloat(rootStyle.getPropertyValue(property));
         return isNaN(value) ? fallback : value;
       };
+      // 计算面板顶部需要避开的实际边界：顶栏、命令栏与表头在滚动到顶部时可能尚未吸顶，
+      // 位置比吸顶偏移更靠下，需要按它们当前实际底边计算，避免面板被这些元素盖住。
+      var getGroupNavTopBoundary = function () {
+        var boundary = getGroupStickyOffset();
+        var header = document.querySelector('.app-header');
+        if (header) {
+          var headerRect = header.getBoundingClientRect();
+          if (headerRect.height > 0) {
+            boundary = Math.max(boundary, headerRect.bottom);
+          }
+        }
+        var commandBar = options.commandBarSelector
+          ? document.querySelector(options.commandBarSelector)
+          : null;
+        if (commandBar) {
+          var barRect = commandBar.getBoundingClientRect();
+          if (barRect.height > 0) {
+            boundary = Math.max(boundary, barRect.bottom);
+          }
+        }
+        var table = options.tableSelector
+          ? document.querySelector(options.tableSelector)
+          : null;
+        var tableHead = table ? table.querySelector('thead') : null;
+        if (tableHead) {
+          var headRect = tableHead.getBoundingClientRect();
+          if (headRect.height > 0) {
+            boundary = Math.max(boundary, headRect.bottom);
+          }
+        }
+        return boundary;
+      };
       var positionGroupNav = function () {
         // 按右下角悬浮按钮组的实际高度定位面板，保证“回到顶部”按钮显隐时面板始终只隔一个按钮间距。
         var fabStack = document.querySelector(options.fabStackSelector);
@@ -1931,7 +1963,9 @@
         var viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
         var gap = 10;
         var bottomOffset = viewportHeight - stackRect.top + gap;
-        var availableHeight = stackRect.top - gap - 12;
+        // 面板向上展开时需避开吸顶的顶栏、命令栏与表头，否则小屏分组较多时面板顶部会被它们盖住。
+        var topBoundary = getGroupNavTopBoundary() + 8;
+        var availableHeight = stackRect.top - gap - topBoundary;
         var maxHeight = Math.max(80, Math.min(viewportHeight * 0.5, availableHeight));
         groupNav.style.setProperty('--server-group-nav-bottom', Math.round(bottomOffset) + 'px');
         groupNav.style.setProperty('--server-group-nav-max-height', Math.round(maxHeight) + 'px');
