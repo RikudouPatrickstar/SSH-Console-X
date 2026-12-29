@@ -400,6 +400,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	index := string(indexRaw)
 	for _, snippet := range []string{
 		`class="th-metrics"`, `class="th-metrics-inner"`, `id="metrics-refresh-button"`, `class="metrics-refresh-icon"`, `aria-label="刷新资源使用率"`, `data-metrics-server`, `colspan="7"`,
+		`class="mobile-select-all"`, `id="server-select-all-mobile"`, `id="mobile-metrics-refresh-button"`, `class="mobile-metrics-refresh-button"`, `刷新资源`,
 		`aria-hidden="true"`, `class="metric-icon"`, `class="metric-bar"`, `class="metric-value"`, `class="metric-meta"`,
 		`metrics-status-text`, `metrics-stale-note`, `data-metrics-project`,
 	} {
@@ -428,6 +429,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	for _, snippet := range []string{
 		"function initResourceMetrics()", "METRICS_SPIN_CYCLE_MS", "animationiteration", "pollAfterSeconds", "refresh=1", "visibilitychange",
 		"data-metrics-server", "renderMetricsCell", "metric-meta", "initMonitorForm", "server-monitor-enabled",
+		"server-select-all-mobile", "mobile-metrics-refresh-button",
 	} {
 		if !strings.Contains(script, snippet) {
 			t.Fatalf("监控脚本缺少片段：%s", snippet)
@@ -442,9 +444,20 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 		".server-cell-metrics", ".metric-green", ".metric-yellow", ".metric-red",
 		".metrics-status", ".monitor-toggle", ".monitor-head-row", ".monitor-switch", "grid-area: metrics",
 		".th-metrics-inner", ".metrics-refresh-button", ".metrics-refresh-button.is-loading svg", "@keyframes metrics-refresh-spin", "prefers-reduced-motion",
+		".mobile-select-all", ".mobile-metrics-refresh-button",
 	} {
 		if !strings.Contains(css, snippet) {
 			t.Fatalf("监控样式缺少片段：%s", snippet)
 		}
 	}
+	requireCSSRule(t, css, ".mobile-select-all", "display: none;")
+	requireCSSRule(t, css, ".server-command-controls .mobile-select-all",
+		"display: inline-flex;", "align-items: center;", "gap: 6px;", "min-height: 32px;",
+		"font-size: 13px;", "font-weight: 600;", "color: var(--text-secondary);", "white-space: nowrap;", "cursor: pointer;")
+	requireCSSRule(t, css, ".server-command-bar .server-command-controls .search-box",
+		"flex: 1 1 100%;", "min-width: 0;")
+	requireCSSRule(t, css, ".server-command-controls .mobile-metrics-refresh-button",
+		"display: inline-flex;", "margin-left: auto;", "height: 32px;", "padding: 0 9px;")
+	requireCSSRule(t, css, ".server-command-controls .mobile-metrics-refresh-button.is-loading svg",
+		"animation: metrics-refresh-spin 0.9s linear infinite;")
 }
