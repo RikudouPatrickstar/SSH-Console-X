@@ -144,29 +144,26 @@ func TestServerTableCompactDesktopLayout(t *testing.T) {
 	}
 }
 
-// TestServerGroupStickyMobile 验证窄屏（<=900px）服务器列表分组标题同样吸顶。
-// 与桌面端保持一致，只是窄屏隐藏了表头，top 不再叠加 --list-thead-height。
-func TestServerGroupStickyMobile(t *testing.T) {
+// TestServerGroupHeaderFollowsListFlow 验证服务器分组标题不吸顶、不铺遮罩，
+// 随列表滚动自然消失，避免与下方服务器条目重叠；桌面表头保持白底圆角长条。
+func TestServerGroupHeaderFollowsListFlow(t *testing.T) {
 	cssRaw, err := fs.ReadFile(staticFiles, "static/css/app.css")
 	if err != nil {
 		t.Fatalf("读取样式失败：%v", err)
 	}
 	css := string(cssRaw)
-	requireCSSRule(t, css, ".server-table-card.table-card", "overflow: visible;")
-	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row",
-		"position: sticky;",
-		"top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));",
-		"z-index: 9;",
+	requireCSSRule(t, css, ".server-table-card.table-card",
+		"background: transparent;",
+		"border: 0;",
+		"box-shadow: none;",
 	)
-	requireCSSRule(t, css, "#server-table tbody.server-group tr.server-group-row td",
+	requireCSSRule(t, css, ".server-group-row td",
 		"background: transparent;",
 		"border-top: none;",
-		"box-shadow: none;",
 	)
 	requireCSSRule(t, css, ".server-group-head",
 		"display: inline-flex;",
-		"background: var(--bg);",
-		"border-radius: 999px;",
+		"background: transparent;",
 	)
 	requireCSSRule(t, css, ".server-table-card #server-table thead th",
 		"background: var(--surface);",
@@ -178,16 +175,22 @@ func TestServerGroupStickyMobile(t *testing.T) {
 		"border: 1px solid var(--border);",
 		"border-radius: 12px;",
 	)
-	requireCSSRule(t, css, ".server-table-card.table-card",
-		"background: transparent;",
-		"border: 0;",
-		"box-shadow: none;",
-	)
 	requireCSSRule(t, css, ".server-group-pill",
 		"height: 26px;",
 		"background: var(--primary-soft);",
 		"border-radius: 999px;",
 	)
+	for _, selector := range []string{
+		"#server-table tbody.server-group tr.server-group-row",
+		"#server-table tbody.server-group tr.server-group-row td",
+		".server-table-card #server-table tbody.server-group tr.server-group-row td",
+	} {
+		for _, body := range findCSSRuleBodies(css, selector) {
+			if strings.Contains(body, "position: sticky") {
+				t.Fatalf("服务器分组标题不应吸顶，避免遮挡下方条目：%s => %s", selector, body)
+			}
+		}
+	}
 }
 
 // TestServerGroupSearchFilterLayout 验证服务器搜索过滤后隐藏空分组，

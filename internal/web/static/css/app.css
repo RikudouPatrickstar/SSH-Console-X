@@ -994,9 +994,7 @@ input[type="search"]::-webkit-search-results-decoration {
   gap: 8px;
   min-width: 0;
   max-width: 100%;
-  padding: 4px 10px 4px 4px;
-  background: var(--bg);
-  border-radius: 999px;
+  background: transparent;
 }
 
 /* 分组标题胶囊：沿用项目页分组胶囊的浅蓝底与深蓝字，宽度随分组名收缩，
@@ -1272,16 +1270,6 @@ input[type="search"]::-webkit-search-results-decoration {
     border-bottom-right-radius: calc(var(--radius) - 1px);
   }
 
-  /* 分组标题吸附在表头下方。每个分组为独立 tbody，滚动到下一组时由浏览器自动切换；
-     吸顶底色与卡片一致，只保留胶囊标题与轻微投影，不再铺整行灰底。 */
-  .server-table-card #server-table tbody.server-group tr.server-group-row td {
-    position: sticky;
-    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px) + var(--list-thead-height, 44px));
-    z-index: 9;
-    background: transparent;
-    border-top: none;
-    box-shadow: none;
-  }
 }
 
 /* ===== 右下角悬浮按钮 ===== */
@@ -5351,25 +5339,9 @@ body.terminal-body .modal .modal-close:focus-visible {
     height: 34px;
   }
 
-  /* 卡片改为 overflow: visible 后底部不再自动裁剪，服务器列表移动端同样放开通栏，
-     使分组标题能相对视口吸顶。 */
+  /* 卡片改为 overflow: visible 后不再被外层裁剪，移动端条目直接落在页面底色上。 */
   .server-table-card.table-card {
     overflow: visible;
-  }
-
-  /* 移动端分组标题吸顶：吸附在顶栏与命令栏下方，直到该分组内容全部滚出视口。
-     窄屏无可见表头，不再叠加 --list-thead-height；背景不透明盖住下方卡片，
-     分隔阴影与桌面端一致。 */
-  #server-table tbody.server-group tr.server-group-row {
-    position: sticky;
-    top: calc(var(--app-header-height, 62px) + var(--list-bar-height, 58px));
-    z-index: 9;
-  }
-
-  #server-table tbody.server-group tr.server-group-row td {
-    background: transparent;
-    border-top: none;
-    box-shadow: none;
   }
 
   #server-table tr.server-row {
