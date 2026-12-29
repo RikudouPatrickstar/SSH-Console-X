@@ -4831,7 +4831,6 @@ body.terminal-body .modal .modal-close:focus-visible {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-left: 14px;
     min-height: 32px;
     color: var(--text-secondary);
     font-size: 13px;
@@ -5408,8 +5407,8 @@ body.terminal-body .modal .modal-close:focus-visible {
 
   #server-table .server-group-row td {
     display: block;
-    /* 左侧与下方条目卡片内的复选框对齐（卡片 10px 外边距 + 1px 边框 + 14px 内边距） */
-    padding: 4px 14px 0 25px;
+    /* 左侧与命令栏“全选”复选框对齐（命令栏 1px 边框 + 10px 内边距） */
+    padding: 4px 14px 0 11px;
   }
 
   /* 重命名按钮保持 26px 视觉尺寸，用伪元素把移动端点击热区扩大到 34px */

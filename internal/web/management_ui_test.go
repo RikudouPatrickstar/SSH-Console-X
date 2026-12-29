@@ -208,10 +208,10 @@ func TestServerGroupHeaderStickyWithoutMask(t *testing.T) {
 	if strings.Contains(css, ".project-group .project-group-rename-button") {
 		t.Fatalf("项目页重命名按钮应直接复用 .server-group-rename-button 样式，不再保留重复覆盖规则")
 	}
-	// 移动端分组标题左侧与条目卡片内复选框对齐，重命名笔保留 26px 视觉但用伪元素扩大热区。
+	// 移动端分组标题左侧与命令栏“全选”复选框对齐，重命名笔保留 26px 视觉但用伪元素扩大热区。
 	requireCSSRule(t, css, "#server-table .server-group-row td",
 		"display: block;",
-		"padding: 4px 14px 0 25px;",
+		"padding: 4px 14px 0 11px;",
 	)
 	requireCSSRule(t, css, ".server-group-rename-button::after",
 		"content: \"\";",

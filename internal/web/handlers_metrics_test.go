@@ -452,7 +452,7 @@ func TestMetricsTemplatesAndAssetsContainRequiredHooks(t *testing.T) {
 	}
 	requireCSSRule(t, css, ".mobile-select-all", "display: none;")
 	requireCSSRule(t, css, ".server-command-controls .mobile-select-all",
-		"display: inline-flex;", "align-items: center;", "gap: 6px;", "margin-left: 14px;", "min-height: 32px;",
+		"display: inline-flex;", "align-items: center;", "gap: 6px;", "min-height: 32px;",
 		"font-size: 13px;", "font-weight: 600;", "color: var(--text-secondary);", "white-space: nowrap;", "cursor: pointer;")
 	requireCSSRule(t, css, ".server-command-bar .server-command-controls .search-box",
 		"flex: 1 1 100%;", "min-width: 0;")
