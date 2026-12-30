@@ -41,6 +41,22 @@ type fakeSSHServer struct {
 	shellPID int
 	// execHandler 可接管 exec 请求（例如资源监控探测命令）；返回 handled=false 时回退到交互式 Shell。
 	execHandler func(command string) (stdout string, exitCode int, handled bool)
+	// acceptHook 可选回调，在接受 TCP 连接后、SSH 握手前调用，用于测试中控制建连时序。
+	acceptHook func(net.Conn)
+}
+
+// setAcceptHook 设置接受 TCP 连接后的测试钩子。
+func (f *fakeSSHServer) setAcceptHook(hook func(net.Conn)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.acceptHook = hook
+}
+
+// getAcceptHook 获取当前接受 TCP 连接后的测试钩子。
+func (f *fakeSSHServer) getAcceptHook() func(net.Conn) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.acceptHook
 }
 
 // setExecHandler 设置接管 exec 请求的回调。
@@ -111,7 +127,12 @@ func startFakeSSHServerUsers(t *testing.T, users map[string]string) *fakeSSHServ
 			if acceptErr != nil {
 				return
 			}
-			go handleFakeSSHConn(conn, serverConfig, fake)
+			go func(conn net.Conn) {
+				if hook := fake.getAcceptHook(); hook != nil {
+					hook(conn)
+				}
+				handleFakeSSHConn(conn, serverConfig, fake)
+			}(conn)
 		}
 	}()
 	t.Cleanup(func() {
@@ -322,9 +343,8 @@ func readWSOutputUntil(t *testing.T, conn *websocket.Conn, want string, timeout 
 	}
 }
 
-// openTestTerminal 使用指定登录会话建立终端 WebSocket，并等待连接成功消息。
-// sessionToken 为空时不注册终端上下文，非空时用于按会话或用户强制关闭测试。
-func openTestTerminal(t *testing.T, httpServer *httptest.Server, projectID, serverID, accountID, sessionID, sessionToken string) *websocket.Conn {
+// dialTestTerminal 使用指定登录会话发起终端 WebSocket 连接，不等待连接成功消息。
+func dialTestTerminal(t *testing.T, httpServer *httptest.Server, projectID, serverID, accountID, sessionID, sessionToken string) *websocket.Conn {
 	t.Helper()
 	query := url.Values{}
 	query.Set("project", projectID)
@@ -345,6 +365,14 @@ func openTestTerminal(t *testing.T, httpServer *httptest.Server, projectID, serv
 	t.Cleanup(func() {
 		_ = conn.Close()
 	})
+	return conn
+}
+
+// openTestTerminal 使用指定登录会话建立终端 WebSocket，并等待连接成功消息。
+// sessionToken 为空时不注册终端上下文，非空时用于按会话或用户强制关闭测试。
+func openTestTerminal(t *testing.T, httpServer *httptest.Server, projectID, serverID, accountID, sessionID, sessionToken string) *websocket.Conn {
+	t.Helper()
+	conn := dialTestTerminal(t, httpServer, projectID, serverID, accountID, sessionID, sessionToken)
 	readWSUntilText(t, conn, "connected", 5*time.Second)
 	return conn
 }
@@ -2698,6 +2726,143 @@ func TestTerminalWebSocketDisconnectsWhenSessionInvalidated(t *testing.T) {
 		t.Fatalf("会话失效后终端应提示并断开，实际：%s", message["message"])
 	}
 	assertTerminalClosed(t, conn, 5*time.Second)
+}
+
+// slowConnectGate 通过测试 SSH 服务的 acceptHook 控制建连时序：
+// 收到 accepted 表示终端已发起 SSH 连接，阻塞直到 release 关闭后才进行 SSH 握手。
+type slowConnectGate struct {
+	accepted chan struct{}
+	release  chan struct{}
+	accept   sync.Once
+	unblock  sync.Once
+}
+
+func newSlowConnectGate() *slowConnectGate {
+	return &slowConnectGate{
+		accepted: make(chan struct{}),
+		release:  make(chan struct{}),
+	}
+}
+
+func (g *slowConnectGate) hook(net.Conn) {
+	g.accept.Do(func() { close(g.accepted) })
+	<-g.release
+}
+
+func (g *slowConnectGate) unblockConnections() {
+	g.unblock.Do(func() { close(g.release) })
+}
+
+func TestTerminalClosesWhenRevokedDuringConnect(t *testing.T) {
+	cases := []struct {
+		name   string
+		revoke func(webServer *Server, user *config.User, session *auth.Session)
+	}{
+		{
+			name: "会话撤销",
+			revoke: func(webServer *Server, _ *config.User, session *auth.Session) {
+				webServer.sessions.Revoke(session.ID)
+			},
+		},
+		{
+			name: "按用户撤销",
+			revoke: func(webServer *Server, user *config.User, _ *auth.Session) {
+				webServer.sessions.RevokeByUser(user.ID)
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, fake, project, server := newTestStore(t, true)
+			gate := newSlowConnectGate()
+			fake.setAcceptHook(gate.hook)
+			t.Cleanup(gate.unblockConnections)
+
+			webServer, err := New(store)
+			if err != nil {
+				t.Fatalf("创建 Web 服务失败：%v", err)
+			}
+			defer webServer.Close()
+			httpServer := httptest.NewServer(webServer.Handler())
+			defer httpServer.Close()
+
+			user := store.UserByUsername("admin")
+			session, err := webServer.sessions.Create(user.ID)
+			if err != nil {
+				t.Fatalf("创建测试会话失败：%v", err)
+			}
+			conn := dialTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, session.ID, "ws-connect-revoke")
+
+			select {
+			case <-gate.accepted:
+			case <-time.After(5 * time.Second):
+				t.Fatal("终端未在预期时间内发起 SSH 连接")
+			}
+			// 终端已通过握手但尚未注册，此时显式撤销不会命中注册表回调，只能依靠撤销标记。
+			tc.revoke(webServer, user, session)
+			gate.unblockConnections()
+
+			message := readWSUntilText(t, conn, "error", 5*time.Second)
+			if message["message"] != terminalSessionRevokedMessage {
+				t.Fatalf("建连期间撤销应提示会话失效，实际：%s", message["message"])
+			}
+			assertTerminalClosed(t, conn, 5*time.Second)
+			webServer.terminals.waitEmpty(5 * time.Second)
+			webServer.terminals.mu.Lock()
+			remaining := len(webServer.terminals.byToken)
+			webServer.terminals.mu.Unlock()
+			if remaining != 0 {
+				t.Fatalf("建连期间撤销后终端注册表应为空，实际剩余 %d", remaining)
+			}
+		})
+	}
+}
+
+func TestTerminalContinuesWhenSessionIdleExpiredDuringConnect(t *testing.T) {
+	store, fake, project, server := newTestStore(t, true)
+	gate := newSlowConnectGate()
+	fake.setAcceptHook(gate.hook)
+	t.Cleanup(gate.unblockConnections)
+
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	// 使用较短会话有效期，验证终端建连期间登录会话空闲过期不会触发显式撤销关闭逻辑。
+	webServer.sessions = auth.NewManager(300 * time.Millisecond)
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	conn := dialTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, session.ID, "ws-connect-idle-expire")
+
+	select {
+	case <-gate.accepted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("终端未在预期时间内发起 SSH 连接")
+	}
+	if wait := time.Until(session.ExpiresAt); wait > 0 {
+		timer := time.NewTimer(wait + 20*time.Millisecond)
+		<-timer.C
+	}
+	if _, ok := webServer.sessions.Get(session.ID); ok {
+		t.Fatal("测试会话应已空闲过期")
+	}
+	gate.unblockConnections()
+
+	readWSUntilText(t, conn, "connected", 5*time.Second)
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo after-expire\r"}); err != nil {
+		t.Fatalf("向终端发送输入失败：%v", err)
+	}
+	output := readWSOutputUntil(t, conn, "echo:echo after-expire", 5*time.Second)
+	if !strings.Contains(output, "echo:echo after-expire") {
+		t.Fatalf("空闲过期不应关闭建连中的终端，实际输出：%q", output)
+	}
 }
 
 func TestTerminalContinuesAfterSessionDestroyed(t *testing.T) {

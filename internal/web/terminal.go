@@ -443,6 +443,12 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			s.terminals.unregister(tctx)
 			tctx.shutdown()
 		}()
+		// 注册后检查登录会话是否已在建连期间被显式撤销，避免错过撤销回调。
+		// 空闲过期不写撤销标记，不影响正在连接的终端。
+		if s.sessions.IsSessionRevoked(sessionID) || s.sessions.IsUserRevoked(userID) {
+			writer.sendError(terminalSessionRevokedMessage)
+			return nil
+		}
 	}
 
 	if err := writer.writeJSON(map[string]string{"type": "connected"}); err != nil {
