@@ -3017,6 +3017,102 @@ func TestChangeOwnPasswordRevokesSessionsAndTerminals(t *testing.T) {
 	}
 }
 
+func TestChangeOwnPasswordReloginTerminalConnects(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	oldSession, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建旧会话失败：%v", err)
+	}
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	form := url.Values{
+		"_csrf":            {oldSession.CSRF},
+		"current_password": {"admin1234"},
+		"password":         {"newpass1"},
+		"password_confirm": {"newpass1"},
+	}
+	req, err := http.NewRequest(http.MethodPost, httpServer.URL+"/account/password", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("创建改密请求失败：%v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: oldSession.ID})
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("修改密码请求失败：%v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("修改密码应跳转登录页，实际：%d", resp.StatusCode)
+	}
+
+	// 模拟修改密码后重新登录，新会话不在用户撤销标记的生效范围内。
+	newSession, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建重新登录会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, newSession.ID, "ws-pw-relogin")
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo relogin-ok\r"}); err != nil {
+		t.Fatalf("向新终端发送输入失败：%v", err)
+	}
+	output := readWSOutputUntil(t, conn, "echo:echo relogin-ok", 5*time.Second)
+	if !strings.Contains(output, "echo:echo relogin-ok") {
+		t.Fatalf("改密重新登录后的终端应可正常输入，实际输出：%q", output)
+	}
+}
+
+func TestAdminResetPasswordReloginTerminalConnects(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	member := addMemberWithProject(t, store, project.ID, "member", "member1234")
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	adminSession, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp := postAdminForm(t, client, httpServer, adminSession, "/users/"+member.ID+"/password", url.Values{
+		"password":         {"resetpass1"},
+		"password_confirm": {"resetpass1"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("管理员重置成员密码应成功，实际：%d", resp.StatusCode)
+	}
+
+	// 模拟成员被重置密码后重新登录，新会话不应被用户撤销标记误伤。
+	newSession, err := webServer.sessions.Create(member.ID)
+	if err != nil {
+		t.Fatalf("创建重新登录会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, newSession.ID, "ws-reset-relogin")
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo reset-relogin-ok\r"}); err != nil {
+		t.Fatalf("向新终端发送输入失败：%v", err)
+	}
+	output := readWSOutputUntil(t, conn, "echo:echo reset-relogin-ok", 5*time.Second)
+	if !strings.Contains(output, "echo:echo reset-relogin-ok") {
+		t.Fatalf("管理员重置密码后重新登录的终端应可正常输入，实际输出：%q", output)
+	}
+}
+
 func TestAdminResetSelfPasswordRevokesCurrentTerminal(t *testing.T) {
 	store, _, project, server := newTestStore(t, true)
 	webServer, err := New(store)
