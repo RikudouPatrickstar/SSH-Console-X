@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -419,14 +420,26 @@ func (s *Server) wrapAuthedPost(h authedHandler) http.HandlerFunc {
 		sess, user := s.authenticate(w, r)
 		if sess == nil || user == nil {
 			s.clearSessionCookie(w, r)
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "未登录或会话已过期，请刷新页面重新登录。"})
+				return
+			}
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
 		if !s.parsePostForm(w, r) {
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "表单数据无法解析或内容过大，请返回重试。"})
+				return
+			}
 			s.renderError(w, r, http.StatusBadRequest, "请求无效", "表单数据无法解析或内容过大，请返回重试。")
 			return
 		}
 		if !verifyToken(r.PostFormValue("_csrf"), sess.CSRF) {
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "表单校验失败，请刷新页面后重试。"})
+				return
+			}
 			s.renderError(w, r, http.StatusForbidden, "请求已失效", "表单校验失败，请刷新页面后重试。")
 			return
 		}
@@ -528,6 +541,21 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*auth.Ses
 		s.setSessionCookie(w, r, sess.ID)
 	}
 	return sess, user
+}
+
+// wantsJSON 判断请求是否期望 JSON 响应。
+func wantsJSON(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "application/json")
+}
+
+// writeJSON 写出 JSON 响应。
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		log.Printf("写入 JSON 响应失败：%v", err)
+	}
 }
 
 // parsePostForm 限制请求体大小并解析表单。
@@ -707,8 +735,9 @@ func parseTemplates(assetVersion string) (map[string]*template.Template, error) 
 		"index":               {"layout.html", "brand.html", "index.html"},
 		"projects":            {"layout.html", "brand.html", "projects.html"},
 		"project_form":        {"layout.html", "brand.html", "project_form.html"},
-		"server_form":         {"layout.html", "brand.html", "server_form.html"},
+		"server_form":         {"layout.html", "brand.html", "server_account_rows.html", "server_form.html"},
 		"server_account_form": {"layout.html", "brand.html", "server_account_form.html"},
+		"server_account_rows": {"server_account_rows.html"},
 		"users":               {"layout.html", "brand.html", "users.html"},
 		"user_detail":         {"layout.html", "brand.html", "user_detail.html"},
 		"account_password":    {"layout.html", "brand.html", "account_password.html"},

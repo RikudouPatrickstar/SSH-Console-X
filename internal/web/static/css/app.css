@@ -5143,6 +5143,10 @@ body.terminal-body .modal .modal-close:focus-visible {
   width: min(620px, calc(100vw - 32px));
 }
 
+.account-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
 .batch-account-list {
   display: flex;
   flex-direction: column;

@@ -1,0 +1,18 @@
+{{define "server_account_rows"}}
+{{range .Server.Accounts}}
+<tr>
+  <td class="cell-default">
+    <input type="radio" name="default_account_id" value="{{.ID}}" aria-label="将 {{.Username}} 设为默认账号" {{if eq ($.FormValue "default_account_id") .ID}}checked{{end}}>
+  </td>
+  <td><div class="cell-title mono">{{.Username}}</div></td>
+  <td>{{if .Description}}<span class="cell-desc">{{.Description}}</span>{{else}}<span class="cell-desc">—</span>{{end}}</td>
+  <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
+  <td>
+    <div class="row-actions">
+      <button type="button" class="btn btn-sm btn-secondary" data-account-edit="{{.ID}}" data-account-username="{{.Username}}" data-account-auth-type="{{.AuthType}}" data-account-description="{{.Description}}">编辑</button>
+      <button type="button" class="btn btn-sm btn-danger-ghost" data-account-delete="{{.ID}}" data-account-username="{{.Username}}" {{if eq $.Server.DefaultAccountID .ID}}title="默认账号需先切换并保存后删除"{{end}}>删除</button>
+    </div>
+  </td>
+</tr>
+{{end}}
+{{end}}

@@ -130,72 +130,111 @@
     }
   }
 
-  function initPageToasts() {
-    var toasts = Array.prototype.slice.call(document.querySelectorAll('[data-page-toast]'));
-    toasts.forEach(function (toast) {
-      var closeButton = toast.querySelector('[data-dismiss-toast]');
-      var dismissMs = parseInt(toast.getAttribute('data-toast-dismiss-ms') || '', 10);
-      var remaining = dismissMs > 0 ? dismissMs : 0;
-      var startedAt = 0;
-      var timer = null;
-      var dismissed = false;
-      var prefersReducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function bindPageToast(toast) {
+    if (!toast || toast.getAttribute('data-toast-bound') === 'true') {
+      return;
+    }
+    toast.setAttribute('data-toast-bound', 'true');
+    var closeButton = toast.querySelector('[data-dismiss-toast]');
+    var dismissMs = parseInt(toast.getAttribute('data-toast-dismiss-ms') || '', 10);
+    var remaining = dismissMs > 0 ? dismissMs : 0;
+    var startedAt = 0;
+    var timer = null;
+    var dismissed = false;
+    var prefersReducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-      var dismissToast = function () {
-        if (dismissed) {
-          return;
-        }
-        dismissed = true;
-        if (timer) {
-          window.clearTimeout(timer);
-          timer = null;
-        }
-        if (prefersReducedMotion) {
-          if (toast.parentNode) {
-            toast.parentNode.removeChild(toast);
-          }
-          return;
-        }
-        toast.classList.add('is-leaving');
-        window.setTimeout(function () {
-          if (toast.parentNode) {
-            toast.parentNode.removeChild(toast);
-          }
-        }, toastRemoveDelay);
-      };
-
-      var startTimer = function () {
-        if (dismissed || timer || remaining <= 0) {
-          return;
-        }
-        startedAt = Date.now();
-        timer = window.setTimeout(dismissToast, remaining);
-      };
-
-      var pauseTimer = function () {
-        if (!timer) {
-          return;
-        }
+    var dismissToast = function () {
+      if (dismissed) {
+        return;
+      }
+      dismissed = true;
+      if (timer) {
         window.clearTimeout(timer);
         timer = null;
-        remaining -= Date.now() - startedAt;
-        if (remaining < 0) {
-          remaining = 0;
+      }
+      if (prefersReducedMotion) {
+        if (toast.parentNode) {
+          toast.parentNode.removeChild(toast);
         }
-      };
+        return;
+      }
+      toast.classList.add('is-leaving');
+      window.setTimeout(function () {
+        if (toast.parentNode) {
+          toast.parentNode.removeChild(toast);
+        }
+      }, toastRemoveDelay);
+    };
 
-      if (closeButton) {
-        closeButton.addEventListener('click', dismissToast);
+    var startTimer = function () {
+      if (dismissed || timer || remaining <= 0) {
+        return;
       }
-      if (remaining > 0) {
-        // 鼠标悬停或键盘聚焦时暂停自动关闭，离开后继续计时。
-        toast.addEventListener('mouseenter', pauseTimer);
-        toast.addEventListener('mouseleave', startTimer);
-        toast.addEventListener('focusin', pauseTimer);
-        toast.addEventListener('focusout', startTimer);
-        startTimer();
+      startedAt = Date.now();
+      timer = window.setTimeout(dismissToast, remaining);
+    };
+
+    var pauseTimer = function () {
+      if (!timer) {
+        return;
       }
-    });
+      window.clearTimeout(timer);
+      timer = null;
+      remaining -= Date.now() - startedAt;
+      if (remaining < 0) {
+        remaining = 0;
+      }
+    };
+
+    if (closeButton) {
+      closeButton.addEventListener('click', dismissToast);
+    }
+    if (remaining > 0) {
+      // 鼠标悬停或键盘聚焦时暂停自动关闭，离开后继续计时。
+      toast.addEventListener('mouseenter', pauseTimer);
+      toast.addEventListener('mouseleave', startTimer);
+      toast.addEventListener('focusin', pauseTimer);
+      toast.addEventListener('focusout', startTimer);
+      startTimer();
+    }
+  }
+
+  function initPageToasts() {
+    var toasts = Array.prototype.slice.call(document.querySelectorAll('[data-page-toast]'));
+    toasts.forEach(bindPageToast);
+  }
+
+  // 动态展示页面悬浮提示，沿用服务端渲染提示的结构与关闭行为。
+  function showPageToast(message, kind) {
+    if (!message) {
+      return;
+    }
+    var region = document.getElementById('page-toast-region');
+    if (!region) {
+      return;
+    }
+    var toast = document.createElement('div');
+    var isError = kind === 'error';
+    toast.className = 'page-toast ' + (isError ? 'page-toast-error' : 'page-toast-success');
+    toast.setAttribute('role', isError ? 'alert' : 'status');
+    toast.setAttribute('data-page-toast', '');
+    if (!isError) {
+      toast.setAttribute('data-toast-dismiss-ms', '5000');
+    }
+    var messageEl = document.createElement('span');
+    messageEl.className = 'page-toast-message';
+    messageEl.textContent = message;
+    toast.appendChild(messageEl);
+    var closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'page-toast-close';
+    closeButton.setAttribute('data-dismiss-toast', '');
+    closeButton.setAttribute('aria-label', '关闭提示');
+    closeButton.title = '关闭提示';
+    closeButton.textContent = '×';
+    toast.appendChild(closeButton);
+    region.appendChild(toast);
+    bindPageToast(toast);
   }
 
   if (hasManagementLayout()) {
@@ -1339,6 +1378,372 @@
       });
       syncAuthPanels();
     });
+
+    // 服务器编辑页：账号新增、编辑、删除与清除指纹改为弹窗内局部提交，不离开当前页面
+    var readCSRFToken = function () {
+      var serverForm = document.getElementById('server-form');
+      var input = serverForm ? serverForm.querySelector('input[name="_csrf"]') : null;
+      if (!input) {
+        input = document.querySelector('input[name="_csrf"]');
+      }
+      return input ? input.value : '';
+    };
+    var confirmModalAction = function (options) {
+      if (window.SSHConsoleModal && typeof window.SSHConsoleModal.confirm === 'function') {
+        return window.SSHConsoleModal.confirm(options);
+      }
+      return Promise.resolve(Boolean(window.confirm(options.message || '确定要执行此操作吗？')));
+    };
+    var postFormAndParseJSON = function (url, params) {
+      return fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+        },
+        body: params
+      }).then(function (response) {
+        return response.text().then(function (text) {
+          var payload = null;
+          if (text) {
+            try {
+              payload = JSON.parse(text);
+            } catch (error) {
+              payload = null;
+            }
+          }
+          return { response: response, payload: payload };
+        });
+      });
+    };
+    var actionErrorMessage = function (result) {
+      var payload = result ? result.payload : null;
+      if (payload && typeof payload.error === 'string' && payload.error) {
+        return payload.error;
+      }
+      if (!payload) {
+        return '操作未完成，登录状态可能已过期或服务暂时不可用，请刷新页面后重试。';
+      }
+      return '操作失败，请稍后重试。';
+    };
+    var updateAccountsTable = function (payload) {
+      var tbody = document.getElementById('server-accounts-body');
+      if (!tbody || !payload) {
+        return;
+      }
+      var selected = tbody.querySelector('input[name="default_account_id"]:checked');
+      var selectedId = selected ? selected.value : '';
+      if (typeof payload.accounts_html === 'string') {
+        tbody.innerHTML = payload.accounts_html;
+      }
+      var radios = tbody.querySelectorAll('input[name="default_account_id"]');
+      var keepRadio = null;
+      var fallbackRadio = null;
+      Array.prototype.slice.call(radios).forEach(function (radio) {
+        if (selectedId && radio.value === selectedId) {
+          keepRadio = radio;
+        }
+        if (payload.default_account_id && radio.value === payload.default_account_id) {
+          fallbackRadio = radio;
+        }
+      });
+      var target = keepRadio || fallbackRadio;
+      if (target) {
+        target.checked = true;
+      }
+    };
+
+    var accountDialog = document.getElementById('account-dialog');
+    var accountForm = document.getElementById('account-form');
+    if (accountDialog && accountForm) {
+      var accountDialogTitle = document.getElementById('account-dialog-title');
+      var accountDialogError = document.getElementById('account-dialog-error');
+      var accountAddButton = document.getElementById('account-add-button');
+      var accountSubmitButton = document.getElementById('account-dialog-submit');
+      var accountsBody = document.getElementById('server-accounts-body');
+      var passwordInput = document.getElementById('account-password');
+      var passwordRequired = document.getElementById('account-password-required');
+      var passwordEditHint = document.getElementById('account-password-edit-hint');
+      var privateKeyInput = document.getElementById('account-private-key');
+      var privateKeyRequired = document.getElementById('account-private-key-required');
+      var privateKeyEditHint = document.getElementById('account-private-key-edit-hint');
+      var passphraseHint = document.getElementById('account-passphrase-hint');
+      var accountSubmitting = false;
+
+      var setAccountDialogError = function (message) {
+        if (!accountDialogError) {
+          return;
+        }
+        accountDialogError.textContent = message || '';
+        accountDialogError.hidden = !message;
+      };
+      var resetPasswordVisibility = function () {
+        accountForm.querySelectorAll('[data-toggle-password]').forEach(function (button) {
+          var wrapper = button.closest('.password-wrap');
+          var input = wrapper ? wrapper.querySelector('input') : null;
+          if (input) {
+            input.type = 'password';
+          }
+          button.textContent = '显示';
+        });
+      };
+      var setAuthType = function (value) {
+        var targetValue = value === 'key' ? 'key' : 'password';
+        var radios = accountForm.querySelectorAll('input[name="auth_type"]');
+        radios.forEach(function (radio) {
+          radio.checked = radio.value === targetValue;
+          if (radio.checked) {
+            radio.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+      };
+      var openCreateAccountDialog = function () {
+        if (typeof accountDialog.showModal !== 'function') {
+          return;
+        }
+        accountForm.reset();
+        resetPasswordVisibility();
+        accountForm.setAttribute('action', accountDialog.getAttribute('data-account-create-action') || '');
+        accountForm.setAttribute('data-account-mode', 'create');
+        accountForm.removeAttribute('data-account-id');
+        if (accountDialogTitle) {
+          accountDialogTitle.textContent = '新增登录账号';
+        }
+        if (passwordRequired) {
+          passwordRequired.hidden = false;
+        }
+        if (passwordEditHint) {
+          passwordEditHint.hidden = true;
+        }
+        if (privateKeyRequired) {
+          privateKeyRequired.hidden = false;
+        }
+        if (privateKeyEditHint) {
+          privateKeyEditHint.hidden = true;
+        }
+        if (passwordInput) {
+          passwordInput.required = true;
+          passwordInput.placeholder = '请输入 SSH 登录密码';
+        }
+        if (privateKeyInput) {
+          privateKeyInput.required = true;
+          privateKeyInput.placeholder = '-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----';
+        }
+        if (passphraseHint) {
+          passphraseHint.textContent = '私钥未加密时留空';
+        }
+        if (accountSubmitButton) {
+          accountSubmitButton.disabled = false;
+          accountSubmitButton.textContent = '保存账号';
+        }
+        setAccountDialogError('');
+        setAuthType('password');
+        accountDialog.showModal();
+      };
+      var openEditAccountDialog = function (button) {
+        if (typeof accountDialog.showModal !== 'function') {
+          return;
+        }
+        var accountId = button.getAttribute('data-account-edit') || '';
+        var username = button.getAttribute('data-account-username') || '';
+        var authType = button.getAttribute('data-account-auth-type') || 'password';
+        var description = button.getAttribute('data-account-description') || '';
+        var actionTemplate = accountDialog.getAttribute('data-account-update-action-template') || '';
+        accountForm.reset();
+        resetPasswordVisibility();
+        accountForm.setAttribute('action', actionTemplate.replace('__ACCOUNT_ID__', encodeURIComponent(accountId)));
+        accountForm.setAttribute('data-account-mode', 'edit');
+        accountForm.setAttribute('data-account-id', accountId);
+        if (accountDialogTitle) {
+          accountDialogTitle.textContent = '编辑登录账号';
+        }
+        var usernameInput = accountForm.querySelector('input[name="username"]');
+        if (usernameInput) {
+          usernameInput.value = username;
+        }
+        var descriptionInput = accountForm.querySelector('input[name="description"]');
+        if (descriptionInput) {
+          descriptionInput.value = description;
+        }
+        if (passwordRequired) {
+          passwordRequired.hidden = true;
+        }
+        if (passwordEditHint) {
+          passwordEditHint.hidden = false;
+        }
+        if (privateKeyRequired) {
+          privateKeyRequired.hidden = true;
+        }
+        if (privateKeyEditHint) {
+          privateKeyEditHint.hidden = false;
+        }
+        if (passwordInput) {
+          passwordInput.required = false;
+          passwordInput.value = '';
+          passwordInput.placeholder = '请输入新密码';
+        }
+        if (privateKeyInput) {
+          privateKeyInput.required = false;
+          privateKeyInput.value = '';
+          privateKeyInput.placeholder = '粘贴新私钥';
+        }
+        var passphraseInput = accountForm.querySelector('input[name="passphrase"]');
+        if (passphraseInput) {
+          passphraseInput.value = '';
+        }
+        if (passphraseHint) {
+          passphraseHint.textContent = '留空不修改';
+        }
+        if (accountSubmitButton) {
+          accountSubmitButton.disabled = false;
+          accountSubmitButton.textContent = '保存修改';
+        }
+        setAccountDialogError('');
+        setAuthType(authType);
+        accountDialog.showModal();
+      };
+      var handleDeleteAccount = function (button) {
+        var accountId = button.getAttribute('data-account-delete') || '';
+        var username = button.getAttribute('data-account-username') || '';
+        var actionTemplate = accountDialog.getAttribute('data-account-delete-action-template') || '';
+        if (!accountId || !actionTemplate) {
+          return;
+        }
+        confirmModalAction({
+          title: '删除登录账号',
+          message: '删除登录账号“' + username + '”？此操作不可恢复。',
+          confirmText: '删除',
+          danger: true
+        }).then(function (confirmed) {
+          if (!confirmed) {
+            return;
+          }
+          var params = new URLSearchParams();
+          params.set('_csrf', readCSRFToken());
+          button.disabled = true;
+          postFormAndParseJSON(actionTemplate.replace('__ACCOUNT_ID__', encodeURIComponent(accountId)), params).then(function (result) {
+            var payload = result.payload;
+            if (result.response.ok && payload && payload.ok === true) {
+              updateAccountsTable(payload);
+              showPageToast(payload.message || '登录账号已删除', 'success');
+              return;
+            }
+            showPageToast(actionErrorMessage(result), 'error');
+          }).catch(function () {
+            showPageToast('网络请求失败，请检查网络后重试。', 'error');
+          }).then(function () {
+            button.disabled = false;
+          });
+        });
+      };
+
+      if (accountAddButton) {
+        accountAddButton.addEventListener('click', openCreateAccountDialog);
+      }
+      if (accountsBody) {
+        accountsBody.addEventListener('click', function (event) {
+          var target = event.target;
+          if (!target || !target.closest) {
+            return;
+          }
+          var editButton = target.closest('button[data-account-edit]');
+          if (editButton && accountsBody.contains(editButton)) {
+            openEditAccountDialog(editButton);
+            return;
+          }
+          var deleteButton = target.closest('button[data-account-delete]');
+          if (deleteButton && accountsBody.contains(deleteButton)) {
+            handleDeleteAccount(deleteButton);
+          }
+        });
+      }
+      accountForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (accountSubmitting) {
+          return;
+        }
+        accountSubmitting = true;
+        setAccountDialogError('');
+        if (accountSubmitButton) {
+          accountSubmitButton.disabled = true;
+        }
+        var params = new URLSearchParams(new FormData(accountForm));
+        postFormAndParseJSON(accountForm.getAttribute('action') || accountForm.action, params).then(function (result) {
+          var payload = result.payload;
+          if (result.response.ok && payload && payload.ok === true) {
+            accountDialog.close();
+            updateAccountsTable(payload);
+            showPageToast(payload.message || '登录账号已保存', 'success');
+            return;
+          }
+          if (payload && typeof payload.error === 'string' && payload.error) {
+            setAccountDialogError(payload.error);
+            return;
+          }
+          if (!payload) {
+            setAccountDialogError('操作未完成，登录状态可能已过期或服务暂时不可用，请刷新页面后重试。');
+            return;
+          }
+          setAccountDialogError('操作失败，请稍后重试。');
+        }).catch(function () {
+          setAccountDialogError('网络请求失败，请检查网络后重试。');
+        }).then(function () {
+          accountSubmitting = false;
+          if (accountSubmitButton) {
+            accountSubmitButton.disabled = false;
+          }
+        });
+      });
+    }
+
+    var hostkeyForm = document.getElementById('server-hostkey-reset-form');
+    if (hostkeyForm) {
+      var hostkeySubmitting = false;
+      hostkeyForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (hostkeySubmitting) {
+          return;
+        }
+        confirmModalAction({
+          title: '重置主机密钥指纹',
+          message: '清除已信任的主机密钥指纹？下次连接将重新信任。',
+          confirmText: '清除指纹',
+          danger: true
+        }).then(function (confirmed) {
+          if (!confirmed || hostkeySubmitting) {
+            return;
+          }
+          hostkeySubmitting = true;
+          var submitButton = hostkeyForm.querySelector('button[type="submit"]');
+          if (submitButton) {
+            submitButton.disabled = true;
+          }
+          var params = new URLSearchParams(new FormData(hostkeyForm));
+          postFormAndParseJSON(hostkeyForm.getAttribute('action') || hostkeyForm.action, params).then(function (result) {
+            var payload = result.payload;
+            if (result.response.ok && payload && payload.ok === true) {
+              if (payload.has_fingerprint === false) {
+                var section = document.getElementById('server-hostkey-section');
+                if (section) {
+                  section.hidden = true;
+                }
+              }
+              showPageToast(payload.message || '已清除主机密钥指纹', 'success');
+              return;
+            }
+            showPageToast(actionErrorMessage(result), 'error');
+          }).catch(function () {
+            showPageToast('网络请求失败，请检查网络后重试。', 'error');
+          }).then(function () {
+            hostkeySubmitting = false;
+            if (submitButton) {
+              submitButton.disabled = false;
+            }
+          });
+        });
+      });
+    }
 
     // 服务器批量选择：支持多选、全选当前搜索结果并按配置限制最大终端数
     var batchButton = document.getElementById('batch-open-button');

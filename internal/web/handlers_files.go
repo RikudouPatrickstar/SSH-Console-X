@@ -3,7 +3,6 @@ package web
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -132,16 +131,6 @@ func limitRemoteFileList(entries []remoteFileEntry) ([]remoteFileEntry, bool) {
 	limited := make([]remoteFileEntry, maxRemoteFileListEntries)
 	copy(limited, entries[:maxRemoteFileListEntries])
 	return limited, true
-}
-
-// writeJSON 写出 JSON 响应，并禁止浏览器缓存文件相关接口结果。
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		log.Printf("写入 JSON 响应失败：%v", err)
-	}
 }
 
 // writeJSONError 写出带中文错误信息与可选错误代码的 JSON 响应。

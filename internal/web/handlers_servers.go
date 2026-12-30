@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log"
@@ -111,10 +112,18 @@ func hasNamedServerGroups(groups []serverGroup) bool {
 func (s *Server) loadProject(w http.ResponseWriter, r *http.Request, user *config.User) (*config.Project, bool) {
 	project, err := s.store.GetProject(r.PathValue("id"))
 	if err != nil {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "该项目不存在或已被删除。"})
+			return nil, false
+		}
 		s.renderError(w, r, http.StatusNotFound, "项目不存在", "该项目不存在或已被删除。")
 		return nil, false
 	}
 	if !s.store.CanAccessProject(user, project.ID) {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "您没有权限访问该项目，请联系管理员授权。"})
+			return nil, false
+		}
 		s.renderError(w, r, http.StatusForbidden, "无权访问项目", "您没有权限访问该项目，请联系管理员授权。")
 		return nil, false
 	}
@@ -367,15 +376,31 @@ func (s *Server) handleServerResetHostKey(w http.ResponseWriter, r *http.Request
 	}
 	serverID := r.PathValue("serverID")
 	if _, err := s.store.GetServer(project.ID, serverID); err != nil {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "该服务器配置不存在或已被删除。"})
+			return
+		}
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
 	}
 	if err := s.store.ClearHostKeyFingerprint(project.ID, serverID); err != nil {
 		log.Printf("清除主机密钥指纹失败：%v", err)
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "清除主机密钥指纹时发生错误，请稍后重试。"})
+			return
+		}
 		s.renderError(w, r, http.StatusInternalServerError, "操作失败", "清除主机密钥指纹时发生错误，请稍后重试。")
 		return
 	}
 	log.Printf("用户 %s 清除了服务器 %s 的主机密钥指纹", user.Username, sanitizeLogField(serverID))
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":              true,
+			"message":         "已清除主机密钥指纹，下次连接时将重新信任新的主机密钥",
+			"has_fingerprint": false,
+		})
+		return
+	}
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("已清除主机密钥指纹，下次连接时将重新信任新的主机密钥"), http.StatusSeeOther)
 }
 
@@ -408,6 +433,10 @@ func (s *Server) handleServerAccountCreate(w http.ResponseWriter, r *http.Reques
 	serverID := r.PathValue("serverID")
 	server, err := s.store.GetServer(project.ID, serverID)
 	if err != nil {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "该服务器配置不存在或已被删除。"})
+			return
+		}
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return
 	}
@@ -417,10 +446,18 @@ func (s *Server) handleServerAccountCreate(w http.ResponseWriter, r *http.Reques
 		_, err = s.store.CreateServerAccount(project.ID, serverID, input)
 	}
 	if err != nil {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": friendlyServerError(err)})
+			return
+		}
 		s.renderServerAccountForm(w, r, sess, user, project, server, nil, false, form, friendlyServerError(err), http.StatusUnprocessableEntity)
 		return
 	}
 	log.Printf("用户 %s 在项目“%s”的服务器 %s 中新增了登录账号：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(serverID), sanitizeLogField(input.Username))
+	if wantsJSON(r) {
+		s.writeServerAccountMutationJSON(w, project, serverID, "登录账号已创建")
+		return
+	}
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("登录账号已创建"), http.StatusSeeOther)
 }
 
@@ -453,9 +490,17 @@ func (s *Server) handleServerAccountUpdate(w http.ResponseWriter, r *http.Reques
 		input = mergeServerAccountSecrets(input, existing)
 		if _, err = s.store.UpdateServerAccount(project.ID, server.ID, existing.ID, input); err == nil {
 			log.Printf("用户 %s 修改了项目“%s”中服务器 %s 的登录账号：%s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(server.ID), sanitizeLogField(input.Username))
+			if wantsJSON(r) {
+				s.writeServerAccountMutationJSON(w, project, server.ID, "登录账号已更新")
+				return
+			}
 			http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(server.ID)+"/edit?msg="+url.QueryEscape("登录账号已更新"), http.StatusSeeOther)
 			return
 		}
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": friendlyServerError(err)})
+		return
 	}
 	s.renderServerAccountForm(w, r, sess, user, project, server, existing, true, form, friendlyServerError(err), http.StatusUnprocessableEntity)
 }
@@ -471,16 +516,32 @@ func (s *Server) handleServerAccountDelete(w http.ResponseWriter, r *http.Reques
 	if err := s.store.DeleteServerAccount(project.ID, serverID, accountID); err != nil {
 		switch {
 		case errors.Is(err, config.ErrServerNotFound), errors.Is(err, config.ErrAccountNotFound):
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "该登录账号不存在或已被删除。"})
+				return
+			}
 			s.renderError(w, r, http.StatusNotFound, "登录账号不存在", "该登录账号不存在或已被删除。")
 		case errors.Is(err, config.ErrLastAccount), errors.Is(err, config.ErrDeleteDefaultAccount):
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": friendlyServerError(err)})
+				return
+			}
 			http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape(friendlyServerError(err)), http.StatusSeeOther)
 		default:
 			log.Printf("删除服务器登录账号失败：%v", err)
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "删除登录账号时发生错误，请稍后重试。"})
+				return
+			}
 			s.renderError(w, r, http.StatusInternalServerError, "删除失败", "删除登录账号时发生错误，请稍后重试。")
 		}
 		return
 	}
 	log.Printf("用户 %s 删除了项目“%s”中服务器 %s 的登录账号 %s", user.Username, sanitizeLogField(project.Name), sanitizeLogField(serverID), sanitizeLogField(accountID))
+	if wantsJSON(r) {
+		s.writeServerAccountMutationJSON(w, project, serverID, "登录账号已删除")
+		return
+	}
 	http.Redirect(w, r, "/projects/"+url.PathEscape(project.ID)+"/servers/"+url.PathEscape(serverID)+"/edit?msg="+url.QueryEscape("登录账号已删除"), http.StatusSeeOther)
 }
 
@@ -488,11 +549,19 @@ func (s *Server) handleServerAccountDelete(w http.ResponseWriter, r *http.Reques
 func (s *Server) loadServerAccount(w http.ResponseWriter, r *http.Request, user *config.User, project *config.Project) (*config.Server, *config.ServerAccount, bool) {
 	server, err := s.store.GetServer(project.ID, r.PathValue("serverID"))
 	if err != nil {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "该服务器配置不存在或已被删除。"})
+			return nil, nil, false
+		}
 		s.renderError(w, r, http.StatusNotFound, "服务器不存在", "该服务器配置不存在或已被删除。")
 		return nil, nil, false
 	}
 	account := server.AccountByID(r.PathValue("accountID"))
 	if account == nil {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "该登录账号不存在或已被删除。"})
+			return nil, nil, false
+		}
 		s.renderError(w, r, http.StatusNotFound, "登录账号不存在", "该登录账号不存在或已被删除。")
 		return nil, nil, false
 	}
@@ -514,6 +583,50 @@ func (s *Server) renderServerForm(w http.ResponseWriter, r *http.Request, sess *
 	data.ServerGroupSuggestions = serverGroupSuggestions(project.Servers)
 	data.Error = errorMessage
 	s.renderPage(w, "server_form", "layout", data, status)
+}
+
+// renderServerAccountRows 渲染服务器编辑页账号表格的 tbody 内部行。
+func (s *Server) renderServerAccountRows(server *config.Server, selectedDefaultID string) (string, error) {
+	if selectedDefaultID == "" {
+		selectedDefaultID = server.DefaultAccountID
+	}
+	data := pageData{
+		Server: server,
+		Form: map[string]string{
+			"default_account_id": selectedDefaultID,
+		},
+	}
+	tmpl, ok := s.templates["server_account_rows"]
+	if !ok {
+		return "", errors.New("模板不存在：server_account_rows")
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "server_account_rows", data); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+// writeServerAccountMutationJSON 重新加载服务器并返回账号变更后的 JSON 结果。
+func (s *Server) writeServerAccountMutationJSON(w http.ResponseWriter, project *config.Project, serverID, message string) {
+	updated, err := s.store.GetServer(project.ID, serverID)
+	if err != nil {
+		log.Printf("重新加载服务器失败：%v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "服务器配置读取失败，请刷新页面后重试。"})
+		return
+	}
+	rows, err := s.renderServerAccountRows(updated, updated.DefaultAccountID)
+	if err != nil {
+		log.Printf("渲染服务器账号列表失败：%v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "账号列表渲染失败，请刷新页面后重试。"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"message":            message,
+		"accounts_html":      rows,
+		"default_account_id": updated.DefaultAccountID,
+	})
 }
 
 // renderServerAccountForm 渲染服务器登录账号新增或编辑表单。

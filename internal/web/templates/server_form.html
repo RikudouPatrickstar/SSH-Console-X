@@ -81,7 +81,7 @@
         <h2>登录账号</h2>
         <p class="hint">选中的账号为默认账号，批量连接时默认使用该账号。</p>
       </div>
-      <a class="btn btn-sm btn-secondary" href="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts/new">＋ 新增账号</a>
+      <button type="button" class="btn btn-sm btn-secondary" id="account-add-button">＋ 新增账号</button>
     </div>
     <div class="table-scroll">
       <table class="data-table account-table">
@@ -94,24 +94,7 @@
             <th class="th-actions">操作</th>
           </tr>
         </thead>
-        <tbody>
-          {{range .Server.Accounts}}
-          <tr>
-            <td class="cell-default">
-              <input type="radio" name="default_account_id" value="{{.ID}}" aria-label="将 {{.Username}} 设为默认账号" {{if eq ($.FormValue "default_account_id") .ID}}checked{{end}}>
-            </td>
-            <td><div class="cell-title mono">{{.Username}}</div></td>
-            <td>{{if .Description}}<span class="cell-desc">{{.Description}}</span>{{else}}<span class="cell-desc">—</span>{{end}}</td>
-            <td><span class="badge badge-{{.AuthType}}">{{.AuthType.Label}}</span></td>
-            <td>
-              <div class="row-actions">
-                <a class="btn btn-sm btn-secondary" href="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/edit">编辑</a>
-                <button type="submit" form="delete-account-{{.ID}}" class="btn btn-sm btn-danger-ghost"{{if eq $.Server.DefaultAccountID .ID}} title="默认账号需先切换并保存后删除"{{end}}>删除</button>
-              </div>
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
+        <tbody id="server-accounts-body">{{template "server_account_rows" .}}</tbody>
       </table>
     </div>
   </section>
@@ -173,28 +156,87 @@
 </form>
 
 {{if .IsEdit}}
-{{range .Server.Accounts}}
-<form id="delete-account-{{.ID}}" method="post" action="/projects/{{$.Project.ID}}/servers/{{$.Server.ID}}/accounts/{{.ID}}/delete" hidden data-confirm="删除登录账号“{{.Username}}”？此操作不可恢复。" data-confirm-title="删除登录账号" data-confirm-ok="删除" data-confirm-danger>
-  <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-</form>
-{{end}}
+<dialog id="account-dialog" class="modal account-dialog" aria-labelledby="account-dialog-title" data-account-create-action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts" data-account-update-action-template="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts/__ACCOUNT_ID__" data-account-delete-action-template="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts/__ACCOUNT_ID__/delete">
+  <form id="account-form" class="modal-body" method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/accounts" autocomplete="off" data-auth-form>
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-top">
+      <div class="modal-head">
+        <h2 id="account-dialog-title">新增登录账号</h2>
+        <button type="button" class="modal-close" data-close-dialog aria-label="关闭">×</button>
+      </div>
+    </div>
+    <div class="modal-content">
+      <div class="alert alert-error" id="account-dialog-error" role="alert" hidden></div>
+      <div class="form-grid account-info-grid">
+        <div class="field">
+          <label for="account-username">SSH 用户名 <em>*</em></label>
+          <input id="account-username" name="username" value="" required maxlength="128" autofocus placeholder="例如：deploy">
+        </div>
+        <div class="field">
+          <span class="field-label">认证方式 <em>*</em></span>
+          <div class="auth-options">
+            <label class="auth-option">
+              <input type="radio" name="auth_type" value="password" checked>
+              <span>密码认证</span>
+            </label>
+            <label class="auth-option">
+              <input type="radio" name="auth_type" value="key">
+              <span>私钥认证</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field field-full auth-panel" data-auth-panel="password">
+          <label for="account-password">登录密码 <span id="account-password-required"><em>*</em></span><small class="hint" id="account-password-edit-hint" hidden>留空不修改</small></label>
+          <div class="password-wrap">
+            <input id="account-password" type="password" name="password" autocomplete="new-password" maxlength="256" required placeholder="请输入 SSH 登录密码">
+            <button type="button" class="password-toggle" data-toggle-password>显示</button>
+          </div>
+        </div>
+
+        <div class="field field-full auth-panel" data-auth-panel="key" hidden>
+          <label for="account-private-key">私钥内容 <span id="account-private-key-required"><em>*</em></span><small class="hint" id="account-private-key-edit-hint" hidden>留空不修改</small></label>
+          <textarea id="account-private-key" name="private_key" class="mono textarea-key" rows="7" spellcheck="false" autocomplete="off" required disabled placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----"></textarea>
+          <div class="sub-field">
+            <label for="account-passphrase">私钥口令 <small class="hint" id="account-passphrase-hint">私钥未加密时留空</small></label>
+            <div class="password-wrap">
+              <input id="account-passphrase" type="password" name="passphrase" autocomplete="new-password" maxlength="256" disabled placeholder="可选">
+              <button type="button" class="password-toggle" data-toggle-password>显示</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field field-full">
+          <label for="account-description">账号备注</label>
+          <input id="account-description" name="description" value="" maxlength="500" placeholder="可选，简短说明账号用途">
+        </div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-primary" id="account-dialog-submit">保存账号</button>
+    </div>
+  </form>
+</dialog>
 
 {{if .Server.HostKeyFingerprint}}
-<div class="card info-card fingerprint-card">
-  <div>
-    <h2>已信任的主机密钥指纹</h2>
-    <code class="fingerprint-value">{{.Server.HostKeyFingerprint}}</code>
-    <p class="hint">首次连接时自动记录，后续所有账号连接均会校验。</p>
+<div id="server-hostkey-section">
+  <div class="card info-card fingerprint-card">
+    <div>
+      <h2>已信任的主机密钥指纹</h2>
+      <code class="fingerprint-value">{{.Server.HostKeyFingerprint}}</code>
+      <p class="hint">首次连接时自动记录，后续所有账号连接均会校验。</p>
+    </div>
   </div>
+  <form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" id="server-hostkey-reset-form">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div>
+      <h2>重置主机密钥指纹</h2>
+      <p class="hint">服务器更换主机密钥后可清除指纹，下次连接将重新信任。</p>
+    </div>
+    <button type="submit" class="btn btn-secondary">清除指纹</button>
+  </form>
 </div>
-<form method="post" action="/projects/{{.Project.ID}}/servers/{{.Server.ID}}/reset-hostkey" class="card danger-zone" data-confirm="清除已信任的主机密钥指纹？下次连接将重新信任。" data-confirm-title="重置主机密钥指纹" data-confirm-ok="清除指纹" data-confirm-danger>
-  <input type="hidden" name="_csrf" value="{{.CSRF}}">
-  <div>
-    <h2>重置主机密钥指纹</h2>
-    <p class="hint">服务器更换主机密钥后可清除指纹，下次连接将重新信任。</p>
-  </div>
-  <button type="submit" class="btn btn-secondary">清除指纹</button>
-</form>
 {{end}}
 {{end}}
 {{end}}
