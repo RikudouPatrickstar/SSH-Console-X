@@ -27,7 +27,8 @@ const sessionRevocationRetention = time.Hour
 type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
-	// revokedSessions 与 revokedUsers 记录显式撤销（非空闲过期）的标记及过期时间。
+	// revokedSessions 与 revokedUsers 记录显式撤销（非空闲过期）的标记。
+	// revokedSessions 保存过期时间，revokedUsers 保存撤销时间。
 	// 用于覆盖终端握手后、注册前的建连窗口，防止已撤销会话新注册的终端漏关。
 	revokedSessions map[string]time.Time
 	revokedUsers    map[string]time.Time
@@ -155,7 +156,7 @@ func (m *Manager) Revoke(id string) {
 
 // RevokeByUser 显式撤销某个用户的全部会话并通知按用户撤销的回调。
 // 无论该用户是否存在会话记录都会通知回调，用于修改密码、重置密码或删除用户后强制下线并关闭终端。
-// 同时记录带过期时间的用户撤销标记，供终端注册时检查建连期间发生的撤销。
+// 同时记录用户撤销时间，供终端注册时判断登录会话是否早于撤销。
 func (m *Manager) RevokeByUser(userID string) {
 	now := m.now().UTC()
 	m.mu.Lock()
@@ -166,7 +167,7 @@ func (m *Manager) RevokeByUser(userID string) {
 		}
 	}
 	if userID != "" {
-		m.revokedUsers[userID] = now.Add(sessionRevocationRetention)
+		m.revokedUsers[userID] = now
 	}
 	onUser := m.onRevokeUser
 	m.mu.Unlock()
@@ -190,19 +191,33 @@ func (m *Manager) IsSessionRevoked(sessionID string) bool {
 	return !now.After(expiresAt)
 }
 
-// IsUserRevoked 返回指定用户是否处于显式撤销标记的有效期内。
-func (m *Manager) IsUserRevoked(userID string) bool {
+// IsUserRevokedForSession 返回指定用户在指定登录会话创建之后是否发生过显式撤销。
+// 存在未过期的用户撤销标记且撤销时间不早于 sessionCreatedAt 时返回 true。
+// sessionCreatedAt 为零值时无法判断创建时间，按已撤销处理。
+func (m *Manager) IsUserRevokedForSession(userID string, sessionCreatedAt time.Time) bool {
 	if userID == "" {
 		return false
 	}
 	now := m.now().UTC()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	expiresAt, ok := m.revokedUsers[userID]
+	revokedAt, ok := m.revokedUsers[userID]
 	if !ok {
 		return false
 	}
-	return !now.After(expiresAt)
+	if now.After(revokedAt.Add(sessionRevocationRetention)) {
+		return false
+	}
+	if sessionCreatedAt.IsZero() {
+		return true
+	}
+	return !sessionCreatedAt.After(revokedAt)
+}
+
+// IsUserRevoked 返回指定用户是否处于显式撤销标记的有效期内。
+// Deprecated: 仅保留用于过渡，调用方应使用 IsUserRevokedForSession。
+func (m *Manager) IsUserRevoked(userID string) bool {
+	return m.IsUserRevokedForSession(userID, time.Time{})
 }
 
 // Cleanup 清理过期会话。
@@ -240,6 +255,7 @@ func (m *Manager) StartCleanup(ctx context.Context, interval time.Duration) func
 }
 
 // cleanupLocked 清理过期会话与过期撤销标记，调用方必须持有锁。
+// 用户撤销标记按撤销时间计算保留期。
 // 清理只删除记录，不触发撤销回调，也不写入撤销标记。
 func (m *Manager) cleanupLocked(now time.Time) {
 	for id, session := range m.sessions {
@@ -252,8 +268,8 @@ func (m *Manager) cleanupLocked(now time.Time) {
 			delete(m.revokedSessions, id)
 		}
 	}
-	for userID, expiresAt := range m.revokedUsers {
-		if now.After(expiresAt) {
+	for userID, revokedAt := range m.revokedUsers {
+		if now.After(revokedAt.Add(sessionRevocationRetention)) {
 			delete(m.revokedUsers, userID)
 		}
 	}

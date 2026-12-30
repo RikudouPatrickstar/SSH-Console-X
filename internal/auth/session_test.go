@@ -222,10 +222,10 @@ func TestRevocationMarkersSetAndEmptyArguments(t *testing.T) {
 
 	manager.Revoke("")
 	manager.RevokeByUser("")
-	if manager.IsSessionRevoked("") || manager.IsUserRevoked("") {
+	if manager.IsSessionRevoked("") || manager.IsUserRevokedForSession("", time.Time{}) {
 		t.Fatal("空参数不应被视为已撤销")
 	}
-	if manager.IsSessionRevoked("unknown") || manager.IsUserRevoked("unknown") {
+	if manager.IsSessionRevoked("unknown") || manager.IsUserRevokedForSession("unknown", time.Time{}) {
 		t.Fatal("未撤销的会话或用户不应被视为已撤销")
 	}
 
@@ -239,10 +239,10 @@ func TestRevocationMarkersSetAndEmptyArguments(t *testing.T) {
 	}
 	// 用户没有会话记录时 RevokeByUser 也应记录撤销标记。
 	manager.RevokeByUser("user-without-record")
-	if !manager.IsUserRevoked("user-without-record") {
+	if !manager.IsUserRevokedForSession("user-without-record", time.Time{}) {
 		t.Fatal("RevokeByUser 后应记录用户撤销标记")
 	}
-	if manager.IsUserRevoked("other-user") {
+	if manager.IsUserRevokedForSession("other-user", time.Time{}) {
 		t.Fatal("其他用户不应被标记为已撤销")
 	}
 
@@ -252,7 +252,7 @@ func TestRevocationMarkersSetAndEmptyArguments(t *testing.T) {
 		t.Fatal("撤销已有会话后应记录会话撤销标记")
 	}
 	manager.RevokeByUser("user-1")
-	if !manager.IsUserRevoked("user-1") {
+	if !manager.IsUserRevokedForSession("user-1", time.Time{}) {
 		t.Fatal("按用户撤销后应记录用户撤销标记")
 	}
 }
@@ -273,7 +273,7 @@ func TestDestroyAndIdleExpiryDoNotSetRevocationMarkers(t *testing.T) {
 	if _, ok := manager.Get(expired.ID); ok {
 		t.Fatal("过期会话不应有效")
 	}
-	if manager.IsSessionRevoked(expired.ID) || manager.IsUserRevoked("user-2") {
+	if manager.IsSessionRevoked(expired.ID) || manager.IsUserRevokedForSession("user-2", time.Time{}) {
 		t.Fatal("空闲过期不应写入撤销标记")
 	}
 
@@ -282,7 +282,7 @@ func TestDestroyAndIdleExpiryDoNotSetRevocationMarkers(t *testing.T) {
 	if manager.Touch(touched.ID) {
 		t.Fatal("已过期会话不应被续期复活")
 	}
-	if manager.IsSessionRevoked(touched.ID) || manager.IsUserRevoked("user-3") {
+	if manager.IsSessionRevoked(touched.ID) || manager.IsUserRevokedForSession("user-3", time.Time{}) {
 		t.Fatal("Touch 遇到过期会话不应写入撤销标记")
 	}
 
@@ -292,7 +292,7 @@ func TestDestroyAndIdleExpiryDoNotSetRevocationMarkers(t *testing.T) {
 	if _, ok := manager.Get(cleaned.ID); ok {
 		t.Fatal("Cleanup 应清理过期会话")
 	}
-	if manager.IsSessionRevoked(cleaned.ID) || manager.IsUserRevoked("user-4") {
+	if manager.IsSessionRevoked(cleaned.ID) || manager.IsUserRevokedForSession("user-4", time.Time{}) {
 		t.Fatal("Cleanup 清理过期会话不应写入撤销标记")
 	}
 }
@@ -304,19 +304,19 @@ func TestRevocationMarkersExpireAndCleanup(t *testing.T) {
 
 	manager.Revoke("session-1")
 	manager.RevokeByUser("user-1")
-	if !manager.IsSessionRevoked("session-1") || !manager.IsUserRevoked("user-1") {
+	if !manager.IsSessionRevoked("session-1") || !manager.IsUserRevokedForSession("user-1", time.Time{}) {
 		t.Fatal("撤销后标记应立即生效")
 	}
 
 	// 保留期内仍应视为已撤销。
 	current = current.Add(sessionRevocationRetention - time.Minute)
-	if !manager.IsSessionRevoked("session-1") || !manager.IsUserRevoked("user-1") {
+	if !manager.IsSessionRevoked("session-1") || !manager.IsUserRevokedForSession("user-1", time.Time{}) {
 		t.Fatal("保留期内撤销标记应继续生效")
 	}
 
 	// 超过保留期后查询应恢复为未撤销，且 Cleanup 能回收标记。
 	current = current.Add(2 * time.Minute)
-	if manager.IsSessionRevoked("session-1") || manager.IsUserRevoked("user-1") {
+	if manager.IsSessionRevoked("session-1") || manager.IsUserRevokedForSession("user-1", time.Time{}) {
 		t.Fatal("超过保留期后撤销标记应视为未撤销")
 	}
 	manager.Cleanup()
@@ -336,6 +336,48 @@ func TestRevocationMarkersExpireAndCleanup(t *testing.T) {
 	manager.mu.Unlock()
 	if oldExists || !newExists {
 		t.Fatalf("新增撤销标记时应清理过期标记，旧标记存在：%v，新标记存在：%v", oldExists, newExists)
+	}
+}
+
+func TestUserRevocationMarkerDistinguishesSessionCreationTime(t *testing.T) {
+	manager := NewManager(time.Hour)
+	current := time.Now().UTC()
+	manager.now = func() time.Time { return current }
+
+	before, _ := manager.Create("user-1")
+	current = current.Add(time.Second)
+	revokedAt := current
+	manager.RevokeByUser("user-1")
+
+	// 撤销前创建的会话在标记有效期内判为已撤销。
+	if !manager.IsUserRevokedForSession("user-1", before.CreatedAt) {
+		t.Fatal("撤销前创建的会话应判为已撤销")
+	}
+	// 创建时间与撤销时间相同按已撤销处理。
+	if !manager.IsUserRevokedForSession("user-1", revokedAt) {
+		t.Fatal("创建时间等于撤销时间应判为已撤销")
+	}
+	// 零值创建时间无法判断，保守按已撤销处理。
+	if !manager.IsUserRevokedForSession("user-1", time.Time{}) {
+		t.Fatal("零值创建时间应按已撤销处理")
+	}
+
+	// 撤销后创建的会话不判撤销。
+	current = current.Add(time.Second)
+	after, _ := manager.Create("user-1")
+	if manager.IsUserRevokedForSession("user-1", after.CreatedAt) {
+		t.Fatal("撤销后创建的会话不应判为已撤销")
+	}
+
+	// 保留期边界内仍生效，过期后不再判撤销。
+	current = revokedAt.Add(sessionRevocationRetention)
+	if !manager.IsUserRevokedForSession("user-1", before.CreatedAt) {
+		t.Fatal("保留期边界内撤销标记应继续生效")
+	}
+	current = current.Add(time.Nanosecond)
+	if manager.IsUserRevokedForSession("user-1", before.CreatedAt) ||
+		manager.IsUserRevokedForSession("user-1", time.Time{}) {
+		t.Fatal("超过保留期后不应再判为已撤销")
 	}
 }
 
