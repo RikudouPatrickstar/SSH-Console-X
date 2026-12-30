@@ -24,6 +24,9 @@ type Manager struct {
 	sessions map[string]*Session
 	ttl      time.Duration
 	now      func() time.Time
+	// onRevokeSession 与 onRevokeUser 是显式撤销会话时的回调，必须在释放内部锁后调用。
+	onRevokeSession func(sessionID string)
+	onRevokeUser    func(userID string)
 }
 
 // NewManager 创建会话管理器，ttl 为会话有效期。
@@ -102,21 +105,50 @@ func (m *Manager) Touch(id string) bool {
 	return true
 }
 
-// Destroy 销毁指定会话。
+// Destroy 静默删除指定会话记录，不触发撤销回调。
+// 用于登录时清理浏览器残留的旧会话，避免误关该会话仍存活的终端。
 func (m *Manager) Destroy(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.sessions, id)
 }
 
-// DestroyByUser 销毁某个用户的全部会话，用于删除用户或重置密码后强制下线。
-func (m *Manager) DestroyByUser(userID string) {
+// SetRevokeCallbacks 注册显式撤销会话时的回调。
+// onSession 在调用 Revoke 时触发，即使会话记录已不存在也会触发；
+// onUser 在调用 RevokeByUser 时触发，无论该用户是否有会话记录。
+// 回调均在释放 Manager 内部锁后执行，参数为空时不会调用对应回调。
+func (m *Manager) SetRevokeCallbacks(onSession func(sessionID string), onUser func(userID string)) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.onRevokeSession = onSession
+	m.onRevokeUser = onUser
+	m.mu.Unlock()
+}
+
+// Revoke 显式撤销指定会话并通知撤销回调。
+// 即使会话记录已不存在（例如空闲过期后已被清理）也会通知回调，以便关闭仍按该会话建立的终端。
+func (m *Manager) Revoke(id string) {
+	m.mu.Lock()
+	delete(m.sessions, id)
+	onSession := m.onRevokeSession
+	m.mu.Unlock()
+	if id != "" && onSession != nil {
+		onSession(id)
+	}
+}
+
+// RevokeByUser 显式撤销某个用户的全部会话并通知按用户撤销的回调。
+// 无论该用户是否存在会话记录都会通知回调，用于修改密码、重置密码或删除用户后强制下线并关闭终端。
+func (m *Manager) RevokeByUser(userID string) {
+	m.mu.Lock()
 	for id, session := range m.sessions {
 		if session.UserID == userID {
 			delete(m.sessions, id)
 		}
+	}
+	onUser := m.onRevokeUser
+	m.mu.Unlock()
+	if userID != "" && onUser != nil {
+		onUser(userID)
 	}
 }
 
@@ -166,17 +198,6 @@ func (m *Manager) cleanupLocked(now time.Time) {
 // RandomToken 生成 URL 安全的随机令牌，供 CSRF 等场景使用。
 func RandomToken(size int) (string, error) {
 	return randomToken(size)
-}
-
-// DestroyByUserExcept 销毁某个用户除指定会话外的全部会话。
-func (m *Manager) DestroyByUserExcept(userID, exceptID string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for id, session := range m.sessions {
-		if session.UserID == userID && id != exceptID {
-			delete(m.sessions, id)
-		}
-	}
 }
 
 // randomToken 生成 URL 安全的随机令牌。
