@@ -617,6 +617,13 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 		}
 		return nil
 	case waitErr := <-sessionDone:
+		// 强制关闭会同时断开 SSH 客户端并使 session.Wait 返回，需优先发送撤销原因，避免误报远程会话结束。
+		if tctx != nil {
+			if reason := tctx.forceCloseReason(); reason != "" {
+				writer.sendError(reason)
+				return nil
+			}
+		}
 		// 远程 Shell 退出，等待剩余输出发送完毕。
 		waitWithTimeout(&outputWG, 2*time.Second)
 		if waitErr != nil {
