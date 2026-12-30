@@ -18,7 +18,6 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"ssh-console-x/internal/auth"
 	"ssh-console-x/internal/config"
 )
 
@@ -162,29 +161,29 @@ func writeRemoteError(w http.ResponseWriter, err error) {
 	}
 }
 
-// authenticateFileRequest 校验登录状态、终端会话令牌与服务器归属。
-func (s *Server) authenticateFileRequest(w http.ResponseWriter, r *http.Request) (*auth.Session, *config.User, *terminalContext, bool) {
-	sess, user := s.authenticate(w, r)
-	if sess == nil || user == nil {
-		writeJSONError(w, http.StatusUnauthorized, "未登录或会话已过期，请刷新页面重新登录。", "unauthorized")
-		return nil, nil, nil, false
-	}
-	// 每次文件接口请求都实时校验项目访问权限，管理员撤销授权后已有终端也无法继续操作文件。
-	if !s.store.CanAccessProject(user, r.PathValue("id")) {
-		writeJSONError(w, http.StatusForbidden, "您没有权限访问该项目，请联系管理员授权。", "forbidden")
-		return nil, nil, nil, false
-	}
+// authenticateFileRequest 仅校验终端会话令牌与服务器归属，不依赖登录 Cookie。
+func (s *Server) authenticateFileRequest(w http.ResponseWriter, r *http.Request) (*config.User, *terminalContext, bool) {
 	token := strings.TrimSpace(r.URL.Query().Get("session"))
 	if token == "" {
 		writeJSONError(w, http.StatusBadRequest, "缺少终端会话标识，请刷新终端页面后重试。", "missing_session")
-		return nil, nil, nil, false
+		return nil, nil, false
 	}
 	ctx := s.terminals.get(token)
-	if ctx == nil || ctx.userID != user.ID || ctx.projectID != r.PathValue("id") || ctx.serverID != r.PathValue("serverID") {
+	if ctx == nil || ctx.isClosed() || ctx.projectID != r.PathValue("id") || ctx.serverID != r.PathValue("serverID") {
 		writeJSONError(w, http.StatusConflict, "终端未连接或已断开，请保持终端页面打开并重新连接后再试。", "terminal_disconnected")
-		return nil, nil, nil, false
+		return nil, nil, false
 	}
-	return sess, user, ctx, true
+	user := s.store.UserByID(ctx.userID)
+	if user == nil {
+		writeJSONError(w, http.StatusUnauthorized, "当前账号已失效，请重新登录。", "unauthorized")
+		return nil, nil, false
+	}
+	// 每次文件接口请求都实时校验项目访问权限，管理员撤销授权后已有终端也无法继续操作文件。
+	if !s.store.CanAccessProject(user, ctx.projectID) {
+		writeJSONError(w, http.StatusForbidden, "您没有权限访问该项目，请联系管理员授权。", "forbidden")
+		return nil, nil, false
+	}
+	return user, ctx, true
 }
 
 // validateUploadName 校验上传文件名，禁止路径分隔符与控制字符。
@@ -253,7 +252,7 @@ func resolveRemoteDir(client *sftp.Client, raw, cwd string) (string, error) {
 
 // handleFileCwd 返回终端交互式 Shell 的当前工作目录。
 func (s *Server) handleFileCwd(w http.ResponseWriter, r *http.Request) {
-	_, _, ctx, ok := s.authenticateFileRequest(w, r)
+	_, ctx, ok := s.authenticateFileRequest(w, r)
 	if !ok {
 		return
 	}
@@ -267,7 +266,7 @@ func (s *Server) handleFileCwd(w http.ResponseWriter, r *http.Request) {
 
 // handleFileList 列出终端当前目录或指定目录中的文件。
 func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
-	_, _, ctx, ok := s.authenticateFileRequest(w, r)
+	_, ctx, ok := s.authenticateFileRequest(w, r)
 	if !ok {
 		return
 	}
@@ -347,7 +346,7 @@ func (s *Server) handleFileList(w http.ResponseWriter, r *http.Request) {
 
 // handleFileStat 确认指定远程文件或目录是否存在及其类型，用于下载前校验。
 func (s *Server) handleFileStat(w http.ResponseWriter, r *http.Request) {
-	_, _, ctx, ok := s.authenticateFileRequest(w, r)
+	_, ctx, ok := s.authenticateFileRequest(w, r)
 	if !ok {
 		return
 	}
@@ -389,7 +388,7 @@ func (s *Server) handleFileStat(w http.ResponseWriter, r *http.Request) {
 
 // handleFileDownload 将远程文件以流式下载的方式返回给浏览器。
 func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
-	_, user, ctx, ok := s.authenticateFileRequest(w, r)
+	user, ctx, ok := s.authenticateFileRequest(w, r)
 	if !ok {
 		return
 	}
@@ -462,11 +461,11 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 
 // handleFileUpload 接收流式上传请求并写入终端当前目录或指定目录。
 func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
-	sess, user, ctx, ok := s.authenticateFileRequest(w, r)
+	user, ctx, ok := s.authenticateFileRequest(w, r)
 	if !ok {
 		return
 	}
-	if !verifyToken(r.Header.Get("X-CSRF-Token"), sess.CSRF) {
+	if !verifyToken(r.Header.Get("X-CSRF-Token"), ctx.csrfToken) {
 		writeJSONError(w, http.StatusForbidden, "请求校验失败，请刷新终端页面后重试。", "csrf_failed")
 		return
 	}

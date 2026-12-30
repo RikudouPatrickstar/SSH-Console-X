@@ -1208,7 +1208,7 @@
     var scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     var url = scheme + '//' + window.location.host + '/ws/terminal?project=' + encodeURIComponent(projectId) +
       '&server=' + encodeURIComponent(tab.id) + '&account=' + encodeURIComponent(tab.accountId) +
-      '&session=' + encodeURIComponent(tab.token);
+      '&session=' + encodeURIComponent(tab.token) + '&csrf=' + encodeURIComponent(tab.csrfToken);
     var socket = new WebSocket(url);
     tab.socket = socket;
     socket.binaryType = 'arraybuffer';
@@ -1517,6 +1517,7 @@
     var group = meta.getAttribute('data-server-group') || '未分组';
     var address = accountUsername + '@' + host + ':' + port;
     var token = meta.getAttribute('data-terminal-session') || '';
+    var csrfToken = meta.getAttribute('data-terminal-csrf') || '';
     var apiBase = '/api/projects/' + encodeURIComponent(projectId) + '/servers/' + encodeURIComponent(id) + '/files';
 
     var paneEl = document.createElement('div');
@@ -1639,6 +1640,7 @@
       group: group,
       address: address,
       token: token,
+      csrfToken: csrfToken,
       apiBase: apiBase,
       el: {
         root: tabEl,

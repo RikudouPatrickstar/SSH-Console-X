@@ -52,6 +52,7 @@ type terminalTab struct {
 	Server  *config.Server
 	Account *config.ServerAccount
 	Session string
+	CSRF    string
 }
 
 // handleTerminalPage 展示单个服务器登录账号的终端页面，必须明确指定登录账号。
@@ -171,7 +172,12 @@ func (s *Server) renderTerminalPage(w http.ResponseWriter, r *http.Request, sess
 			s.renderError(w, r, http.StatusInternalServerError, "页面加载失败", "生成终端会话标识失败，请稍后重试。")
 			return
 		}
-		data.TerminalTabs = append(data.TerminalTabs, terminalTab{Server: target.Server, Account: target.Account, Session: token})
+		csrfToken, err := auth.RandomToken(24)
+		if err != nil {
+			s.renderError(w, r, http.StatusInternalServerError, "页面加载失败", "生成终端校验标识失败，请稍后重试。")
+			return
+		}
+		data.TerminalTabs = append(data.TerminalTabs, terminalTab{Server: target.Server, Account: target.Account, Session: token, CSRF: csrfToken})
 	}
 	if len(data.TerminalTabs) > 0 {
 		data.Server = data.TerminalTabs[0].Server
@@ -212,6 +218,13 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "所选登录账号不存在或已被删除。", http.StatusNotFound)
 		return
 	}
+	sessionToken := strings.TrimSpace(r.URL.Query().Get("session"))
+	csrfToken := strings.TrimSpace(r.URL.Query().Get("csrf"))
+	// 会话令牌与校验令牌同时为空时保持无上下文连接的原有行为；提供终端会话令牌时必须携带校验令牌。
+	if sessionToken != "" && csrfToken == "" {
+		http.Error(w, "缺少终端校验令牌，请刷新终端页面后重试。", http.StatusBadRequest)
+		return
+	}
 
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: 10 * time.Second,
@@ -238,8 +251,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(wsMaxMessageBytes)
 
 	log.Printf("用户 %s 打开服务器 %s 的终端（登录账号 %s）", user.Username, server.ID, sanitizeLogField(account.Username))
-	sessionToken := strings.TrimSpace(r.URL.Query().Get("session"))
-	if err := s.runSSHSession(r.Context(), conn, projectID, server, account, sessionToken, sess.ID, user.ID, user.Username); err != nil {
+	if err := s.runSSHSession(r.Context(), conn, projectID, server, account, sessionToken, csrfToken, sess.ID, user.ID, user.Username); err != nil {
 		log.Printf("服务器 %s（登录账号 %s）的 SSH 会话结束：%v", server.ID, sanitizeLogField(account.Username), err)
 	}
 }
@@ -342,7 +354,7 @@ func (f *terminalOutputFlow) close() {
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
 // 用户提交的命令行会连同所属服务器编号一并写入运行日志。
 // sessionID 用于将终端与登录会话关联：用户输入时滑动续期登录会话，显式撤销会话时主动关闭终端。
-func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, account *config.ServerAccount, sessionToken, sessionID, userID, username string) error {
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, account *config.ServerAccount, sessionToken, csrfToken, sessionID, userID, username string) error {
 	writer := &wsWriter{conn: conn}
 	outputFlow := newTerminalOutputFlow(terminalOutputFlowLimit)
 	defer outputFlow.close()
@@ -413,6 +425,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 	if sessionToken != "" {
 		tctx = &terminalContext{
 			token:           sessionToken,
+			csrfToken:       csrfToken,
 			sessionID:       sessionID,
 			userID:          userID,
 			projectID:       projectID,

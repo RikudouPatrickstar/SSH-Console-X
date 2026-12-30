@@ -82,6 +82,7 @@ type fileTestEnv struct {
 	httpServer *httptest.Server
 	session    *auth.Session
 	token      string
+	csrf       string
 	dir        string
 	shell      *helperShell
 	ws         *websocket.Conn
@@ -121,12 +122,17 @@ func newFileTestEnv(t *testing.T) *fileTestEnv {
 	if err != nil {
 		t.Fatalf("生成终端会话令牌失败：%v", err)
 	}
+	csrfToken, err := auth.RandomToken(18)
+	if err != nil {
+		t.Fatalf("生成终端校验令牌失败：%v", err)
+	}
 
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
 		"&server=" + url.QueryEscape(server.ID) +
 		"&account=" + url.QueryEscape(server.DefaultAccountID) +
-		"&session=" + url.QueryEscape(token)
+		"&session=" + url.QueryEscape(token) +
+		"&csrf=" + url.QueryEscape(csrfToken)
 	header := http.Header{}
 	header.Set("Origin", httpServer.URL)
 	header.Set("Cookie", sessionCookieName+"="+session.ID)
@@ -154,6 +160,7 @@ func newFileTestEnv(t *testing.T) *fileTestEnv {
 		httpServer: httpServer,
 		session:    session,
 		token:      token,
+		csrf:       csrfToken,
 		dir:        dir,
 		shell:      shell,
 		ws:         ws,
@@ -207,7 +214,7 @@ func (e *fileTestEnv) upload(name string, content []byte, params map[string]stri
 	}
 	headers := map[string]string{"Content-Type": "application/octet-stream"}
 	if withCSRF {
-		headers["X-CSRF-Token"] = e.session.CSRF
+		headers["X-CSRF-Token"] = e.csrf
 	}
 	return e.doRequest(http.MethodPost, e.apiURL("upload", allParams), content, headers)
 }
@@ -259,12 +266,51 @@ func TestTerminalFileRequiresProjectAccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("添加成员失败：%v", err)
 	}
+	if err := env.store.UpdateProjectWithAccess(env.project.ID, env.project.Name, env.project.Description, []string{member.ID}); err != nil {
+		t.Fatalf("授予项目访问权限失败：%v", err)
+	}
 	memberSession, err := env.webServer.sessions.Create(member.ID)
 	if err != nil {
 		t.Fatalf("创建成员会话失败：%v", err)
 	}
 	memberCookie := &http.Cookie{Name: sessionCookieName, Value: memberSession.ID}
+	memberToken, err := auth.RandomToken(18)
+	if err != nil {
+		t.Fatalf("生成成员终端会话令牌失败：%v", err)
+	}
+	memberCSRF, err := auth.RandomToken(18)
+	if err != nil {
+		t.Fatalf("生成成员终端校验令牌失败：%v", err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(env.httpServer.URL, "http") +
+		"/ws/terminal?project=" + url.QueryEscape(env.project.ID) +
+		"&server=" + url.QueryEscape(env.server.ID) +
+		"&account=" + url.QueryEscape(env.server.DefaultAccountID) +
+		"&session=" + url.QueryEscape(memberToken) +
+		"&csrf=" + url.QueryEscape(memberCSRF)
+	header := http.Header{}
+	header.Set("Origin", env.httpServer.URL)
+	header.Set("Cookie", memberCookie.String())
+	memberConn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
+	if err != nil {
+		t.Fatalf("已授权成员连接终端失败：%v", err)
+	}
+	t.Cleanup(func() { _ = memberConn.Close() })
+	readWSUntilText(t, memberConn, "connected", 5*time.Second)
 
+	memberURL := func(action string, params map[string]string) string {
+		query := url.Values{"session": {memberToken}}
+		for key, value := range params {
+			query.Set(key, value)
+		}
+		return env.httpServer.URL + "/api/projects/" + url.PathEscape(env.project.ID) +
+			"/servers/" + url.PathEscape(env.server.ID) + "/files/" + action + "?" + query.Encode()
+	}
+
+	// 撤销项目授权后，已有终端的全部文件接口都应立即被拒绝。
+	if err := env.store.UpdateProjectWithAccess(env.project.ID, env.project.Name, env.project.Description, nil); err != nil {
+		t.Fatalf("撤销项目访问权限失败：%v", err)
+	}
 	cases := []struct {
 		name   string
 		method string
@@ -272,12 +318,12 @@ func TestTerminalFileRequiresProjectAccess(t *testing.T) {
 		body   []byte
 		header map[string]string
 	}{
-		{"查询当前目录", http.MethodGet, env.apiURL("cwd", nil), nil, nil},
-		{"列出目录", http.MethodGet, env.apiURL("list", nil), nil, nil},
-		{"下载文件", http.MethodGet, env.apiURL("download", map[string]string{"path": "missing.txt"}), nil, nil},
-		{"上传文件", http.MethodPost, env.apiURL("upload", map[string]string{"name": "denied.txt"}), []byte("data"), map[string]string{
+		{"查询当前目录", http.MethodGet, memberURL("cwd", nil), nil, nil},
+		{"列出目录", http.MethodGet, memberURL("list", nil), nil, nil},
+		{"下载文件", http.MethodGet, memberURL("download", map[string]string{"path": "missing.txt"}), nil, nil},
+		{"上传文件", http.MethodPost, memberURL("upload", map[string]string{"name": "denied.txt"}), []byte("data"), map[string]string{
 			"Content-Type": "application/octet-stream",
-			"X-CSRF-Token": memberSession.CSRF,
+			"X-CSRF-Token": memberCSRF,
 		}},
 	}
 	for _, tc := range cases {
@@ -306,15 +352,14 @@ func TestTerminalFileRequiresProjectAccess(t *testing.T) {
 		})
 	}
 
-	// 授权后同一成员不会再收到项目权限错误（令牌归属校验仍生效）。
+	// 重新授权后同一终端可继续访问文件接口，且不需要登录 Cookie。
 	if err := env.store.UpdateProjectWithAccess(env.project.ID, env.project.Name, env.project.Description, []string{member.ID}); err != nil {
-		t.Fatalf("授予项目访问权限失败：%v", err)
+		t.Fatalf("重新授予项目访问权限失败：%v", err)
 	}
-	req, err := http.NewRequest(http.MethodGet, env.apiURL("cwd", nil), nil)
+	req, err := http.NewRequest(http.MethodGet, memberURL("cwd", nil), nil)
 	if err != nil {
 		t.Fatalf("创建请求失败：%v", err)
 	}
-	req.AddCookie(memberCookie)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("发送请求失败：%v", err)
@@ -324,7 +369,9 @@ func TestTerminalFileRequiresProjectAccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取响应失败：%v", err)
 	}
-	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("重新授权后查询当前目录应成功：%d %s", resp.StatusCode, string(body))
+	}
 }
 
 func TestTerminalOutputFilter(t *testing.T) {
@@ -514,15 +561,7 @@ func TestTerminalFileCwdAndListing(t *testing.T) {
 	resp, body = env.doRequest(http.MethodGet, env.apiURL("list", map[string]string{"path": "alpha.txt"}), nil, nil)
 	decodeJSONError(t, resp, body, http.StatusBadRequest, "not_directory")
 
-	// 未登录、缺少令牌与错误令牌
-	noAuthResp, err := http.Get(env.apiURL("cwd", nil))
-	if err != nil {
-		t.Fatalf("发送未登录请求失败：%v", err)
-	}
-	noAuthBody, _ := io.ReadAll(noAuthResp.Body)
-	noAuthResp.Body.Close()
-	decodeJSONError(t, noAuthResp, noAuthBody, http.StatusUnauthorized, "unauthorized")
-
+	// 缺少令牌与错误令牌
 	resp, body = env.doRequest(http.MethodGet, env.apiURL("cwd", map[string]string{"session": ""}), nil, nil)
 	decodeJSONError(t, resp, body, http.StatusBadRequest, "missing_session")
 	resp, body = env.doRequest(http.MethodGet, env.apiURL("cwd", map[string]string{"session": "wrong-token"}), nil, nil)
@@ -632,8 +671,7 @@ func TestTerminalFileUpload(t *testing.T) {
 		t.Fatalf("创建分块上传请求失败：%v", err)
 	}
 	chunkedReq.ContentLength = -1
-	chunkedReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: env.session.ID})
-	chunkedReq.Header.Set("X-CSRF-Token", env.session.CSRF)
+	chunkedReq.Header.Set("X-CSRF-Token", env.csrf)
 	chunkedResp, err := http.DefaultClient.Do(chunkedReq)
 	if err != nil {
 		t.Fatalf("发送分块上传请求失败：%v", err)
@@ -740,14 +778,6 @@ func TestTerminalFileDownload(t *testing.T) {
 	decodeJSONError(t, resp, body, http.StatusBadRequest, "is_directory")
 	resp, body = env.doRequest(http.MethodGet, env.apiURL("download", map[string]string{"path": ""}), nil, nil)
 	decodeJSONError(t, resp, body, http.StatusBadRequest, "missing_path")
-
-	noAuthResp, err := http.Get(env.apiURL("download", map[string]string{"path": filepath.Join(env.dir, "large.bin")}))
-	if err != nil {
-		t.Fatalf("发送未登录下载请求失败：%v", err)
-	}
-	noAuthBody, _ := io.ReadAll(noAuthResp.Body)
-	noAuthResp.Body.Close()
-	decodeJSONError(t, noAuthResp, noAuthBody, http.StatusUnauthorized, "unauthorized")
 }
 
 func TestUploadPermissionReaderAbortsOnRevocation(t *testing.T) {
@@ -817,8 +847,7 @@ func TestTerminalFileUploadRespectsSizeLimit(t *testing.T) {
 		t.Fatalf("创建流式上传请求失败：%v", err)
 	}
 	req.ContentLength = -1
-	req.Header.Set("X-CSRF-Token", env.session.CSRF)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: env.session.ID})
+	req.Header.Set("X-CSRF-Token", env.csrf)
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("发送流式超限上传请求失败：%v", err)

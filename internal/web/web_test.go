@@ -332,6 +332,7 @@ func openTestTerminal(t *testing.T, httpServer *httptest.Server, projectID, serv
 	query.Set("account", accountID)
 	if sessionToken != "" {
 		query.Set("session", sessionToken)
+		query.Set("csrf", "csrf-"+sessionToken)
 	}
 	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?" + query.Encode()
 	header := http.Header{}
@@ -1199,10 +1200,16 @@ func TestProjectAccessControlWeb(t *testing.T) {
 		t.Fatalf("终端页面缺少会话令牌：%s", string(pageBody))
 	}
 	terminalToken := string(tokenMatch[1])
+	csrfMatch := regexp.MustCompile(`data-terminal-csrf="([^"]+)"`).FindSubmatch(pageBody)
+	if len(csrfMatch) < 2 {
+		t.Fatalf("终端页面缺少校验令牌：%s", string(pageBody))
+	}
+	terminalCSRF := string(csrfMatch[1])
 	wsURL = "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 		"/ws/terminal?project=" + url.QueryEscape(projectA.ID) +
 		"&server=" + url.QueryEscape(serverA.ID) + "&account=" + url.QueryEscape(serverA.DefaultAccountID) +
-		"&session=" + url.QueryEscape(terminalToken)
+		"&session=" + url.QueryEscape(terminalToken) +
+		"&csrf=" + url.QueryEscape(terminalCSRF)
 	wsConn, wsResp, wsErr := websocket.DefaultDialer.Dial(wsURL, header)
 	if wsErr != nil {
 		status := 0
@@ -3175,11 +3182,16 @@ func TestServerAccountsWebAndTerminal(t *testing.T) {
 		if len(match) < 2 {
 			t.Fatalf("终端页面缺少会话令牌：%s", body)
 		}
+		csrfMatch := regexp.MustCompile(`data-terminal-csrf="([^"]+)"`).FindStringSubmatch(body)
+		if len(csrfMatch) < 2 {
+			t.Fatalf("终端页面缺少校验令牌：%s", body)
+		}
 		wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
 			"/ws/terminal?project=" + url.QueryEscape(project.ID) +
 			"&server=" + url.QueryEscape(created.ID) +
 			"&account=" + url.QueryEscape(account.ID) +
-			"&session=" + url.QueryEscape(match[1])
+			"&session=" + url.QueryEscape(match[1]) +
+			"&csrf=" + url.QueryEscape(csrfMatch[1])
 		header := http.Header{}
 		header.Set("Origin", httpServer.URL)
 		header.Set("Cookie", sessionCookieName+"="+session.ID)

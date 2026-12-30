@@ -142,6 +142,7 @@ func (r *terminalRegistry) waitEmpty(timeout time.Duration) {
 // terminalContext 保存一次终端连接的 SSH 客户端、SFTP 客户端与 Shell 进程号。
 type terminalContext struct {
 	token           string
+	csrfToken       string
 	sessionID       string
 	userID          string
 	projectID       string
@@ -292,6 +293,13 @@ func (c *terminalContext) closeWithReason(reason string) {
 	if sshClient != nil {
 		_ = sshClient.Close()
 	}
+}
+
+// isClosed 线程安全地返回终端上下文是否已关闭。
+func (c *terminalContext) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
 }
 
 // forceCloseReason 返回强制关闭终端时记录的提示文案。

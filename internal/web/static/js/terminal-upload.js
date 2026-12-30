@@ -164,7 +164,7 @@
           params.path = task.path;
         }
         xhr.open('POST', utils.buildURL(tab, 'upload', params), true);
-        xhr.setRequestHeader('X-CSRF-Token', app.csrfToken);
+        xhr.setRequestHeader('X-CSRF-Token', tab.csrfToken || '');
         xhr.setRequestHeader('Content-Type', 'application/octet-stream');
         xhr.upload.onprogress = function (event) {
           if (event.lengthComputable && event.total > 0) {
