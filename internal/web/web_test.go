@@ -973,6 +973,103 @@ func TestAuthenticatedRequestRefreshesSessionCookie(t *testing.T) {
 	}
 }
 
+func TestSessionTouchEndpoint(t *testing.T) {
+	store, _, _, _ := newTestStore(t, false)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	sess, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	// 有效会话应返回 200 JSON 并刷新会话 Cookie。
+	req, err := http.NewRequest(http.MethodGet, httpServer.URL+"/api/session/touch", nil)
+	if err != nil {
+		t.Fatalf("创建续期请求失败：%v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.ID})
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("发送续期请求失败：%v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("有效会话续期应返回 200，实际 %d：%s", resp.StatusCode, string(body))
+	}
+	var payload map[string]bool
+	if err := json.Unmarshal(body, &payload); err != nil || !payload["ok"] {
+		t.Fatalf("续期响应应为 {\"ok\":true}，实际：%s", string(body))
+	}
+	refreshed := false
+	for _, cookie := range resp.Cookies() {
+		if cookie.Name != sessionCookieName {
+			continue
+		}
+		refreshed = true
+		if cookie.Value != sess.ID || cookie.MaxAge <= 0 {
+			t.Fatalf("续期后的会话 Cookie 不正确：Value=%q MaxAge=%d", cookie.Value, cookie.MaxAge)
+		}
+	}
+	if !refreshed {
+		t.Fatal("有效会话续期应刷新登录会话 Cookie")
+	}
+
+	// 无 Cookie 或已撤销会话应返回 401 JSON，而不是页面重定向。
+	for _, tc := range []struct {
+		name   string
+		cookie string
+		revoke bool
+	}{
+		{name: "缺少 Cookie"},
+		{name: "已撤销会话", cookie: sess.ID, revoke: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.revoke {
+				webServer.sessions.Revoke(sess.ID)
+			}
+			req, err := http.NewRequest(http.MethodGet, httpServer.URL+"/api/session/touch", nil)
+			if err != nil {
+				t.Fatalf("创建续期请求失败：%v", err)
+			}
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: tc.cookie})
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatalf("发送续期请求失败：%v", err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("无效会话续期应返回 401，实际 %d：%s", resp.StatusCode, string(body))
+			}
+			if strings.Contains(resp.Header.Get("Location"), "/login") {
+				t.Fatalf("无效会话续期不应重定向登录页，实际 Location：%q", resp.Header.Get("Location"))
+			}
+			var errorPayload map[string]string
+			if err := json.Unmarshal(body, &errorPayload); err != nil {
+				t.Fatalf("无效会话续期应返回 JSON：%v，内容：%s", err, string(body))
+			}
+			if errorPayload["error"] != "未登录或会话已过期，请重新登录。" || errorPayload["code"] != "unauthorized" {
+				t.Fatalf("无效会话续期错误响应不正确：%s", string(body))
+			}
+		})
+	}
+}
+
 func TestCacheHeadersAndVersionedAssets(t *testing.T) {
 	store, _, _, _ := newTestStore(t, false)
 	webServer, err := New(store)

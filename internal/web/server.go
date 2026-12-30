@@ -384,6 +384,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /projects/{id}/servers/{serverID}/terminal", s.wrapAuthed(s.handleTerminalPage))
 	mux.HandleFunc("GET /projects/{id}/terminals", s.wrapAuthed(s.handleTerminalsPage))
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
+	// 轻量会话续期接口，终端页面在用户输入时节流调用。
+	mux.HandleFunc("GET /api/session/touch", s.handleSessionTouch)
 
 	// 终端文件传输接口（使用当前终端会话的 SSH/SFTP 连接）
 	mux.HandleFunc("GET /api/projects/{id}/metrics", s.handleProjectMetrics)
@@ -550,6 +552,17 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*auth.Ses
 		s.setSessionCookie(w, r, sess.ID)
 	}
 	return sess, user
+}
+
+// handleSessionTouch 处理终端页面的轻量会话续期请求，不在 wrapAuthed 内，直接返回 JSON。
+// 终端页面在用户输入时节流调用，用于刷新浏览器 Cookie 的 MaxAge 和服务端会话有效期。
+func (s *Server) handleSessionTouch(w http.ResponseWriter, r *http.Request) {
+	sess, user := s.authenticate(w, r)
+	if sess == nil || user == nil {
+		writeJSONError(w, http.StatusUnauthorized, "未登录或会话已过期，请重新登录。", "unauthorized")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // wantsJSON 判断请求是否期望 JSON 响应。
