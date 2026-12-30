@@ -376,6 +376,50 @@ func TestTerminalMouseRightClickPaste(t *testing.T) {
 	}
 }
 
+func TestTerminalInputTouchesSessionWithThrottle(t *testing.T) {
+	utilsRaw, err := fs.ReadFile(staticFiles, "static/js/terminal-utils.js")
+	if err != nil {
+		t.Fatalf("读取终端工具脚本失败：%v", err)
+	}
+	utils := string(utilsRaw)
+	for _, snippet := range []string{
+		"var SESSION_TOUCH_INTERVAL_MS = 60 * 1000;",
+		"var lastSessionTouchAt = 0;",
+		"function touchSessionIfNeeded()",
+		"fetch('/api/session/touch'",
+		"cache: 'no-store'",
+		".catch(function () {})",
+	} {
+		if !strings.Contains(utils, snippet) {
+			t.Fatalf("终端工具脚本缺少会话续期或节流逻辑：%s", snippet)
+		}
+	}
+
+	// 续期调用必须位于发送 input 消息的入口，且节流时间戳在发起请求前更新。
+	sendInputBody := extractJSFunctionBody(t, utils, "function sendInput(tab, data)")
+	if !strings.Contains(sendInputBody, "touchSessionIfNeeded();") ||
+		!strings.Contains(sendInputBody, "sendJSON(tab, { type: 'input', data: data });") {
+		t.Fatalf("发送终端输入时应触发会话续期：%s", sendInputBody)
+	}
+	touchBody := extractJSFunctionBody(t, utils, "function touchSessionIfNeeded()")
+	timestampIndex := strings.Index(touchBody, "lastSessionTouchAt = now;")
+	fetchIndex := strings.Index(touchBody, "fetch('/api/session/touch'")
+	if timestampIndex < 0 || fetchIndex < 0 || timestampIndex > fetchIndex {
+		t.Fatalf("会话续期应先更新节流时间戳再发起请求：%s", touchBody)
+	}
+
+	// 续期请求只能出现在终端输入链路，不应进入输出、目录刷新或文件上传脚本。
+	for _, name := range []string{"static/js/terminal.js", "static/js/terminal-files.js", "static/js/terminal-upload.js"} {
+		raw, err := fs.ReadFile(staticFiles, name)
+		if err != nil {
+			t.Fatalf("读取脚本 %s 失败：%v", name, err)
+		}
+		if strings.Contains(string(raw), "/api/session/touch") {
+			t.Fatalf("会话续期请求不应出现在 %s 的输出、目录刷新或文件路径中", name)
+		}
+	}
+}
+
 func TestTerminalCSRFTokenWiring(t *testing.T) {
 	templateRaw, err := fs.ReadFile(templateFiles, "templates/terminal.html")
 	if err != nil {

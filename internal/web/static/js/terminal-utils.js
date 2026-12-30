@@ -17,7 +17,22 @@
     }
   }
 
+  // 终端输入时轻量续期登录会话，同一页面最多每 60 秒发起一次，忽略响应结果和网络错误，不阻塞输入发送。
+  var SESSION_TOUCH_INTERVAL_MS = 60 * 1000;
+  var lastSessionTouchAt = 0;
+
+  function touchSessionIfNeeded() {
+    var now = Date.now();
+    if (now - lastSessionTouchAt < SESSION_TOUCH_INTERVAL_MS) {
+      return;
+    }
+    // 先更新时间戳再发起请求，避免失败后连续重发。
+    lastSessionTouchAt = now;
+    fetch('/api/session/touch', { cache: 'no-store', credentials: 'same-origin' }).catch(function () {});
+  }
+
   function sendInput(tab, data) {
+    touchSessionIfNeeded();
     sendJSON(tab, { type: 'input', data: data });
   }
 
