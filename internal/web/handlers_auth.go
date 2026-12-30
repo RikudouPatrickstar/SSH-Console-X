@@ -81,7 +81,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 
 	limiter.RecordSuccess(ip, username)
 
-	// 清理浏览器中可能残留的旧会话。
+	// 清理浏览器中可能残留的旧会话；仅静默删除记录，不关闭旧会话仍存活的终端。
 	if oldCookie, err := r.Cookie(sessionCookieName); err == nil && oldCookie.Value != "" {
 		s.sessions.Destroy(oldCookie.Value)
 	}
@@ -107,7 +107,7 @@ func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, userna
 
 // handleLogout 退出登录。
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, sess *auth.Session, _ *config.User) {
-	s.sessions.Destroy(sess.ID)
+	s.sessions.Revoke(sess.ID)
 	s.clearSessionCookie(w, r)
 	http.Redirect(w, r, "/login?msg="+url.QueryEscape("已退出登录"), http.StatusSeeOther)
 }

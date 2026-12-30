@@ -26,6 +26,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"ssh-console-x/internal/auth"
 	"ssh-console-x/internal/config"
 )
 
@@ -318,6 +319,49 @@ func readWSOutputUntil(t *testing.T, conn *websocket.Conn, want string, timeout 
 		if strings.Contains(output.String(), want) {
 			return output.String()
 		}
+	}
+}
+
+// openTestTerminal 使用指定登录会话建立终端 WebSocket，并等待连接成功消息。
+// sessionToken 为空时不注册终端上下文，非空时用于按会话或用户强制关闭测试。
+func openTestTerminal(t *testing.T, httpServer *httptest.Server, projectID, serverID, accountID, sessionID, sessionToken string) *websocket.Conn {
+	t.Helper()
+	query := url.Values{}
+	query.Set("project", projectID)
+	query.Set("server", serverID)
+	query.Set("account", accountID)
+	if sessionToken != "" {
+		query.Set("session", sessionToken)
+	}
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws/terminal?" + query.Encode()
+	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
+	header.Set("Cookie", sessionCookieName+"="+sessionID)
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
+	if err != nil {
+		t.Fatalf("连接终端 WebSocket 失败：%v", err)
+	}
+	t.Cleanup(func() {
+		_ = conn.Close()
+	})
+	readWSUntilText(t, conn, "connected", 5*time.Second)
+	return conn
+}
+
+// assertTerminalClosed 断言终端 WebSocket 在超时时间内被服务端关闭。
+func assertTerminalClosed(t *testing.T, conn *websocket.Conn, timeout time.Duration) {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(timeout))
+	for {
+		_, _, err := conn.ReadMessage()
+		if err == nil {
+			continue
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			t.Fatal("终端连接未在预期时间内断开")
+		}
+		return
 	}
 }
 
@@ -2121,18 +2165,15 @@ func TestSetupLoginAndServerCRUD(t *testing.T) {
 		"password":         {"newpass1"},
 		"password_confirm": {"newpass1"},
 	})
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/account/password") {
-		t.Fatalf("修改密码应成功，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther ||
+		!strings.HasPrefix(resp.Header.Get("Location"), "/login?msg=") ||
+		!strings.Contains(resp.Header.Get("Location"), url.QueryEscape("密码已修改，请重新登录")) {
+		t.Fatalf("修改密码应成功并跳转登录页提示重新登录，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-
-	// 退出登录
-	resp = post("/logout", url.Values{"_csrf": {csrf}})
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/login") {
-		t.Fatalf("退出登录应跳转登录页，实际：%d", resp.StatusCode)
-	}
+	// 修改密码后当前会话也被销毁，需要重新登录。
 	resp, _ = get("/")
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
-		t.Fatalf("退出后访问首页应跳转登录页，实际：%d", resp.StatusCode)
+		t.Fatalf("修改密码后访问首页应跳转登录页，实际：%d", resp.StatusCode)
 	}
 
 	// 修改密码后旧密码失效、新密码可登录
@@ -2479,30 +2520,479 @@ func TestTerminalWebSocketDisconnectsWhenSessionInvalidated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建测试会话失败：%v", err)
 	}
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
-		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
-		"&server=" + url.QueryEscape(server.ID) + "&account=" + url.QueryEscape(server.DefaultAccountID)
-	header := http.Header{}
-	header.Set("Origin", httpServer.URL)
-	header.Set("Cookie", sessionCookieName+"="+session.ID)
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
-	if err != nil {
-		t.Fatalf("连接终端 WebSocket 失败：%v", err)
-	}
-	defer conn.Close()
-	readWSUntilText(t, conn, "connected", 5*time.Second)
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, session.ID, "ws-revoke-token")
 
-	// 模拟退出登录或修改/重置密码导致会话被销毁。
-	webServer.sessions.Destroy(session.ID)
+	// 显式撤销会话应立即关闭已连接终端，无需等待下一次用户输入。
+	webServer.sessions.Revoke(session.ID)
 
-	// 再次发送输入应立即被拒绝并收到会话失效提示。
-	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo after-logout\r"}); err != nil {
-		t.Fatalf("向终端发送输入失败：%v", err)
-	}
 	message := readWSUntilText(t, conn, "error", 5*time.Second)
 	if !strings.Contains(message["message"], "登录会话已失效") {
 		t.Fatalf("会话失效后终端应提示并断开，实际：%s", message["message"])
 	}
+	assertTerminalClosed(t, conn, 5*time.Second)
+}
+
+func TestTerminalContinuesAfterSessionDestroyed(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, session.ID, "ws-still-alive-token")
+
+	// 静默删除会话记录（例如重新登录清理残留 Cookie）或会话记录已不存在时，已连接终端继续可用。
+	webServer.sessions.Destroy(session.ID)
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo still-alive\r"}); err != nil {
+		t.Fatalf("向终端发送输入失败：%v", err)
+	}
+	output := readWSOutputUntil(t, conn, "echo:echo still-alive", 5*time.Second)
+	if !strings.Contains(output, "echo:echo still-alive") {
+		t.Fatalf("会话静默删除后终端应继续回显输入，实际：%q", output)
+	}
+}
+
+func TestTerminalClosedOnLogout(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, session.ID, "ws-logout-token")
+
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	req, err := http.NewRequest(http.MethodPost, httpServer.URL+"/logout", strings.NewReader(url.Values{"_csrf": {session.CSRF}}.Encode()))
+	if err != nil {
+		t.Fatalf("创建退出请求失败：%v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.ID})
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("退出登录请求失败：%v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/login") {
+		t.Fatalf("退出登录应跳转登录页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	message := readWSUntilText(t, conn, "error", 5*time.Second)
+	if !strings.Contains(message["message"], "登录会话已失效") {
+		t.Fatalf("退出登录后终端应提示会话失效，实际：%s", message["message"])
+	}
+	assertTerminalClosed(t, conn, 5*time.Second)
+}
+
+func TestChangeOwnPasswordRevokesSessionsAndTerminals(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	currentSession, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建当前会话失败：%v", err)
+	}
+	otherSession, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建其他会话失败：%v", err)
+	}
+	currentConn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, currentSession.ID, "ws-pw-current")
+	otherConn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, otherSession.ID, "ws-pw-other")
+
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	form := url.Values{
+		"_csrf":            {currentSession.CSRF},
+		"current_password": {"admin1234"},
+		"password":         {"newpass1"},
+		"password_confirm": {"newpass1"},
+	}
+	req, err := http.NewRequest(http.MethodPost, httpServer.URL+"/account/password", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("创建改密请求失败：%v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: currentSession.ID})
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("修改密码请求失败：%v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther ||
+		!strings.HasPrefix(resp.Header.Get("Location"), "/login?msg=") ||
+		!strings.Contains(resp.Header.Get("Location"), url.QueryEscape("密码已修改，请重新登录")) {
+		t.Fatalf("修改密码后应跳转登录页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	cleared := false
+	for _, cookie := range resp.Cookies() {
+		if cookie.Name == sessionCookieName && cookie.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("修改密码后应清除登录 Cookie")
+	}
+	for _, conn := range []*websocket.Conn{currentConn, otherConn} {
+		message := readWSUntilText(t, conn, "error", 5*time.Second)
+		if !strings.Contains(message["message"], "登录会话已失效") {
+			t.Fatalf("修改密码后终端应提示会话失效，实际：%s", message["message"])
+		}
+		assertTerminalClosed(t, conn, 5*time.Second)
+	}
+	// 当前会话与其他会话都必须失效，旧 Cookie 访问受保护页面会跳转登录。
+	oldCookieReq, err := http.NewRequest(http.MethodGet, httpServer.URL+"/", nil)
+	if err != nil {
+		t.Fatalf("创建受保护页面请求失败：%v", err)
+	}
+	oldCookieReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: currentSession.ID})
+	resp, err = client.Do(oldCookieReq)
+	if err != nil {
+		t.Fatalf("旧 Cookie 访问首页失败：%v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
+		t.Fatalf("修改密码后旧会话访问首页应跳转登录页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if _, ok := webServer.sessions.Get(otherSession.ID); ok {
+		t.Fatal("修改密码后该用户其他会话应失效")
+	}
+}
+
+func TestAdminResetSelfPasswordRevokesCurrentTerminal(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, session.ID, "ws-admin-self")
+
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	form := url.Values{
+		"_csrf":            {session.CSRF},
+		"password":         {"newpass1"},
+		"password_confirm": {"newpass1"},
+	}
+	req, err := http.NewRequest(http.MethodPost, httpServer.URL+"/users/"+admin.ID+"/password", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("创建重置密码请求失败：%v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.ID})
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("管理员重置自己密码失败：%v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther ||
+		!strings.HasPrefix(resp.Header.Get("Location"), "/login?msg=") ||
+		!strings.Contains(resp.Header.Get("Location"), url.QueryEscape("密码已修改，请重新登录")) {
+		t.Fatalf("管理员重置自己密码后应跳转登录页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	message := readWSUntilText(t, conn, "error", 5*time.Second)
+	if !strings.Contains(message["message"], "登录会话已失效") {
+		t.Fatalf("管理员重置自己密码后终端应提示会话失效，实际：%s", message["message"])
+	}
+	assertTerminalClosed(t, conn, 5*time.Second)
+	if _, ok := webServer.sessions.Get(session.ID); ok {
+		t.Fatal("管理员重置自己密码后当前会话应失效")
+	}
+}
+
+// addMemberWithProject 添加可访问指定项目的普通成员，返回成员对象。
+func addMemberWithProject(t *testing.T, store *config.Store, projectID, username, password string) *config.User {
+	t.Helper()
+	member, err := store.AddUser(username, password, config.RoleMember)
+	if err != nil {
+		t.Fatalf("新增成员失败：%v", err)
+	}
+	project, err := store.GetProject(projectID)
+	if err != nil {
+		t.Fatalf("读取项目失败：%v", err)
+	}
+	if err := store.UpdateProjectWithAccess(projectID, project.Name, project.Description, []string{member.ID}); err != nil {
+		t.Fatalf("设置项目授权失败：%v", err)
+	}
+	return member
+}
+
+// postAdminForm 使用管理员会话提交表单。
+func postAdminForm(t *testing.T, client *http.Client, httpServer *httptest.Server, adminSession *auth.Session, path string, values url.Values) *http.Response {
+	t.Helper()
+	if values == nil {
+		values = url.Values{}
+	}
+	values.Set("_csrf", adminSession.CSRF)
+	req, err := http.NewRequest(http.MethodPost, httpServer.URL+path, strings.NewReader(values.Encode()))
+	if err != nil {
+		t.Fatalf("创建表单请求失败：%v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: adminSession.ID})
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("提交表单请求失败：%v", err)
+	}
+	resp.Body.Close()
+	return resp
+}
+
+func TestAdminResetPasswordClosesTargetTerminals(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	member := addMemberWithProject(t, store, project.ID, "member", "member1234")
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	adminSession, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	memberSession, err := webServer.sessions.Create(member.ID)
+	if err != nil {
+		t.Fatalf("创建成员会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, memberSession.ID, "ws-reset-other")
+
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp := postAdminForm(t, client, httpServer, adminSession, "/users/"+member.ID+"/password", url.Values{
+		"password":         {"resetpass1"},
+		"password_confirm": {"resetpass1"},
+	})
+	if resp.StatusCode != http.StatusSeeOther ||
+		!strings.HasPrefix(resp.Header.Get("Location"), "/users/"+member.ID+"?msg=") {
+		t.Fatalf("管理员重置他人密码应跳转用户详情页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	message := readWSUntilText(t, conn, "error", 5*time.Second)
+	if !strings.Contains(message["message"], "登录会话已失效") {
+		t.Fatalf("管理员重置他人密码后终端应提示会话失效，实际：%s", message["message"])
+	}
+	assertTerminalClosed(t, conn, 5*time.Second)
+	if _, ok := webServer.sessions.Get(memberSession.ID); ok {
+		t.Fatal("管理员重置他人密码后目标用户会话应失效")
+	}
+}
+
+func TestAdminDeleteUserClosesTargetTerminals(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	member := addMemberWithProject(t, store, project.ID, "member", "member1234")
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	admin := store.UserByUsername("admin")
+	adminSession, err := webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建管理员会话失败：%v", err)
+	}
+	memberSession, err := webServer.sessions.Create(member.ID)
+	if err != nil {
+		t.Fatalf("创建成员会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, memberSession.ID, "ws-delete-user")
+
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp := postAdminForm(t, client, httpServer, adminSession, "/users/"+member.ID+"/delete", nil)
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/users?msg=") {
+		t.Fatalf("删除成员应成功，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	message := readWSUntilText(t, conn, "error", 5*time.Second)
+	if !strings.Contains(message["message"], "登录会话已失效") {
+		t.Fatalf("删除用户后终端应提示会话失效，实际：%s", message["message"])
+	}
+	assertTerminalClosed(t, conn, 5*time.Second)
+	if _, ok := webServer.sessions.Get(memberSession.ID); ok {
+		t.Fatal("删除用户后目标用户会话应失效")
+	}
+}
+
+func TestReloginKeepsOldSessionTerminalAlive(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	oldSession, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建旧会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, oldSession.ID, "ws-relogin-old")
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{
+		Jar: jar,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Get(httpServer.URL + "/login")
+	if err != nil {
+		t.Fatalf("访问登录页失败：%v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	csrf := extractCSRF(t, body)
+	serverURL, _ := url.Parse(httpServer.URL)
+	jar.SetCookies(serverURL, []*http.Cookie{{Name: sessionCookieName, Value: oldSession.ID, Path: "/"}})
+
+	resp, err = client.PostForm(httpServer.URL+"/login", url.Values{
+		"_csrf":    {csrf},
+		"username": {"admin"},
+		"password": {"admin1234"},
+	})
+	if err != nil {
+		t.Fatalf("重新登录失败：%v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+		t.Fatalf("重新登录应成功并跳转首页，实际：%d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if _, ok := webServer.sessions.Get(oldSession.ID); ok {
+		t.Fatal("重新登录应清理旧 Cookie 对应的会话记录")
+	}
+
+	// 旧会话被静默删除后，其已连接终端仍可正常输入输出。
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo old-terminal\r"}); err != nil {
+		t.Fatalf("向旧终端发送输入失败：%v", err)
+	}
+	output := readWSOutputUntil(t, conn, "echo:echo old-terminal", 5*time.Second)
+	if !strings.Contains(output, "echo:echo old-terminal") {
+		t.Fatalf("重新登录不应关闭旧会话终端，实际输出：%q", output)
+	}
+}
+
+func TestTerminalInputTouchesSession(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	conn := openTestTerminal(t, httpServer, project.ID, server.ID, server.DefaultAccountID, session.ID, "ws-touch-token")
+
+	before, ok := webServer.sessions.Get(session.ID)
+	if !ok {
+		t.Fatal("连接终端后会话应仍然有效")
+	}
+	time.Sleep(10 * time.Millisecond)
+	if err := conn.WriteJSON(map[string]any{"type": "input", "data": "echo renew\r"}); err != nil {
+		t.Fatalf("向终端发送输入失败：%v", err)
+	}
+	readWSOutputUntil(t, conn, "echo:echo renew", 5*time.Second)
+
+	after, ok := webServer.sessions.Get(session.ID)
+	if !ok {
+		t.Fatal("发送输入后会话应仍然有效")
+	}
+	if !after.ExpiresAt.After(before.ExpiresAt) {
+		t.Fatalf("终端输入应滑动续期登录会话，续期前：%s，续期后：%s", before.ExpiresAt, after.ExpiresAt)
+	}
+}
+
+func TestTerminalRegistryCloseBySessionAndUser(t *testing.T) {
+	registry := newTerminalRegistry()
+	sessionCtx := &terminalContext{token: "token-session", sessionID: "s1", userID: "u1", projectID: "p1", serverID: "s1"}
+	userCtx := &terminalContext{token: "token-user", sessionID: "s2", userID: "u1", projectID: "p1", serverID: "s2"}
+	otherCtx := &terminalContext{token: "token-other", sessionID: "s3", userID: "u2", projectID: "p1", serverID: "s3"}
+	for _, ctx := range []*terminalContext{sessionCtx, userCtx, otherCtx} {
+		if err := registry.register(ctx); err != nil {
+			t.Fatalf("注册终端上下文失败：%v", err)
+		}
+	}
+
+	registry.closeBySessionID("s1", terminalSessionRevokedMessage)
+	if reason := sessionCtx.forceCloseReason(); reason != terminalSessionRevokedMessage {
+		t.Fatalf("按会话关闭应记录关闭原因，实际：%q", reason)
+	}
+	select {
+	case <-sessionCtx.closeChannel():
+	default:
+		t.Fatal("按会话关闭后关闭通知通道应关闭")
+	}
+	if reason := userCtx.forceCloseReason(); reason != "" {
+		t.Fatalf("按会话关闭不应影响同一用户其他终端，实际原因：%q", reason)
+	}
+	if reason := otherCtx.forceCloseReason(); reason != "" {
+		t.Fatalf("按会话关闭不应影响其他用户终端，实际原因：%q", reason)
+	}
+
+	registry.closeByUserID("u1", terminalSessionRevokedMessage)
+	if reason := userCtx.forceCloseReason(); reason != terminalSessionRevokedMessage {
+		t.Fatalf("按用户关闭应记录关闭原因，实际：%q", reason)
+	}
+	if reason := otherCtx.forceCloseReason(); reason != "" {
+		t.Fatalf("按用户关闭不应影响其他用户终端，实际原因：%q", reason)
+	}
+	// 重复关闭保持幂等。
+	registry.closeBySessionID("s1", terminalSessionRevokedMessage)
+	registry.closeByUserID("u1", terminalSessionRevokedMessage)
+
+	for _, ctx := range []*terminalContext{sessionCtx, userCtx, otherCtx} {
+		registry.unregister(ctx)
+	}
+	registry.waitEmpty(time.Second)
 }
 
 func TestTerminalRegistryShutdownAll(t *testing.T) {

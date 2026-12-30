@@ -97,13 +97,14 @@ func (s *Server) handleUserResetPassword(w http.ResponseWriter, r *http.Request,
 		s.renderUserPage(w, r, sess, user, target, friendlyUserError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	// 重置他人密码后强制该用户下线；重置自己的密码时保留当前会话。
-	if target.ID == user.ID {
-		s.sessions.DestroyByUserExcept(target.ID, sess.ID)
-	} else {
-		s.sessions.DestroyByUser(target.ID)
-	}
+	// 重置密码后强制该用户全部会话下线并关闭对应终端；重置自己时同样需要重新登录。
+	s.sessions.RevokeByUser(target.ID)
 	log.Printf("管理员 %s 重置了用户 %s 的密码", user.Username, target.Username)
+	if target.ID == user.ID {
+		s.clearSessionCookie(w, r)
+		http.Redirect(w, r, "/login?msg="+url.QueryEscape("密码已修改，请重新登录"), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/users/"+url.PathEscape(target.ID)+"?msg="+url.QueryEscape("密码已重置"), http.StatusSeeOther)
 }
 
@@ -142,7 +143,7 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, sess *
 		s.renderUserPage(w, r, sess, user, target, friendlyUserError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	s.sessions.DestroyByUser(target.ID)
+	s.sessions.RevokeByUser(target.ID)
 	log.Printf("管理员 %s 删除了成员 %s", user.Username, target.Username)
 	http.Redirect(w, r, "/users?msg="+url.QueryEscape("成员已删除"), http.StatusSeeOther)
 }

@@ -341,7 +341,7 @@ func (f *terminalOutputFlow) close() {
 
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
 // 用户提交的命令行会连同所属服务器编号一并写入运行日志。
-// sessionID 用于在终端连接存续期间持续滑动续期登录会话，避免长时间挂机任务期间会话过期。
+// sessionID 用于将终端与登录会话关联：用户输入时滑动续期登录会话，显式撤销会话时主动关闭终端。
 func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, account *config.ServerAccount, sessionToken, sessionID, userID, username string) error {
 	writer := &wsWriter{conn: conn}
 	outputFlow := newTerminalOutputFlow(terminalOutputFlowLimit)
@@ -413,6 +413,7 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 	if sessionToken != "" {
 		tctx = &terminalContext{
 			token:           sessionToken,
+			sessionID:       sessionID,
 			userID:          userID,
 			projectID:       projectID,
 			serverID:        server.ID,
@@ -507,12 +508,6 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 					_ = conn.Close()
 					return
 				}
-				// 只要终端还连着，就持续滑动续期登录会话；若会话已被销毁（退出登录、修改或重置密码），立即断开终端。
-				if !s.sessions.Touch(sessionID) {
-					writer.sendError("登录会话已失效，终端连接已断开。")
-					_ = conn.Close()
-					return
-				}
 				if _, _, keepaliveErr := client.SendRequest("keepalive@openssh.com", true, nil); keepaliveErr != nil {
 					return
 				}
@@ -556,12 +551,6 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 				inputDone <- errors.New("项目访问权限已被撤销")
 				return
 			}
-			// 同时校验登录会话仍然有效：退出登录、修改或重置密码后立即断开已有终端。
-			if !s.sessions.Touch(sessionID) {
-				writer.sendError("登录会话已失效，终端连接已断开。")
-				inputDone <- errors.New("登录会话已失效")
-				return
-			}
 			switch messageType {
 			case websocket.TextMessage:
 				var message wsClientMessage
@@ -575,6 +564,8 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 							inputDone <- writeErr
 							return
 						}
+						// 仅在真实用户输入时滑动续期登录会话；会话空闲过期不断开终端。
+						s.sessions.Touch(sessionID)
 						commandTracker.Feed(message.Data)
 					}
 				case "resize":
@@ -595,6 +586,8 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 						inputDone <- writeErr
 						return
 					}
+					// 仅在真实用户输入时滑动续期登录会话；会话空闲过期不断开终端。
+					s.sessions.Touch(sessionID)
 					commandTracker.Feed(string(data))
 				}
 			}
@@ -606,11 +599,22 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 		sessionDone <- session.Wait()
 	}()
 
+	var tctxClose <-chan struct{}
+	if tctx != nil {
+		tctxClose = tctx.closeChannel()
+	}
+
 	select {
 	case <-ctx.Done():
 		return nil
 	case <-inputDone:
 		// 浏览器关闭了连接或输入管道出错。
+		return nil
+	case <-tctxClose:
+		// 终端被注册表强制关闭（登录会话被显式撤销等）时提示浏览器并断开。
+		if reason := tctx.forceCloseReason(); reason != "" {
+			writer.sendError(reason)
+		}
 		return nil
 	case waitErr := <-sessionDone:
 		// 远程 Shell 退出，等待剩余输出发送完毕。

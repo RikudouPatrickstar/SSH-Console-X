@@ -24,6 +24,9 @@ var (
 	errTerminalClosed     = errors.New("终端会话已结束，请重新连接后再试")
 )
 
+// terminalSessionRevokedMessage 是登录会话被显式撤销时发送给浏览器的提示文案。
+const terminalSessionRevokedMessage = "登录会话已失效，终端连接已断开。"
+
 // terminalRegistry 保存当前已连接的终端会话，供文件接口按页面令牌查找。
 // 令牌由终端页面随机生成，同一页面的 WebSocket 与文件接口共用该令牌。
 type terminalRegistry struct {
@@ -84,6 +87,44 @@ func (r *terminalRegistry) shutdownAll() {
 	}
 }
 
+// closeBySessionID 强制关闭属于指定登录会话的全部终端上下文。
+// 先复制快照再逐个关闭，避免持有注册表锁执行关闭操作；实际移除仍由各终端的 unregister 完成。
+func (r *terminalRegistry) closeBySessionID(sessionID, reason string) {
+	if sessionID == "" {
+		return
+	}
+	r.mu.Lock()
+	contexts := make([]*terminalContext, 0)
+	for _, ctx := range r.byToken {
+		if ctx.sessionID == sessionID {
+			contexts = append(contexts, ctx)
+		}
+	}
+	r.mu.Unlock()
+	for _, ctx := range contexts {
+		ctx.shutdownWithReason(reason)
+	}
+}
+
+// closeByUserID 强制关闭属于指定用户的全部终端上下文。
+// 先复制快照再逐个关闭，避免持有注册表锁执行关闭操作；实际移除仍由各终端的 unregister 完成。
+func (r *terminalRegistry) closeByUserID(userID, reason string) {
+	if userID == "" {
+		return
+	}
+	r.mu.Lock()
+	contexts := make([]*terminalContext, 0)
+	for _, ctx := range r.byToken {
+		if ctx.userID == userID {
+			contexts = append(contexts, ctx)
+		}
+	}
+	r.mu.Unlock()
+	for _, ctx := range contexts {
+		ctx.shutdownWithReason(reason)
+	}
+}
+
 // waitEmpty 在超时时间内等待所有已注册终端完成注销。
 func (r *terminalRegistry) waitEmpty(timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
@@ -101,6 +142,7 @@ func (r *terminalRegistry) waitEmpty(timeout time.Duration) {
 // terminalContext 保存一次终端连接的 SSH 客户端、SFTP 客户端与 Shell 进程号。
 type terminalContext struct {
 	token           string
+	sessionID       string
 	userID          string
 	projectID       string
 	serverID        string
@@ -113,6 +155,10 @@ type terminalContext struct {
 	pid         int
 	closed      bool
 	cwdFallback bool
+	// closeReason 记录强制关闭终端时发送给浏览器的提示文案，空字符串表示正常关闭。
+	closeReason string
+	// closeCh 在终端关闭时关闭，用于通知 runSSHSession 及时退出并发送提示文案。
+	closeCh chan struct{}
 	// sftpMu 串行化 SFTP 客户端的延迟创建，避免持有主锁执行网络握手。
 	sftpMu sync.Mutex
 	// userProbeMu 串行化用户探测并保护 procFSState，避免并发检查或重复执行远端命令。
@@ -210,14 +256,32 @@ func (c *terminalContext) currentWorkingDir() (string, error) {
 	return "", errors.New("读取终端当前目录失败")
 }
 
-// shutdown 关闭 SFTP 与 SSH 客户端，确保会话结束或重连时释放远端资源。
+// shutdown 静默关闭终端上下文并断开 SFTP/SSH 客户端，保持幂等。
 func (c *terminalContext) shutdown() {
+	c.closeWithReason("")
+}
+
+// shutdownWithReason 关闭终端上下文并记录关闭原因，供 runSSHSession 向浏览器发送提示文案。
+// 重复调用保持幂等，首次关闭的原因生效。
+func (c *terminalContext) shutdownWithReason(reason string) {
+	c.closeWithReason(reason)
+}
+
+// closeWithReason 在锁内标记关闭并只关闭一次 closeCh，再在锁外释放远端客户端。
+func (c *terminalContext) closeWithReason(reason string) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return
 	}
 	c.closed = true
+	if reason != "" {
+		c.closeReason = reason
+	}
+	if c.closeCh == nil {
+		c.closeCh = make(chan struct{})
+	}
+	close(c.closeCh)
 	sftpClient := c.sftp
 	c.sftp = nil
 	sshClient := c.client
@@ -228,6 +292,23 @@ func (c *terminalContext) shutdown() {
 	if sshClient != nil {
 		_ = sshClient.Close()
 	}
+}
+
+// forceCloseReason 返回强制关闭终端时记录的提示文案。
+func (c *terminalContext) forceCloseReason() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closeReason
+}
+
+// closeChannel 返回终端关闭通知通道，通道在终端关闭时关闭。
+func (c *terminalContext) closeChannel() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closeCh == nil {
+		c.closeCh = make(chan struct{})
+	}
+	return c.closeCh
 }
 
 // terminalOutputFilter 过滤终端输出中的内部 OSC 7777 序列并从中提取 Shell 进程号。

@@ -53,10 +53,11 @@ func (s *Server) handleAccountPasswordUpdate(w http.ResponseWriter, r *http.Requ
 		s.renderAccountPassword(w, r, sess, user, friendlyUserError(err), http.StatusUnprocessableEntity)
 		return
 	}
-	// 修改密码后让该账号在其他设备上的登录会话失效，保留当前会话。
-	s.sessions.DestroyByUserExcept(user.ID, sess.ID)
+	// 修改密码后让该账号全部登录会话失效并关闭对应终端，当前会话也需重新登录。
+	s.sessions.RevokeByUser(user.ID)
+	s.clearSessionCookie(w, r)
 	log.Printf("用户 %s 修改了自己的密码", user.Username)
-	http.Redirect(w, r, "/account/password?msg="+url.QueryEscape("密码已修改"), http.StatusSeeOther)
+	http.Redirect(w, r, "/login?msg="+url.QueryEscape("密码已修改，请重新登录"), http.StatusSeeOther)
 }
 
 // renderAccountPassword 渲染修改密码页面。

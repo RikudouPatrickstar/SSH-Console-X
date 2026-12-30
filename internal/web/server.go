@@ -192,6 +192,15 @@ func New(store *config.Store) (*Server, error) {
 		terminals:      newTerminalRegistry(),
 		monitor:        monitor.New(store),
 	}
+	// 显式撤销登录会话时关闭对应终端，确保退出登录、改密、重置密码和删除用户立即断开已连接终端。
+	sessions.SetRevokeCallbacks(
+		func(sessionID string) {
+			server.terminals.closeBySessionID(sessionID, terminalSessionRevokedMessage)
+		},
+		func(userID string) {
+			server.terminals.closeByUserID(userID, terminalSessionRevokedMessage)
+		},
+	)
 	if !store.Initialized() {
 		// 系统尚未初始化时生成一次性初始化令牌，仅在启动日志中输出，
 		// 防止服务对外暴露后他人抢先完成首次初始化并接管系统。
@@ -533,7 +542,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*auth.Ses
 	}
 	user := s.store.UserByID(sess.UserID)
 	if user == nil {
-		s.sessions.Destroy(sess.ID)
+		s.sessions.Revoke(sess.ID)
 		return nil, nil
 	}
 	s.sessions.Touch(sess.ID)
