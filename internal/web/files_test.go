@@ -181,32 +181,17 @@ func (e *fileTestEnv) apiURL(action string, params map[string]string) string {
 // doRequest 发送携带登录 Cookie 的文件接口请求并读取完整响应。
 func (e *fileTestEnv) doRequest(method, rawURL string, body []byte, headers map[string]string) (*http.Response, []byte) {
 	e.t.Helper()
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequest(method, rawURL, reader)
-	if err != nil {
-		e.t.Fatalf("创建请求失败：%v", err)
-	}
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: e.session.ID})
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		e.t.Fatalf("发送请求失败：%v", err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		e.t.Fatalf("读取响应失败：%v", err)
-	}
-	return resp, data
+	return e.doRequestWithSessionCookie(e.session.ID, method, rawURL, body, headers)
 }
 
 // doRequestWithoutCookie 发送不携带登录 Cookie 的文件接口请求并读取完整响应。
 func (e *fileTestEnv) doRequestWithoutCookie(method, rawURL string, body []byte, headers map[string]string) (*http.Response, []byte) {
+	e.t.Helper()
+	return e.doRequestWithSessionCookie("", method, rawURL, body, headers)
+}
+
+// doRequestWithSessionCookie 发送携带指定登录 Cookie 的文件接口请求，sessionID 为空时不携带 Cookie。
+func (e *fileTestEnv) doRequestWithSessionCookie(sessionID, method, rawURL string, body []byte, headers map[string]string) (*http.Response, []byte) {
 	e.t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -215,6 +200,9 @@ func (e *fileTestEnv) doRequestWithoutCookie(method, rawURL string, body []byte,
 	req, err := http.NewRequest(method, rawURL, reader)
 	if err != nil {
 		e.t.Fatalf("创建请求失败：%v", err)
+	}
+	if sessionID != "" {
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sessionID})
 	}
 	for key, value := range headers {
 		req.Header.Set(key, value)
@@ -759,18 +747,19 @@ func TestTerminalFileCwdAndListing(t *testing.T) {
 	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
 }
 
+func findSessionCookie(resp *http.Response) *http.Cookie {
+	for _, cookie := range resp.Cookies() {
+		if cookie.Name == sessionCookieName {
+			return cookie
+		}
+	}
+	return nil
+}
+
 func TestTerminalFileRefreshesSessionCookie(t *testing.T) {
 	env := newFileTestEnv(t)
-	findSessionCookie := func(resp *http.Response) *http.Cookie {
-		for _, cookie := range resp.Cookies() {
-			if cookie.Name == sessionCookieName {
-				return cookie
-			}
-		}
-		return nil
-	}
 
-	// 有效终端上下文且登录会话仍存在时，文件请求应顺带刷新会话 Cookie。
+	// 有效终端上下文且携带同一有效登录 Cookie 时，文件请求应刷新该会话 Cookie。
 	resp, body := env.doRequest(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("查询当前目录失败：%d %s", resp.StatusCode, string(body))
@@ -786,7 +775,16 @@ func TestTerminalFileRefreshesSessionCookie(t *testing.T) {
 		t.Fatalf("刷新后的会话 Cookie MaxAge 应为正数，实际 %d", cookie.MaxAge)
 	}
 
-	// 登录会话被静默删除后，文件请求仍应成功且不下发新的会话 Cookie。
+	// 不携带登录 Cookie 时，文件请求应成功且不再为终端绑定的会话补发 Cookie。
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("无登录 Cookie 的文件请求仍应成功：%d %s", resp.StatusCode, string(body))
+	}
+	if cookie := findSessionCookie(resp); cookie != nil {
+		t.Fatalf("无登录 Cookie 时不应补发会话 Cookie，实际 Value=%q MaxAge=%d", cookie.Value, cookie.MaxAge)
+	}
+
+	// 登录会话被静默删除后，携带失效 Cookie 的文件请求仍应成功且不下发新的会话 Cookie。
 	env.webServer.sessions.Destroy(env.session.ID)
 	resp, body = env.doRequest(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -808,6 +806,55 @@ func TestTerminalFileRefreshesSessionCookie(t *testing.T) {
 	}
 	if cookie := findSessionCookie(resp); cookie != nil {
 		t.Fatalf("会话不存在时不应下发会话 Cookie，实际 Value=%q MaxAge=%d", cookie.Value, cookie.MaxAge)
+	}
+}
+
+func TestTerminalFileRefreshesOnlyCurrentCookieSession(t *testing.T) {
+	env := newFileTestEnv(t)
+	admin := env.store.UserByUsername("admin")
+	if admin == nil {
+		t.Fatal("测试管理员账号不存在")
+	}
+
+	// 重新登录产生新会话后，浏览器携带新会话 Cookie，旧终端上下文仍绑定旧会话。
+	newSession, err := env.webServer.sessions.Create(admin.ID)
+	if err != nil {
+		t.Fatalf("创建新登录会话失败：%v", err)
+	}
+	resp, body := env.doRequestWithSessionCookie(newSession.ID, http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("重新登录后文件请求失败：%d %s", resp.StatusCode, string(body))
+	}
+	cookie := findSessionCookie(resp)
+	if cookie == nil {
+		t.Fatal("重新登录后的文件请求应刷新当前会话 Cookie")
+	}
+	if cookie.Value != newSession.ID {
+		t.Fatalf("文件请求应刷新新会话 Cookie，实际 %q，旧会话 %q", cookie.Value, env.session.ID)
+	}
+	if cookie.MaxAge <= 0 {
+		t.Fatalf("刷新后的新会话 Cookie MaxAge 应为正数，实际 %d", cookie.MaxAge)
+	}
+	if ctx := env.webServer.terminals.get(env.token); ctx == nil || ctx.sessionID != env.session.ID {
+		t.Fatalf("终端上下文应仍绑定旧会话，实际上下文：%+v", ctx)
+	}
+
+	// Cookie 属于其他用户时，文件操作仍按终端令牌成功，且不会把 Cookie 写成终端用户的会话。
+	other, err := env.store.AddUser("other-user", "other1234", config.RoleMember)
+	if err != nil {
+		t.Fatalf("创建其他用户失败：%v", err)
+	}
+	otherSession, err := env.webServer.sessions.Create(other.ID)
+	if err != nil {
+		t.Fatalf("创建其他用户会话失败：%v", err)
+	}
+	resp, body = env.doRequestWithSessionCookie(otherSession.ID, http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("携带其他用户 Cookie 的文件请求仍应成功：%d %s", resp.StatusCode, string(body))
+	}
+	cookie = findSessionCookie(resp)
+	if cookie != nil && cookie.Value != otherSession.ID {
+		t.Fatalf("不应将会话 Cookie 写成终端用户会话，实际 %q，终端会话 %q", cookie.Value, env.session.ID)
 	}
 }
 
