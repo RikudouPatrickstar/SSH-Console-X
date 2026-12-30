@@ -537,6 +537,52 @@ func TestTerminalWebSocketRequiresAuth(t *testing.T) {
 	}
 }
 
+func TestTerminalWebSocketRequiresCSRFForSession(t *testing.T) {
+	store, _, project, server := newTestStore(t, true)
+	webServer, err := New(store)
+	if err != nil {
+		t.Fatalf("创建 Web 服务失败：%v", err)
+	}
+	defer webServer.Close()
+	httpServer := httptest.NewServer(webServer.Handler())
+	defer httpServer.Close()
+
+	user := store.UserByUsername("admin")
+	session, err := webServer.sessions.Create(user.ID)
+	if err != nil {
+		t.Fatalf("创建测试会话失败：%v", err)
+	}
+	token, err := auth.RandomToken(18)
+	if err != nil {
+		t.Fatalf("生成终端会话令牌失败：%v", err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") +
+		"/ws/terminal?project=" + url.QueryEscape(project.ID) +
+		"&server=" + url.QueryEscape(server.ID) +
+		"&account=" + url.QueryEscape(server.DefaultAccountID) +
+		"&session=" + url.QueryEscape(token)
+	header := http.Header{}
+	header.Set("Origin", httpServer.URL)
+	header.Set("Cookie", sessionCookieName+"="+session.ID)
+	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("携带终端会话令牌但缺少 csrf 时不应允许连接")
+	}
+	if resp == nil || resp.StatusCode != http.StatusBadRequest {
+		code := 0
+		if resp != nil {
+			code = resp.StatusCode
+		}
+		t.Fatalf("缺少终端 csrf 应返回 400，实际：%d", code)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), "刷新终端页面") {
+		t.Fatalf("缺少终端 csrf 应提示刷新终端页面，实际：%s", string(body))
+	}
+}
+
 func TestTerminalWebSocketRequiresSameOrigin(t *testing.T) {
 	store, _, project, server := newTestStore(t, true)
 	webServer, err := New(store)
@@ -645,6 +691,7 @@ func TestTerminalMultiTabPage(t *testing.T) {
 		return resp, string(data)
 	}
 	tokenPattern := regexp.MustCompile(`data-terminal-session="([^"]+)"`)
+	csrfPattern := regexp.MustCompile(`data-terminal-csrf="([^"]+)"`)
 
 	// 项目服务器列表提供批量选择与“批量连接”入口。
 	resp, body := get("/projects/" + project.ID)
@@ -717,6 +764,20 @@ func TestTerminalMultiTabPage(t *testing.T) {
 		}
 		seenTokens[match[1]] = true
 	}
+	if !strings.Contains(body, `data-csrf="`) {
+		t.Fatal("终端页面应保留页面级 data-csrf 供布局表单使用")
+	}
+	csrfMatches := csrfPattern.FindAllStringSubmatch(body, -1)
+	if len(csrfMatches) != 3 {
+		t.Fatalf("去重后应生成 3 个终端 CSRF 令牌，实际 %d 个", len(csrfMatches))
+	}
+	seenCSRF := map[string]bool{}
+	for _, match := range csrfMatches {
+		if match[1] == "" || seenCSRF[match[1]] {
+			t.Fatalf("每个标签应生成独立非空 CSRF 令牌：%v", csrfMatches)
+		}
+		seenCSRF[match[1]] = true
+	}
 
 	// 单服务器终端地址必须指定登录账号。
 	resp, body = get("/projects/" + project.ID + "/servers/" + servers[0].ID + "/terminal?account=" + servers[0].DefaultAccountID)
@@ -725,6 +786,9 @@ func TestTerminalMultiTabPage(t *testing.T) {
 	}
 	if matches := tokenPattern.FindAllStringSubmatch(body, -1); len(matches) != 1 {
 		t.Fatalf("单服务器终端地址应生成 1 个终端令牌，实际 %d 个", len(matches))
+	}
+	if matches := csrfPattern.FindAllStringSubmatch(body, -1); len(matches) != 1 || matches[0][1] == "" {
+		t.Fatalf("单服务器终端地址应生成 1 个非空 CSRF 令牌：%v", matches)
 	}
 	resp, body = get("/projects/" + project.ID + "/servers/" + servers[0].ID + "/terminal")
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "未选择登录账号") {

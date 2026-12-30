@@ -205,6 +205,32 @@ func (e *fileTestEnv) doRequest(method, rawURL string, body []byte, headers map[
 	return resp, data
 }
 
+// doRequestWithoutCookie 发送不携带登录 Cookie 的文件接口请求并读取完整响应。
+func (e *fileTestEnv) doRequestWithoutCookie(method, rawURL string, body []byte, headers map[string]string) (*http.Response, []byte) {
+	e.t.Helper()
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, rawURL, reader)
+	if err != nil {
+		e.t.Fatalf("创建请求失败：%v", err)
+	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatalf("发送请求失败：%v", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		e.t.Fatalf("读取响应失败：%v", err)
+	}
+	return resp, data
+}
+
 // upload 调用上传接口。
 func (e *fileTestEnv) upload(name string, content []byte, params map[string]string, withCSRF bool) (*http.Response, []byte) {
 	e.t.Helper()
@@ -371,6 +397,168 @@ func TestTerminalFileRequiresProjectAccess(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("重新授权后查询当前目录应成功：%d %s", resp.StatusCode, string(body))
+	}
+}
+
+func TestTerminalFileOperationsWithoutLoginSession(t *testing.T) {
+	env := newFileTestEnv(t)
+	if err := os.WriteFile(filepath.Join(env.dir, "alpha.txt"), []byte("alpha-content"), 0o644); err != nil {
+		t.Fatalf("创建测试文件失败：%v", err)
+	}
+
+	// 登录会话被静默删除后，仍可仅凭终端令牌调用全部文件接口。
+	env.webServer.sessions.Destroy(env.session.ID)
+	if _, ok := env.webServer.sessions.Get(env.session.ID); ok {
+		t.Fatal("测试会话应已被静默删除")
+	}
+
+	resp, body := env.doRequestWithoutCookie(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("无登录 Cookie 查询当前目录失败：%d %s", resp.StatusCode, string(body))
+	}
+	var cwdResp map[string]string
+	if err := json.Unmarshal(body, &cwdResp); err != nil || cwdResp["cwd"] != env.dir {
+		t.Fatalf("无登录 Cookie 返回的当前目录不正确：%s %v", string(body), err)
+	}
+
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, env.apiURL("list", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "alpha.txt") {
+		t.Fatalf("无登录 Cookie 列出目录失败：%d %s", resp.StatusCode, string(body))
+	}
+
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, env.apiURL("stat", map[string]string{"path": "alpha.txt"}), nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"size":13`) {
+		t.Fatalf("无登录 Cookie 查询文件状态失败：%d %s", resp.StatusCode, string(body))
+	}
+
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, env.apiURL("download", map[string]string{"path": "alpha.txt"}), nil, nil)
+	if resp.StatusCode != http.StatusOK || string(body) != "alpha-content" {
+		t.Fatalf("无登录 Cookie 下载文件失败：%d %s", resp.StatusCode, string(body))
+	}
+
+	resp, body = env.doRequestWithoutCookie(http.MethodPost, env.apiURL("upload", map[string]string{"name": "no-cookie.txt"}), []byte("uploaded"), map[string]string{
+		"Content-Type": "application/octet-stream",
+		"X-CSRF-Token": env.csrf,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("无登录 Cookie 使用终端 CSRF 上传失败：%d %s", resp.StatusCode, string(body))
+	}
+	if got, err := os.ReadFile(filepath.Join(env.dir, "no-cookie.txt")); err != nil || string(got) != "uploaded" {
+		t.Fatalf("无登录 Cookie 上传文件内容不正确：err=%v content=%q", err, string(got))
+	}
+}
+
+func TestTerminalFileAuthFailures(t *testing.T) {
+	env := newFileTestEnv(t)
+	buildURL := func(token, action string, params map[string]string) string {
+		query := url.Values{}
+		if token != "" {
+			query.Set("session", token)
+		}
+		for key, value := range params {
+			query.Set(key, value)
+		}
+		return env.httpServer.URL + "/api/projects/" + url.PathEscape(env.project.ID) +
+			"/servers/" + url.PathEscape(env.server.ID) + "/files/" + action + "?" + query.Encode()
+	}
+
+	resp, body := env.doRequestWithoutCookie(http.MethodGet, buildURL("", "cwd", nil), nil, nil)
+	decodeJSONError(t, resp, body, http.StatusBadRequest, "missing_session")
+
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, buildURL("wrong-token", "cwd", nil), nil, nil)
+	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
+
+	wrongProjectURL := strings.Replace(env.apiURL("cwd", nil), "/projects/"+env.project.ID+"/", "/projects/other-project/", 1)
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, wrongProjectURL, nil, nil)
+	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
+
+	wrongServerURL := strings.Replace(env.apiURL("cwd", nil), "/servers/"+env.server.ID+"/", "/servers/other-server/", 1)
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, wrongServerURL, nil, nil)
+	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
+
+	// 终端上下文对应的用户已被删除时返回 401。
+	missingUserCtx := &terminalContext{
+		token:     "missing-user-token",
+		csrfToken: "missing-user-csrf",
+		userID:    "missing-user",
+		projectID: env.project.ID,
+		serverID:  env.server.ID,
+	}
+	if err := env.webServer.terminals.register(missingUserCtx); err != nil {
+		t.Fatalf("注册缺失用户终端上下文失败：%v", err)
+	}
+	t.Cleanup(func() {
+		env.webServer.terminals.unregister(missingUserCtx)
+		missingUserCtx.shutdown()
+	})
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, buildURL("missing-user-token", "cwd", nil), nil, nil)
+	payload := decodeJSONError(t, resp, body, http.StatusUnauthorized, "unauthorized")
+	if !strings.Contains(payload["error"], "当前账号已失效") {
+		t.Fatalf("用户不存在时应提示账号失效，实际：%s", payload["error"])
+	}
+
+	// 终端上下文已关闭时返回 409。
+	ctx := env.webServer.terminals.get(env.token)
+	if ctx == nil {
+		t.Fatal("测试终端上下文应已注册")
+	}
+	ctx.shutdown()
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
+}
+
+func TestTerminalUploadCSRFValidation(t *testing.T) {
+	env := newFileTestEnv(t)
+	if env.session.CSRF == env.csrf {
+		t.Fatal("测试登录会话 CSRF 与终端 CSRF 应不同")
+	}
+	cases := []struct {
+		name   string
+		header string
+	}{
+		{name: "缺少令牌", header: ""},
+		{name: "错误令牌", header: "wrong-csrf-token"},
+		{name: "旧登录会话令牌", header: env.session.CSRF},
+	}
+	for index, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fileName := fmt.Sprintf("reject-%d.txt", index)
+			headers := map[string]string{"Content-Type": "application/octet-stream"}
+			if tc.header != "" {
+				headers["X-CSRF-Token"] = tc.header
+			}
+			resp, body := env.doRequestWithoutCookie(http.MethodPost, env.apiURL("upload", map[string]string{"name": fileName}), []byte("x"), headers)
+			decodeJSONError(t, resp, body, http.StatusForbidden, "csrf_failed")
+			if _, err := os.Stat(filepath.Join(env.dir, fileName)); !os.IsNotExist(err) {
+				t.Fatalf("CSRF 校验失败时不应创建文件，stat err=%v", err)
+			}
+		})
+	}
+
+	// 终端上下文未携带 CSRF 令牌时同样拒绝上传。
+	emptyCSRFCtx := &terminalContext{
+		token:     "empty-csrf-token",
+		userID:    env.session.UserID,
+		projectID: env.project.ID,
+		serverID:  env.server.ID,
+	}
+	if err := env.webServer.terminals.register(emptyCSRFCtx); err != nil {
+		t.Fatalf("注册空 CSRF 终端上下文失败：%v", err)
+	}
+	t.Cleanup(func() {
+		env.webServer.terminals.unregister(emptyCSRFCtx)
+		emptyCSRFCtx.shutdown()
+	})
+	query := url.Values{"session": {"empty-csrf-token"}, "name": {"empty-csrf.txt"}}
+	emptyCSRFURL := env.httpServer.URL + "/api/projects/" + url.PathEscape(env.project.ID) +
+		"/servers/" + url.PathEscape(env.server.ID) + "/files/upload?" + query.Encode()
+	resp, body := env.doRequestWithoutCookie(http.MethodPost, emptyCSRFURL, []byte("x"), map[string]string{
+		"Content-Type": "application/octet-stream",
+		"X-CSRF-Token": "any-token",
+	})
+	decodeJSONError(t, resp, body, http.StatusForbidden, "csrf_failed")
+	if _, err := os.Stat(filepath.Join(env.dir, "empty-csrf.txt")); !os.IsNotExist(err) {
+		t.Fatalf("终端 CSRF 为空时不应创建文件，stat err=%v", err)
 	}
 }
 

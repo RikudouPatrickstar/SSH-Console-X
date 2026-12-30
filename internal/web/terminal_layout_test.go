@@ -376,6 +376,51 @@ func TestTerminalMouseRightClickPaste(t *testing.T) {
 	}
 }
 
+func TestTerminalCSRFTokenWiring(t *testing.T) {
+	templateRaw, err := fs.ReadFile(templateFiles, "templates/terminal.html")
+	if err != nil {
+		t.Fatalf("读取终端模板失败：%v", err)
+	}
+	template := string(templateRaw)
+	for _, snippet := range []string{
+		`data-csrf="{{.CSRF}}"`,
+		`data-terminal-session="{{.Session}}"`,
+		`data-terminal-csrf="{{.CSRF}}"`,
+	} {
+		if !strings.Contains(template, snippet) {
+			t.Fatalf("终端模板缺少 CSRF 相关属性：%s", snippet)
+		}
+	}
+
+	scriptRaw, err := fs.ReadFile(staticFiles, "static/js/terminal.js")
+	if err != nil {
+		t.Fatalf("读取终端脚本失败：%v", err)
+	}
+	script := string(scriptRaw)
+	for _, snippet := range []string{
+		"var csrfToken = page.getAttribute('data-csrf') || '';",
+		"var csrfToken = meta.getAttribute('data-terminal-csrf') || '';",
+		"csrfToken: csrfToken,",
+		"'&csrf=' + encodeURIComponent(tab.csrfToken)",
+	} {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("终端脚本缺少标签 CSRF 绑定片段：%s", snippet)
+		}
+	}
+
+	uploadRaw, err := fs.ReadFile(staticFiles, "static/js/terminal-upload.js")
+	if err != nil {
+		t.Fatalf("读取上传脚本失败：%v", err)
+	}
+	upload := string(uploadRaw)
+	if !strings.Contains(upload, "xhr.setRequestHeader('X-CSRF-Token', tab.csrfToken || '');") {
+		t.Fatal("上传请求应使用当前标签的 CSRF 令牌")
+	}
+	if strings.Contains(upload, "app.csrfToken") {
+		t.Fatal("上传请求不应再使用页面级 CSRF 令牌")
+	}
+}
+
 func TestTerminalModalUsesDarkThemeWithinTerminalPage(t *testing.T) {
 	templateRaw, err := fs.ReadFile(templateFiles, "templates/terminal.html")
 	if err != nil {
