@@ -178,6 +178,7 @@ func (s *Server) authenticateFileRequest(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusUnauthorized, "当前账号已失效，请重新登录。", "unauthorized")
 		return nil, nil, false
 	}
+	setRequestLogUsername(r, user.Username)
 	// 每次文件接口请求都实时校验项目访问权限，管理员撤销授权后已有终端也无法继续操作文件。
 	if !s.store.CanAccessProject(user, ctx.projectID) {
 		writeJSONError(w, http.StatusForbidden, "您没有权限访问该项目，请联系管理员授权。", "forbidden")

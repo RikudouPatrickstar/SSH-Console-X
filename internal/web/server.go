@@ -1115,6 +1115,23 @@ func (s *Server) requestUsername(r *http.Request) string {
 	return user.Username
 }
 
+// requestLogUsernameKey 是请求日志用户名载体的上下文键类型。
+type requestLogUsernameKey struct{}
+
+// requestLogUsernameHolder 保存处理函数为当前请求写入的日志用户名。
+type requestLogUsernameHolder struct {
+	username string
+}
+
+// setRequestLogUsername 为当前请求记录日志用户名，供文件接口等不走 Cookie 鉴权的处理函数使用。
+func setRequestLogUsername(r *http.Request, username string) {
+	holder, ok := r.Context().Value(requestLogUsernameKey{}).(*requestLogUsernameHolder)
+	if !ok || holder == nil {
+		return
+	}
+	holder.username = username
+}
+
 // logRequests 记录访问日志，并在每条日志中标注发起请求的用户。
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1122,13 +1139,19 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		username := s.requestUsername(r)
+		fallbackUsername := s.requestUsername(r)
+		holder := &requestLogUsernameHolder{}
+		r = r.WithContext(context.WithValue(r.Context(), requestLogUsernameKey{}, holder))
 		start := time.Now()
 		recorder := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(recorder, r)
 		status := recorder.status
 		if status == 0 {
 			status = http.StatusOK
+		}
+		username := holder.username
+		if username == "" {
+			username = fallbackUsername
 		}
 		log.Printf("用户 %s 请求 %s %s %d %s", username, r.Method, sanitizeLogField(r.URL.Path), status, time.Since(start).Round(time.Millisecond))
 	})

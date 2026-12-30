@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -855,6 +856,45 @@ func TestTerminalFileRefreshesOnlyCurrentCookieSession(t *testing.T) {
 	cookie = findSessionCookie(resp)
 	if cookie != nil && cookie.Value != otherSession.ID {
 		t.Fatalf("不应将会话 Cookie 写成终端用户会话，实际 %q，终端会话 %q", cookie.Value, env.session.ID)
+	}
+}
+
+func TestTerminalFileRequestLogsUsername(t *testing.T) {
+	env := newFileTestEnv(t)
+	var logs syncLogBuffer
+	originalWriter := log.Writer()
+	originalFlags := log.Flags()
+	log.SetOutput(&logs)
+	defer func() {
+		log.SetOutput(originalWriter)
+		log.SetFlags(originalFlags)
+	}()
+
+	requestPath := "/api/projects/" + url.PathEscape(env.project.ID) +
+		"/servers/" + url.PathEscape(env.server.ID) + "/files/cwd"
+	want := "用户 admin 请求 GET " + requestPath + " 200"
+
+	// 无登录 Cookie 时，文件请求访问日志应记录终端令牌对应的真实用户名。
+	logs.Reset()
+	resp, body := env.doRequestWithoutCookie(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("无登录 Cookie 的文件请求失败：%d %s", resp.StatusCode, string(body))
+	}
+	waitForLog(t, &logs, want)
+	if strings.Contains(logs.String(), "用户 未登录 请求 GET "+requestPath) {
+		t.Fatalf("无登录 Cookie 的文件请求不应记录为未登录：%s", logs.String())
+	}
+
+	// 登录会话已销毁但终端令牌仍有效时，访问日志同样应记录真实用户名。
+	env.webServer.sessions.Destroy(env.session.ID)
+	logs.Reset()
+	resp, body = env.doRequest(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("会话销毁后的文件请求失败：%d %s", resp.StatusCode, string(body))
+	}
+	waitForLog(t, &logs, want)
+	if strings.Contains(logs.String(), "用户 未登录 请求 GET "+requestPath) {
+		t.Fatalf("会话销毁后的文件请求不应记录为未登录：%s", logs.String())
 	}
 }
 
