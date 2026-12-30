@@ -251,7 +251,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(wsMaxMessageBytes)
 
 	log.Printf("用户 %s 打开服务器 %s 的终端（登录账号 %s）", user.Username, server.ID, sanitizeLogField(account.Username))
-	if err := s.runSSHSession(r.Context(), conn, projectID, server, account, sessionToken, csrfToken, sess.ID, user.ID, user.Username); err != nil {
+	if err := s.runSSHSession(r.Context(), conn, projectID, server, account, sessionToken, csrfToken, sess.ID, sess.CreatedAt, user.ID, user.Username); err != nil {
 		log.Printf("服务器 %s（登录账号 %s）的 SSH 会话结束：%v", server.ID, sanitizeLogField(account.Username), err)
 	}
 }
@@ -354,7 +354,8 @@ func (f *terminalOutputFlow) close() {
 // runSSHSession 建立 SSH 会话并在 WebSocket 与终端之间转发数据。
 // 用户提交的命令行会连同所属服务器编号一并写入运行日志。
 // sessionID 用于将终端与登录会话关联：用户输入时滑动续期登录会话，显式撤销会话时主动关闭终端。
-func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, account *config.ServerAccount, sessionToken, csrfToken, sessionID, userID, username string) error {
+// sessionCreatedAt 是登录会话创建时间，用于判断用户撤销标记是否发生在该会话之后。
+func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projectID string, server *config.Server, account *config.ServerAccount, sessionToken, csrfToken, sessionID string, sessionCreatedAt time.Time, userID, username string) error {
 	writer := &wsWriter{conn: conn}
 	outputFlow := newTerminalOutputFlow(terminalOutputFlowLimit)
 	defer outputFlow.close()
@@ -444,8 +445,9 @@ func (s *Server) runSSHSession(ctx context.Context, conn *websocket.Conn, projec
 			tctx.shutdown()
 		}()
 		// 注册后检查登录会话是否已在建连期间被显式撤销，避免错过撤销回调。
+		// 按用户撤销只在撤销不早于登录会话创建时间时命中，撤销后重新登录的新会话不受影响。
 		// 空闲过期不写撤销标记，不影响正在连接的终端。
-		if s.sessions.IsSessionRevoked(sessionID) || s.sessions.IsUserRevoked(userID) {
+		if s.sessions.IsSessionRevoked(sessionID) || s.sessions.IsUserRevokedForSession(userID, sessionCreatedAt) {
 			writer.sendError(terminalSessionRevokedMessage)
 			return nil
 		}

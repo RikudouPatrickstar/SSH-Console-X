@@ -214,12 +214,6 @@ func (m *Manager) IsUserRevokedForSession(userID string, sessionCreatedAt time.T
 	return !sessionCreatedAt.After(revokedAt)
 }
 
-// IsUserRevoked 返回指定用户是否处于显式撤销标记的有效期内。
-// Deprecated: 仅保留用于过渡，调用方应使用 IsUserRevokedForSession。
-func (m *Manager) IsUserRevoked(userID string) bool {
-	return m.IsUserRevokedForSession(userID, time.Time{})
-}
-
 // Cleanup 清理过期会话。
 func (m *Manager) Cleanup() {
 	m.mu.Lock()
