@@ -759,6 +759,58 @@ func TestTerminalFileCwdAndListing(t *testing.T) {
 	decodeJSONError(t, resp, body, http.StatusConflict, "terminal_disconnected")
 }
 
+func TestTerminalFileRefreshesSessionCookie(t *testing.T) {
+	env := newFileTestEnv(t)
+	findSessionCookie := func(resp *http.Response) *http.Cookie {
+		for _, cookie := range resp.Cookies() {
+			if cookie.Name == sessionCookieName {
+				return cookie
+			}
+		}
+		return nil
+	}
+
+	// 有效终端上下文且登录会话仍存在时，文件请求应顺带刷新会话 Cookie。
+	resp, body := env.doRequest(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("查询当前目录失败：%d %s", resp.StatusCode, string(body))
+	}
+	cookie := findSessionCookie(resp)
+	if cookie == nil {
+		t.Fatal("有效的文件请求应刷新登录会话 Cookie")
+	}
+	if cookie.Value != env.session.ID {
+		t.Fatalf("刷新后的会话 Cookie 应保持同一会话 ID，实际 %q", cookie.Value)
+	}
+	if cookie.MaxAge <= 0 {
+		t.Fatalf("刷新后的会话 Cookie MaxAge 应为正数，实际 %d", cookie.MaxAge)
+	}
+
+	// 登录会话被静默删除后，文件请求仍应成功且不下发新的会话 Cookie。
+	env.webServer.sessions.Destroy(env.session.ID)
+	resp, body = env.doRequest(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("会话静默删除后文件请求仍应成功：%d %s", resp.StatusCode, string(body))
+	}
+	if cookie := findSessionCookie(resp); cookie != nil {
+		t.Fatalf("会话静默删除后不应下发会话 Cookie，实际 Value=%q MaxAge=%d", cookie.Value, cookie.MaxAge)
+	}
+
+	// 终端关联的会话记录不存在时，文件请求同样应成功且不下发新的会话 Cookie。
+	ctx := env.webServer.terminals.get(env.token)
+	if ctx == nil {
+		t.Fatal("测试终端上下文应已注册")
+	}
+	ctx.sessionID = "missing-session"
+	resp, body = env.doRequestWithoutCookie(http.MethodGet, env.apiURL("cwd", nil), nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("会话不存在时文件请求仍应成功：%d %s", resp.StatusCode, string(body))
+	}
+	if cookie := findSessionCookie(resp); cookie != nil {
+		t.Fatalf("会话不存在时不应下发会话 Cookie，实际 Value=%q MaxAge=%d", cookie.Value, cookie.MaxAge)
+	}
+}
+
 func TestTerminalFileUpload(t *testing.T) {
 	env := newFileTestEnv(t)
 	if err := os.MkdirAll(filepath.Join(env.dir, "sub"), 0o755); err != nil {

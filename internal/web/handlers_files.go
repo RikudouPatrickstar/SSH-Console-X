@@ -183,6 +183,13 @@ func (s *Server) authenticateFileRequest(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusForbidden, "您没有权限访问该项目，请联系管理员授权。", "forbidden")
 		return nil, nil, false
 	}
+	// 文件操作同样为关联的登录会话滑动续期，仅在服务端会话仍有效时刷新浏览器 Cookie。
+	// 会话空闲过期或被静默删除时不影响文件操作，文件面板的生命周期跟随终端与 SSH 连接。
+	if ctx.sessionID != "" && s.sessions.Touch(ctx.sessionID) {
+		if !hasSessionCookieHeader(w) {
+			s.setSessionCookie(w, r, ctx.sessionID)
+		}
+	}
 	return user, ctx, true
 }
 
